@@ -21,13 +21,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.13'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK
+        run: |
+          # 与 android.yml/verify.yml 保持同一段：不依赖 runner 预装，且 build-tools 跟随 app/build.gradle 的 35.0.0
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
       - name: Install Android emulator image
         run: |
-          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
-          AVDMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
-          yes | "$SDKMANAGER" --licenses >/dev/null || true
-          "$SDKMANAGER" 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools' 'emulator' 'system-images;android-35;google_apis;x86_64'
-          echo no | "$AVDMANAGER" create avd --force --name median-ci --package 'system-images;android-35;google_apis;x86_64'
+          sdkmanager 'emulator' 'system-images;android-35;google_apis;x86_64'
+          echo no | avdmanager create avd --force --name median-ci --package 'system-images;android-35;google_apis;x86_64'
       - name: Start emulator
         run: |
           sudo chmod 666 /dev/kvm || true

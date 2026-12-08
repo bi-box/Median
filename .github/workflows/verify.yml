@@ -27,8 +27,11 @@ jobs:
       - name: Install static check dependency
         run: sudo apt-get update && sudo apt-get install -y ripgrep
       - uses: android-actions/setup-android@v3
-      - name: Install SDK
-        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Install Android SDK
+        run: |
+          # 与 android.yml/android-instrumentation.yml 保持同一段：不依赖 runner 预装，且 build-tools 跟随 app/build.gradle 的 35.0.0
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
       - name: Enable shell entry points
         run: chmod +x gradlew tools/*.sh tools/tests/*.sh
       - name: Static, lint, unit and packaging checks

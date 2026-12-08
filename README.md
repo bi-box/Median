@@ -290,9 +290,13 @@ Median 用设备自带的 **Android System WebView** 渲染网页，因此应用
 
 **macOS / Linux**
 
+JDK 17（实测基线 `openjdk 17.0.2`）。仓库里的 `gradlew` 是自研 bootstrap 脚本，干净 clone 上不保证有执行位，因此**一律用 `bash` 前缀调用**，不要依赖 `./gradlew`：
+
 ```bash
-./gradlew lintRelease testReleaseUnitTest assembleRelease
+bash ./gradlew lintRelease testReleaseUnitTest assembleRelease
 ```
+
+需要跑完整门禁时用 `bash tools/verify.sh`（内含静态检查 + debug/release 全量任务）。
 
 Release 附件只上传 `MedianBrowser-2.4.0.apk`，SHA-256：
 

@@ -22,10 +22,17 @@ jobs:
         with:
           gradle-version: '8.13'
           cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK
+        run: |
+          # 与 verify.yml/android-instrumentation.yml 保持同一段：不依赖 runner 预装，且 build-tools 跟随 app/build.gradle 的 35.0.0
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
       - name: Static security checks
         run: ./tools/static_checks.sh
       - name: Lint, tests and build
-        run: ./gradlew --no-daemon clean lintDebug testDebugUnitTest assembleDebug bundleRelease
+        # assembleDebugAndroidTest 放在 PR 门：androidTest 的编译错误不必等周更 instrumentation cron 才暴露；lintRelease 留给发版门（verify.sh）
+        run: ./gradlew --no-daemon clean lintDebug testDebugUnitTest assembleDebug assembleDebugAndroidTest bundleRelease
       - name: Checksums
         run: sha256sum app/build/outputs/apk/debug/app-debug.apk app/build/outputs/bundle/release/app-release.aab | tee SHA256SUMS.txt
       - uses: actions/upload-artifact@v4

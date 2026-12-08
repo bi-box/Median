@@ -162,12 +162,27 @@ public final class DownloadCenterActivity extends Activity {
         list.setAdapter(adapter);
         body.addView(list, new FrameLayout.LayoutParams(-1, -1));
 
+        // 空态：图标+主文案+一行说明，替代原先孤零零的一行文字（F-16）。
+        LinearLayout emptyBox = new LinearLayout(this);
+        emptyBox.setOrientation(LinearLayout.VERTICAL);
+        emptyBox.setGravity(Gravity.CENTER);
+        emptyBox.setId(android.R.id.empty);
+        emptyBox.setPadding(dp(24), dp(40), dp(24), dp(40));
+        BrowserIconView emptyIcon = new BrowserIconView(this, BrowserIconView.DOWNLOAD);
+        emptyIcon.setTintColor(MUTED);
+        // 图标仅作装饰，不响应点击。
+        emptyIcon.setClickable(false);
+        emptyIcon.setFocusable(false);
+        emptyBox.addView(emptyIcon, new LinearLayout.LayoutParams(dp(44), dp(44)));
         TextView empty = text("这里还没有下载记录", 15, MUTED, Gravity.CENTER);
-        empty.setId(android.R.id.empty);
-        empty.setPadding(dp(24), dp(40), dp(24), dp(40));
+        empty.setPadding(0, dp(10), 0, 0);
+        emptyBox.addView(empty, new LinearLayout.LayoutParams(-2, -2));
+        TextView emptyHint = text("在网页中下载的文件会显示在这里\n顶部「目录」可修改保存位置", 12, MUTED, Gravity.CENTER);
+        emptyHint.setPadding(0, dp(6), 0, 0);
+        emptyBox.addView(emptyHint, new LinearLayout.LayoutParams(-2, -2));
         FrameLayout.LayoutParams emptyParams = new FrameLayout.LayoutParams(-1, -2, Gravity.CENTER);
-        body.addView(empty, emptyParams);
-        list.setEmptyView(empty);
+        body.addView(emptyBox, emptyParams);
+        list.setEmptyView(emptyBox);
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
         // Without this the header draws under the status bar and the list under the navigation
         // bar: invisible on a white status bar, obvious the moment the screen turns dark.

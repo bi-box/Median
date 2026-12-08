@@ -2,4 +2,11 @@
 
 在项目明确采用开源许可证和贡献者条款之前，仓库不接受第三方代码合并。安全问题请按 `SECURITY.md` 私下报告。
 
-维护者提交应满足：小范围变更、解释威胁模型、补充测试、通过 `./tools/verify.sh`，并附真机/WebView 版本信息。任何新增网络 SDK、后台服务、权限、数据上传或脚本权限都必须同步更新隐私政策、Data Safety 工作表和发布清单。
+维护者提交应满足：小范围变更、解释威胁模型、补充测试、通过 `bash tools/verify.sh`，并附真机/WebView 版本信息。任何新增网络 SDK、后台服务、权限、数据上传或脚本权限都必须同步更新隐私政策、Data Safety 工作表和发布清单。
+
+## 构建环境
+
+- **JDK 17**（实测基线 `openjdk 17.0.2`）。`app/build.gradle` 按 Java 17 编译，换 JDK 大版本前先确认 AGP 的最低/最高支持。
+- **Android SDK 36**：`sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'`（与 `.github/workflows/*.yml` 里的安装片段一致；`buildToolsVersion` 在 `app/build.gradle` 里显式声明为 35.0.0）。
+- **不要用 `./gradlew`**：仓库里的 `gradlew` 是自研 bootstrap 脚本，`git` 里的执行位不保证传给干净 clone，统一用 `bash ./gradlew <task>`。
+- **JVM 参数已固定**：`gradle.properties` 的 `org.gradle.jvmargs` 带 `-XX:-UseContainerSupport`。原因是 JDK 17.0.2 的 cgroup v2 探测会抛 `CgroupInfo` NPE，让 `:app:validateSigningDebug` 在装配阶段失败（本机 `/sys/fs/cgroup` 为 `cgroup2fs`）。删掉该参数前请先在本机复现验证。

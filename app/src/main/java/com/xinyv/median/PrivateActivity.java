@@ -7,6 +7,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.Intent;
 import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Bundle;
@@ -266,24 +267,31 @@ public final class PrivateActivity extends Activity {
     }
 
     private void buildUi() {
+        // 隐私窗口固定为深色外观：它是一个隔离会话，深色是「这不是普通窗口」的视觉信号之一。
+        // 颜色统一引用 Theme 的 dark 侧取值，避免这里再养一套私有调色板（F-06/F-08/F-09）。
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Color.rgb(18, 20, 23));
+        root.setBackgroundColor(Theme.BACKGROUND_DARK);
 
         LinearLayout top = new LinearLayout(this);
         top.setGravity(Gravity.CENTER_VERTICAL);
         top.setPadding(dp(8), dp(7), dp(8), dp(7));
-        TextView mask = button("◉", "隐私浏览");
+        BrowserIconView mask = icon(BrowserIconView.SHIELD, "隐私浏览");
         address = new EditText(this);
         address.setSingleLine(true);
         address.setHint("隐私搜索或输入网址");
-        address.setHintTextColor(Color.rgb(150, 155, 162));
-        address.setTextColor(Color.WHITE);
-        address.setTextSize(15f);
-        address.setBackgroundColor(Color.rgb(43, 46, 51));
+        address.setHintTextColor(Theme.MUTED_DARK);
+        address.setTextColor(Theme.TEXT_DARK);
+        address.setTextSize(Theme.TEXT_ADDRESS_SP);
+        // 常驻强调色描边：浅色网页加载后正文盖住深色顶栏，描边+盾形徽标让隐私模式仍然可辨识。
+        GradientDrawable addressField = new GradientDrawable();
+        addressField.setColor(Theme.FIELD_DARK);
+        addressField.setCornerRadius(dp(22));
+        addressField.setStroke(dp(1), Theme.ACCENT_DARK);
+        address.setBackground(addressField);
         address.setPadding(dp(15), 0, dp(15), 0);
         address.setImeOptions(EditorInfo.IME_ACTION_GO);
-        TextView close = button("×", "关闭隐私浏览");
+        BrowserIconView close = icon(BrowserIconView.CLOSE, "关闭隐私浏览");
         top.addView(mask, new LinearLayout.LayoutParams(dp(42), dp(44)));
         top.addView(address, new LinearLayout.LayoutParams(0, dp(44), 1f));
         top.addView(close, new LinearLayout.LayoutParams(dp(44), dp(44)));
@@ -291,18 +299,18 @@ public final class PrivateActivity extends Activity {
 
         progress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progress.setMax(100);
-        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(Color.rgb(138, 180, 248)));
+        progress.setProgressTintList(android.content.res.ColorStateList.valueOf(Theme.ACCENT_DARK));
         progress.setVisibility(View.GONE);
         root.addView(progress, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2)));
 
         webContainer = new FrameLayout(this);
-        webContainer.setBackgroundColor(Color.rgb(18, 20, 23));
+        webContainer.setBackgroundColor(Theme.BACKGROUND_DARK);
         LinearLayout startupSurface = new LinearLayout(this);
         startupSurface.setOrientation(LinearLayout.VERTICAL);
         startupSurface.setGravity(Gravity.CENTER);
         TextView startupName = new TextView(this);
         startupName.setText("median");
-        startupName.setTextColor(Color.WHITE);
+        startupName.setTextColor(Theme.TEXT_DARK);
         startupName.setTextSize(23f);
         startupName.setGravity(Gravity.CENTER);
         startupName.setLetterSpacing(0.08f);
@@ -310,7 +318,7 @@ public final class PrivateActivity extends Activity {
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         TextView startupStatus = new TextView(this);
         startupStatus.setText("正在建立独立隐私会话…");
-        startupStatus.setTextColor(Color.rgb(150, 155, 162));
+        startupStatus.setTextColor(Theme.MUTED_DARK);
         startupStatus.setTextSize(12f);
         startupStatus.setGravity(Gravity.CENTER);
         startupStatus.setPadding(0, dp(8), 0, 0);
@@ -322,13 +330,13 @@ public final class PrivateActivity extends Activity {
 
         LinearLayout bottom = new LinearLayout(this);
         bottom.setGravity(Gravity.CENTER);
-        TextView back = button("‹", "后退");
-        TextView forward = button("›", "前进");
-        TextView home = button("⌂", "隐私主页");
-        TextView reload = button("↻", "刷新");
-        TextView info = button("⋯", "隐私说明");
-        TextView[] actions = new TextView[] { back, forward, home, reload, info };
-        for (TextView action : actions) bottom.addView(action, new LinearLayout.LayoutParams(0, dp(52), 1f));
+        BrowserIconView back = icon(BrowserIconView.BACK, "后退");
+        BrowserIconView forward = icon(BrowserIconView.FORWARD, "前进");
+        BrowserIconView home = icon(BrowserIconView.HOME, "隐私主页");
+        BrowserIconView reload = icon(BrowserIconView.RELOAD, "刷新");
+        BrowserIconView info = icon(BrowserIconView.INFO, "隐私说明");
+        BrowserIconView[] actions = new BrowserIconView[] { back, forward, home, reload, info };
+        for (BrowserIconView action : actions) bottom.addView(action, new LinearLayout.LayoutParams(0, dp(52), 1f));
         root.addView(bottom, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(56)));
         setContentView(root);
         installSystemBarInsets(root);
@@ -378,12 +386,10 @@ public final class PrivateActivity extends Activity {
         target.requestApplyInsets();
     }
 
-    private TextView button(String text, String description) {
-        TextView view = new TextView(this);
-        view.setText(text);
-        view.setTextColor(Color.rgb(220, 223, 228));
-        view.setTextSize(25f);
-        view.setGravity(Gravity.CENTER);
+    /** 路径图标按钮：与主界面 BrowserIconView 同源，替换掉跨 ROM 字形不一的 Unicode 字符（F-08）。 */
+    private BrowserIconView icon(int icon, String description) {
+        BrowserIconView view = new BrowserIconView(this, icon);
+        view.setTintColor(Theme.TEXT_DARK);
         view.setContentDescription(description);
         return view;
     }
