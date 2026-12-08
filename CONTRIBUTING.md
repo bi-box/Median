@@ -6,7 +6,7 @@
 
 ## 构建环境
 
-- **JDK 17**（实测基线 `openjdk 17.0.2`）。`app/build.gradle` 按 Java 17 编译，换 JDK 大版本前先确认 AGP 的最低/最高支持。
-- **Android SDK 36**：`sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'`（与 `.github/workflows/*.yml` 里的安装片段一致；`buildToolsVersion` 在 `app/build.gradle` 里显式声明为 35.0.0）。
+- **JDK 17**（实测基线 `openjdk 17.0.2`）。`app/build.gradle` 按 Java 17 编译，换 JDK 大版本前先确认 AGP 的最低/最高支持。当前 AGP **8.10.1**（compileSdk 36 要求 ≥ 8.9.1，见 `build.gradle` 注释）。
+- **Android SDK 36**：`sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'`（与 `.github/workflows/*.yml` 里的安装片段一致；`app/build.gradle` **不再声明** `buildToolsVersion`，版本由 AGP 决定——AGP 8.10.1 的默认值就是 35.0.0，升 AGP 时要同步这三个 workflow 的 `sdkmanager` 版本）。
 - **不要用 `./gradlew`**：仓库里的 `gradlew` 是自研 bootstrap 脚本，`git` 里的执行位不保证传给干净 clone，统一用 `bash ./gradlew <task>`。
 - **JVM 参数已固定**：`gradle.properties` 的 `org.gradle.jvmargs` 带 `-XX:-UseContainerSupport`。原因是 JDK 17.0.2 的 cgroup v2 探测会抛 `CgroupInfo` NPE，让 `:app:validateSigningDebug` 在装配阶段失败（本机 `/sys/fs/cgroup` 为 `cgroup2fs`）。删掉该参数前请先在本机复现验证。
