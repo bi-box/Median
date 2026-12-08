@@ -179,7 +179,7 @@ public final class PrivateActivity extends Activity {
         WebView created = null;
         try {
             created = new WebView(this);
-            created.setBackgroundColor(Color.rgb(18, 20, 23));
+            created.setBackgroundColor(Theme.BACKGROUND_DARK);
             created.setFocusable(true);
             created.setFocusableInTouchMode(true);
             created.setClickable(true);

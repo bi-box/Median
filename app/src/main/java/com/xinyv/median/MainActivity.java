@@ -1068,7 +1068,7 @@ public final class MainActivity extends Activity implements Runnable {
                     toast("已停止加载");
                     return;
                 }
-                if (errorViews.contains(webView)) {
+                if (errorViews.contains(webView) && isErrorUrl(currentPageUrl)) {
                     String failed = errorUrls.get(webView);
                     errorViews.remove(webView);
                     errorUrls.remove(webView);
@@ -2316,6 +2316,13 @@ public final class MainActivity extends Activity implements Runnable {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
+                // Any real navigation leaves the local error page behind; keeping its state made
+                // the reload button replay the old failed URL after a successful load.
+                if (url != null && !isErrorUrl(url)) {
+                    errorViews.remove(view);
+                    errorUrls.remove(view);
+                }
+                if (view == webView) dismissFindBar();
                 // URL changes from pushState/replaceState keep this generation. A real main-frame
                 // navigation advances it before cancelling requests from the outgoing document.
                 advanceScriptDocumentGeneration(view);
@@ -2559,11 +2566,8 @@ public final class MainActivity extends Activity implements Runnable {
                     toast("证书验证失败，已停止加载");
                     String failed = error == null ? currentPageUrl : error.getUrl();
                     String current = view.getUrl();
-                    if (failed != null && current != null &&
-                            sameCredentialDocument(failed, current) &&
-                            hostOf(failed).equalsIgnoreCase(currentPageHost)) {
-                        maybeOfferCompatibilityMode(failed, "主页面证书或 HTTPS 加载失败");
-                    }
+                    // No compat dialog here: the local error page is shown right below and two
+                    // stacked prompts for one failure felt like a bug.
                     final String sslFailed = failed;
                     if (sslFailed != null && !isInternalBrowserUrl(sslFailed) && isNetworkPage(sslFailed)) {
                         view.post(new Runnable() {
@@ -10101,7 +10105,8 @@ public final class MainActivity extends Activity implements Runnable {
                 if (numberOfMatches <= 0) {
                     findCounter.setText(isDoneCounting ? "无匹配" : "");
                 } else {
-                    findCounter.setText(Math.max(1, activeMatchOrdinal) + "/" + numberOfMatches);
+                    // Chromium reports a zero-based ordinal; the bar counts from 1.
+                    findCounter.setText((Math.max(0, activeMatchOrdinal) + 1) + "/" + numberOfMatches);
                 }
             }
         });
