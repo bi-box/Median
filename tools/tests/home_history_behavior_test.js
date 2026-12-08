@@ -65,6 +65,9 @@ public final class HomeHistoryRegression extends CallbackBase {
     BrowserDataStore dataStore;
     Button refreshButton;
     boolean activityDestroyed,homeThemeRepairPending,startupReady,nightMode,pageFinished,pageCommitted;
+    // Mirrors the omnibox dirty flag / programmatic-write guard (A-05): the focus listener calls
+    // setAddressBarText so pre-filling the URL is not mistaken for a user edit.
+    boolean addressBarEdited,addressBarSyncing;
     long startupNavigationAt,navigationSequence;
     String currentPageUrl=HOME_URL,currentPageHost="",cachedHomeKey,cachedHomeHtml,searchEngine="google";
     HomeHistoryRegression(){owned.add(webView);renderedHomeKeys.put(webView,"render-current");}
@@ -96,6 +99,8 @@ public final class HomeHistoryRegression extends CallbackBase {
     void showBrowserChrome(boolean animate){}
     boolean reduceMotion(){return false;}
     void updateAddressBar(){}
+    void setAddressBarText(String value){addressBarSyncing=true;try{addressBar.setText(value);}finally{addressBarSyncing=false;}}
+    void applyAddressPillFocus(boolean focused){}
     void showHome(){showHome(false);}
     void installAddressListener(){
 ${source.slice(focusStart, focusEnd)}
@@ -249,7 +254,8 @@ function run(name, arguments_) {
 }
 try {
   run('javac', ['-encoding', 'UTF-8', '--release', '17', '-d', out, harness,
-    path.join(repo, 'app/src/main/java/com/xinyv/median/InternalNavigationPolicy.java')]);
+    path.join(repo, 'app/src/main/java/com/xinyv/median/InternalNavigationPolicy.java'),
+    path.join(repo, 'app/src/main/java/com/xinyv/median/AddressBarSync.java')]);
   const probe = run('java', ['-cp', out, 'com.xinyv.median.HomeHistoryRegression', 'probe']);
   const token = 'home-token-"quoted\\value';
   const document = content => ({ querySelector(selector) {

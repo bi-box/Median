@@ -75,6 +75,8 @@ final class BrowserIconView extends View {
     private int count = 1;
     private String countText = "1";
     private boolean active;
+    /** Caller-supplied label; {@link #composeDescription()} adds the live tab count to it. */
+    private String label;
     /** Chrome foreground fallback; applyChromeTheme overrides it through {@link #setTintColor}. */
     private static final int DEFAULT_TINT = 0xFF3C4043;
     /** Selected/active accent, same value the old inline literal used. */
@@ -95,12 +97,48 @@ final class BrowserIconView extends View {
         setFocusable(true);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
-        setMinimumWidth(dp(40));
-        setMinimumHeight(dp(40));
+        // WCAG 2.5.8 / the project's own ICON_TARGET_DP: a 40dp icon is below the 48dp target.
+        setMinimumWidth(dp(48));
+        setMinimumHeight(dp(48));
     }
 
-    void setIcon(int value) { if (icon != value) { icon = value; invalidate(); } }
-    void setActive(boolean value) { if (active != value) { active = value; invalidate(); } }
+    void setIcon(int value) {
+        if (icon != value) {
+            icon = value;
+            updateAccessibilityDescription();
+            invalidate();
+        }
+    }
+
+    void setActive(boolean value) {
+        if (active != value) {
+            active = value;
+            // Expose the selected state so TalkBack can say which surface the count belongs to
+            // (E-12); the drawn accent alone is invisible to assistive tech.
+            setSelected(value);
+            invalidate();
+        }
+    }
+
+    /**
+     * The tab button carries a live count drawn into the canvas, which assistive tech cannot see.
+     * The caller's label is remembered and re-composed with the count (E-12).
+     */
+    @Override public void setContentDescription(CharSequence description) {
+        label = description == null ? null : description.toString();
+        super.setContentDescription(composeDescription());
+    }
+
+    private CharSequence composeDescription() {
+        if (label == null) return null;
+        if (icon != TABS || count <= 1) return label;
+        return label + "，" + countText + " 个";
+    }
+
+    private void updateAccessibilityDescription() {
+        if (label == null) return;
+        super.setContentDescription(composeDescription());
+    }
     void setTintColor(int value) {
         if (tintColor == value) return;
         tintColor = value;
@@ -114,6 +152,7 @@ final class BrowserIconView extends View {
         if (count == value) return;
         count = value;
         countText = value > 99 ? "99" : String.valueOf(Math.max(1, value));
+        updateAccessibilityDescription();
         invalidate();
     }
 
@@ -124,6 +163,16 @@ final class BrowserIconView extends View {
             paint.setStyle(Paint.Style.FILL);
             paint.setColor(active ? pressedActiveColor : pressedColor);
             canvas.drawCircle(cx, cy, size * .38f, paint);
+        }
+        if (isFocused()) {
+            // Keyboard/TV/Switch Access users had no focus indicator in the chrome at all
+            // (WCAG 2.4.7, E-06): draw a 2dp accent ring inside the touch target.
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(2f * density, 2f));
+            paint.setColor(active ? activeColor : tintColor);
+            float inset = Math.max(2f * density, 1f);
+            rect.set(inset, inset, width - inset, height - inset);
+            canvas.drawRoundRect(rect, size * .18f, size * .18f, paint);
         }
         paint.setColor(active ? activeColor : tintColor);
         paint.setStyle(Paint.Style.STROKE);

@@ -117,7 +117,17 @@ public final class DownloadCenterActivity extends Activity {
     }
 
     private void applyPalette() {
-        dark = getSharedPreferences("median_browser_v2", Context.MODE_PRIVATE).getBoolean("night_mode", false);
+        // The browser stores a tri-state preference (follow system / light / dark); resolving it
+        // here keeps the download centre from disagreeing with the chrome after a system
+        // appearance change (r2 / finding E-10).
+        android.content.SharedPreferences prefs = getSharedPreferences("median_browser_v2", Context.MODE_PRIVATE);
+        String mode = ThemeMode.migrate(prefs.contains(ThemeMode.PREF_KEY),
+                prefs.getString(ThemeMode.PREF_KEY, null),
+                prefs.contains(ThemeMode.LEGACY_PREF_KEY),
+                prefs.getBoolean(ThemeMode.LEGACY_PREF_KEY, false));
+        dark = ThemeMode.isDark(mode, (getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES);
         BG = Theme.background(dark);
         CARD = Theme.card(dark);
         TEXT = Theme.text(dark);

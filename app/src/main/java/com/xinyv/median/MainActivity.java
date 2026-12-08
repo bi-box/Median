@@ -314,6 +314,8 @@ public final class MainActivity extends Activity implements Runnable {
     private volatile boolean adBlockEnabled;
     private boolean desktopMode;
     private boolean nightMode;
+    /** Follow system / light / dark. Resolved into {@link #nightMode} on create and on config change. */
+    private String themeMode = ThemeMode.SYSTEM;
     private boolean edgeNavigationEnabled;
     private boolean httpsOnly;
     private boolean restoreTabs;
@@ -413,6 +415,12 @@ public final class MainActivity extends Activity implements Runnable {
     private int pendingProgress = 100;
     private int renderedProgress = -1;
     private String renderedAddress;
+    /** Tab ring across the chrome: the WebView swallows TAB, so the toolbar needs an entry (E-06). */
+    private View[] chromeFocusRing;
+    /** True while the omnibox text came from a keystroke rather than from navigation. */
+    private boolean addressBarEdited;
+    /** Suppresses the TextWatcher while the app itself writes into the omnibox. */
+    private boolean addressBarSyncing;
     private Boolean renderedBackEnabled;
     private Boolean renderedForwardEnabled;
     private Integer renderedTabCount;
@@ -474,7 +482,13 @@ public final class MainActivity extends Activity implements Runnable {
         // Select the real Activity theme before WebView or window content is constructed. WebView
         // reads isLightTheme to expose prefers-color-scheme to websites.
         prefs = getSharedPreferences(PREFS, MODE_PRIVATE);
-        nightMode = prefs.getBoolean("night_mode", false);
+        // Theme is tri-state: follow the system by default, with explicit light/dark overrides.
+        // The legacy boolean is migrated once, keeping users who had forced dark.
+        themeMode = ThemeMode.migrate(prefs.contains(ThemeMode.PREF_KEY),
+                prefs.getString(ThemeMode.PREF_KEY, null),
+                prefs.contains(ThemeMode.LEGACY_PREF_KEY),
+                prefs.getBoolean(ThemeMode.LEGACY_PREF_KEY, false));
+        nightMode = ThemeMode.isDark(themeMode, systemInDarkMode());
         setTheme(nightMode ? R.style.AppThemeDark : R.style.AppTheme);
         super.onCreate(state);
         // Prepare the provider before any WebView API, in parallel with native UI and disk work.
@@ -1017,6 +1031,8 @@ public final class MainActivity extends Activity implements Runnable {
         BrowserIconView menu = iconButton(BrowserIconView.MENU, "菜单");
         BrowserIconView[] bottomButtons = new BrowserIconView[] { backButton, forwardButton, home, tabButton, menu };
         for (BrowserIconView button : bottomButtons) bottomBar.addView(button, new LinearLayout.LayoutParams(0, dp(54), 1f));
+        installChromeFocusRing(addressBar, shieldButton, refreshButton, backButton, forwardButton,
+                home, tabButton, menu);
         browserChrome.addView(bottomBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(Theme.CHROME_BAR_DP), Gravity.BOTTOM));
 
         statusBarBackground = new View(this);
@@ -1043,16 +1059,33 @@ public final class MainActivity extends Activity implements Runnable {
                 return false;
             }
         });
+        // Only real keystrokes own the address text. Focus alone must stay syncable, otherwise a
+        // link click or tab switch while the cursor sits in the omnibox leaves the old URL on
+        // screen (A-05). Programmatic writes are guarded so they do not look like user edits.
+        addressBar.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence text, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable text) {
+                if (AddressBarSync.marksUserEdit(addressBarSyncing)) addressBarEdited = true;
+            }
+        });
         addressBar.setOnFocusChangeListener(new View.OnFocusChangeListener() {
             @Override public void onFocusChange(View v, boolean hasFocus) {
                 if (hasFocus) showBrowserChrome(false);
                 Motion.focusPill(addressPill, hasFocus, reduceMotion());
+                applyAddressPillFocus(hasFocus);
                 if (hasFocus) {
+                    // Entering edit mode starts from a clean slate: the pre-filled URL is not
+                    // an edit, so the first navigation still refreshes the field.
+                    addressBarEdited = false;
                     String url = currentPageUrl;
-                    if (isInternalBrowserUrl(url) || "about:blank".equalsIgnoreCase(url)) addressBar.setText("");
-                    else if (url != null && !url.contentEquals(addressBar.getText())) addressBar.setText(url);
+                    if (isInternalBrowserUrl(url) || "about:blank".equalsIgnoreCase(url))
+                        setAddressBarText("");
+                    else if (url != null && !url.contentEquals(addressBar.getText()))
+                        setAddressBarText(url);
                     addressBar.selectAll();
                 } else {
+                    addressBarEdited = false;
                     updateAddressBar();
                 }
             }
@@ -1325,6 +1358,85 @@ public final class MainActivity extends Activity implements Runnable {
         // a drawable allocation for every toolbar icon.
         button.setBackground(null);
         return button;
+    }
+
+    /**
+     * Exposes a two-state row/tile as a real switch to assistive tech: role plus checked state,
+     * instead of only wording the state into the content description (E-12).
+     */
+    private void applySwitchRole(View view, final boolean checked) {
+        view.setAccessibilityDelegate(new View.AccessibilityDelegate() {
+            @Override public void onInitializeAccessibilityNodeInfo(View host,
+                    android.view.accessibility.AccessibilityNodeInfo info) {
+                super.onInitializeAccessibilityNodeInfo(host, info);
+                info.setClassName("android.widget.Switch");
+                info.setCheckable(true);
+                info.setChecked(checked);
+            }
+        });
+    }
+
+    /** Ties the chrome controls into one Tab ring in visual order. */
+    private void installChromeFocusRing(View... views) {
+        for (View view : views) if (view.getId() == View.NO_ID) view.setId(View.generateViewId());
+        for (int i = 0; i < views.length; i++) {
+            views[i].setNextFocusForwardId(views[(i + 1) % views.length].getId());
+        }
+        chromeFocusRing = views;
+    }
+
+    @Override
+    public boolean dispatchKeyEvent(KeyEvent event) {
+        if (event.getKeyCode() == KeyEvent.KEYCODE_TAB && event.getAction() == KeyEvent.ACTION_DOWN
+                && chromeFocusRing != null && chromeFocusRing.length > 0
+                && activeOverlay == null) {
+            View focused = getCurrentFocus();
+            // Two cases the platform cannot solve here: (1) inside the ring the default
+            // traversal stalls on the last chrome stop instead of wrapping, and (2) the WebView
+            // swallows TAB for in-page focus, so eleven TABs never left the page. Both are
+            // handled explicitly so the chrome is always reachable from the keyboard (E-06).
+            // The find bar owns TAB while it is up, otherwise the two would fight over the cursor.
+            if (isInsideFindBar(focused)) return super.dispatchKeyEvent(event);
+            int index = chromeFocusStopIndex(focused);
+            int step = event.isShiftPressed() ? -1 : 1;
+            int start = index >= 0 ? index : (event.isShiftPressed() ? chromeFocusRing.length : -1);
+            if (requestChromeFocus(start, step)) return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
+
+    /**
+     * Moves focus to the next usable chrome stop. Disabled controls (back/forward on a first
+     * page) cannot take focus, so a fixed one-step jump would stall on them.
+     */
+    private boolean requestChromeFocus(int from, int step) {
+        if (chromeFocusRing == null || chromeFocusRing.length == 0) return false;
+        for (int i = 1; i <= chromeFocusRing.length; i++) {
+            int index = ((from + step * i) % chromeFocusRing.length + chromeFocusRing.length)
+                    % chromeFocusRing.length;
+            View stop = chromeFocusRing[index];
+            if (stop.isEnabled() && stop.isFocusable() && stop.getVisibility() == View.VISIBLE
+                    && stop.requestFocus()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isInsideFindBar(View view) {
+        for (View current = view; current != null; ) {
+            if (current == findBar) return true;
+            android.view.ViewParent parent = current.getParent();
+            current = parent instanceof View ? (View) parent : null;
+        }
+        return false;
+    }
+
+    /** Ring index of the focused chrome control, or -1 when focus belongs to the page. */
+    private int chromeFocusStopIndex(View view) {
+        if (view == null || chromeFocusRing == null) return -1;
+        for (int i = 0; i < chromeFocusRing.length; i++) if (chromeFocusRing[i] == view) return i;
+        return -1;
     }
 
     private WebView createConfiguredWebView() {
@@ -1745,6 +1857,9 @@ public final class MainActivity extends Activity implements Runnable {
         final FrameLayout overlay = new FrameLayout(this);
         overlay.setBackgroundColor(Theme.SCRIM_SHEET);
         overlay.setClickable(true);
+        // The scrim is the first TalkBack stop in every sheet. Unlabeled it was announced as a
+        // nameless button that dismisses on activation, i.e. an accidental close (E-13).
+        overlay.setContentDescription("关闭面板");
         overlay.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dismissOverlay(); }
         });
@@ -1754,7 +1869,11 @@ public final class MainActivity extends Activity implements Runnable {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackground(roundRect(sheetSurface, 20));
         panel.setPadding(dp(8), dp(7), dp(8), dp(8));
-        panel.setClickable(true);
+        // The panel only swallows taps that miss a row. As a clickable ViewGroup it was a
+        // nameless focus stop; an unconsumed touch listener does the same job silently (E-13).
+        panel.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent event) { return true; }
+        });
         panel.setElevation(dp(12));
 
         View handle = new View(this);
@@ -1764,7 +1883,9 @@ public final class MainActivity extends Activity implements Runnable {
         handleParams.gravity = Gravity.CENTER_HORIZONTAL;
         handleParams.setMargins(0, 0, 0, 0);
         panel.addView(handle, handleParams);
-        handle.setContentDescription("下拉关闭");
+        // Closing is the header button's job; the handle cannot be activated, so announcing
+        // "pull down to close" gave TalkBack a control that never responds (E-17).
+        handle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         installSheetDrag(handle, panel);
 
         LinearLayout header = new LinearLayout(this);
@@ -1927,11 +2048,13 @@ public final class MainActivity extends Activity implements Runnable {
                 // No state suffix here: the row label already carries it when present ("全局广告
                 // 拦截：已开启"), and the switch itself exposes its checked state.
                 row.setContentDescription(primaryText);
+                applySwitchRole(row, toggle.isChecked());
                 row.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         boolean next = !toggle.isChecked();
                         toggle.setChecked(next);
                         v.setContentDescription(primaryText);
+                        applySwitchRole(v, next);
                         handler.onItem(index);
                     }
                 });
@@ -1959,6 +2082,11 @@ public final class MainActivity extends Activity implements Runnable {
                     ViewGroup.LayoutParams.MATCH_PARENT, dp(rowHeight));
             list.addView(row, rowParams);
         }
+        // Rows are the focus targets; the scrolling container itself is not (E-13). Focusable
+        // is cleared as well because a keyboard-focusable container still surfaces as a bare
+        // node in the accessibility tree.
+        scroll.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        scroll.setFocusable(false);
         panel.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         int safeTop = Math.max(0, systemInsetTop - rootFrame.getPaddingTop());
@@ -1970,6 +2098,7 @@ public final class MainActivity extends Activity implements Runnable {
         panelParams.setMargins(dp(6), safeTop, dp(6), dp(6) + safeBottom);
         overlay.addView(panel, panelParams);
         rootFrame.addView(overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setBackgroundAccessibilityHidden(true);
         activeOverlay = overlay;
         activeOverlayPanel = panel;
         activeOverlaySheet = true;
@@ -1985,12 +2114,27 @@ public final class MainActivity extends Activity implements Runnable {
         });
     }
 
+    /**
+     * A modal overlay owns the screen: the chrome and page behind it must leave the accessibility
+     * focus order, otherwise TalkBack walks into content the user cannot see (E-13).
+     */
+    private void setBackgroundAccessibilityHidden(boolean hidden) {
+        if (browserChrome == null) return;
+        int mode = hidden ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO;
+        browserChrome.setImportantForAccessibility(mode);
+        // WebView hosts its own virtual accessibility tree (Chromium), which keeps exposing
+        // page nodes even when an ancestor is hidden; the WebView itself has to be told.
+        if (webView != null) webView.setImportantForAccessibility(mode);
+    }
+
     private void dismissOverlay() {
         if (activeOverlay == null) return;
         final View removing = activeOverlay;
         final View panel = activeOverlayPanel;
         final boolean sheet = activeOverlaySheet;
         final Runnable dismissAction = activeOverlayDismissAction;
+        setBackgroundAccessibilityHidden(false);
         activeOverlay = null;
         activeOverlayPanel = null;
         activeOverlayBackAction = null;
@@ -2010,6 +2154,7 @@ public final class MainActivity extends Activity implements Runnable {
         if (activeOverlay == null) return;
         View removing = activeOverlay;
         View panel = activeOverlayPanel;
+        setBackgroundAccessibilityHidden(false);
         activeOverlay = null;
         activeOverlayPanel = null;
         activeOverlayBackAction = null;
@@ -4997,6 +5142,7 @@ public final class MainActivity extends Activity implements Runnable {
         final FrameLayout overlay = new FrameLayout(this);
         overlay.setBackgroundColor(Theme.SCRIM_SHEET);
         overlay.setClickable(true);
+        overlay.setContentDescription("关闭面板");
         overlay.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { dismissOverlay(); }
         });
@@ -5006,7 +5152,11 @@ public final class MainActivity extends Activity implements Runnable {
         panel.setOrientation(LinearLayout.VERTICAL);
         panel.setBackground(roundRect(sheetSurface, 20));
         panel.setPadding(dp(10), dp(7), dp(10), dp(10));
-        panel.setClickable(true);
+        // The panel only swallows taps that miss a row. As a clickable ViewGroup it was a
+        // nameless focus stop; an unconsumed touch listener does the same job silently (E-13).
+        panel.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent event) { return true; }
+        });
         panel.setElevation(dp(12));
 
         View handle = new View(this);
@@ -5015,7 +5165,9 @@ public final class MainActivity extends Activity implements Runnable {
         LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(dp(Theme.SHEET_HANDLE_WIDTH_DP), dp(Theme.SHEET_HANDLE_HEIGHT_DP));
         handleParams.gravity = Gravity.CENTER_HORIZONTAL;
         panel.addView(handle, handleParams);
-        handle.setContentDescription("下拉关闭");
+        // Closing is the header button's job; the handle cannot be activated, so announcing
+        // "pull down to close" gave TalkBack a control that never responds (E-17).
+        handle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         installSheetDrag(handle, panel);
 
         LinearLayout header = new LinearLayout(this);
@@ -5242,6 +5394,7 @@ public final class MainActivity extends Activity implements Runnable {
                 }));
                 tile.addView(stateSwitch, new LinearLayout.LayoutParams(dp(54), dp(48)));
             }
+            if (toggle) applySwitchRole(tile, checked);
             if (disabled) {
                 tile.setOnClickListener(null);
             } else {
@@ -5270,6 +5423,11 @@ public final class MainActivity extends Activity implements Runnable {
                 itemsInRow = 0;
             }
         }
+        // Rows are the focus targets; the scrolling container itself is not (E-13). Focusable
+        // is cleared as well because a keyboard-focusable container still surfaces as a bare
+        // node in the accessibility tree.
+        scroll.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        scroll.setFocusable(false);
         panel.addView(scroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         if (footerAction != null) {
@@ -5329,6 +5487,7 @@ public final class MainActivity extends Activity implements Runnable {
         overlay.addView(panel, panelParams);
         rootFrame.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setBackgroundAccessibilityHidden(true);
         activeOverlay = overlay;
         activeOverlayPanel = panel;
         activeOverlaySheet = true;
@@ -5355,7 +5514,7 @@ public final class MainActivity extends Activity implements Runnable {
                 bookmarked ? "管理当前收藏" : "收藏当前页面",
                 "保护与脚本",
                 "桌面网站",
-                "深色模式",
+                "主题\n" + ThemeMode.label(themeMode),
                 "广告拦截",
                 "页面工具",
                 "扫描二维码",
@@ -5374,7 +5533,8 @@ public final class MainActivity extends Activity implements Runnable {
                 SHEET_ROW_ACTION, SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE,
                 pageActionsAvailable ? SHEET_ROW_ACTION : SHEET_ROW_DISABLED, SHEET_ROW_NAVIGATE,
                 desktopMode ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
-                nightMode ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
+                // 主题是三态（跟随系统/浅色/深色），不是布尔开关：点击循环切换，状态写在副标题里。
+                SHEET_ROW_ACTION,
                 adBlockEnabled ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
                 pageActionsAvailable ? SHEET_ROW_NAVIGATE : SHEET_ROW_DISABLED,
                 SHEET_ROW_ACTION, SHEET_ROW_ACTION
@@ -5404,7 +5564,7 @@ public final class MainActivity extends Activity implements Runnable {
                         showMainMenu();
                         break;
                     case 7:
-                        toggleNightMode();
+                        cycleThemeMode();
                         showMainMenu();
                         break;
                     case 8:
@@ -5770,8 +5930,12 @@ public final class MainActivity extends Activity implements Runnable {
         final int pageMuted = nightMode ? DARK_MUTED : MUTED;
         final FrameLayout overlay = new FrameLayout(this);
         overlay.setBackgroundColor(pageBackground);
-        overlay.setClickable(true);
         overlay.setFocusableInTouchMode(true);
+        // The page background only swallows stray taps; as a clickable view it appeared as an
+        // unlabeled focus stop ahead of the real content (E-13).
+        overlay.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent event) { return true; }
+        });
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
@@ -6010,6 +6174,7 @@ public final class MainActivity extends Activity implements Runnable {
 
         rootFrame.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setBackgroundAccessibilityHidden(true);
         activeOverlay = overlay;
         activeOverlayPanel = page;
         activeOverlaySheet = false;
@@ -6860,7 +7025,7 @@ public final class MainActivity extends Activity implements Runnable {
         startupSessionPending = false;
         String[] items = new String[] {
                 "广告拦截\n" + (adBlockEnabled ? "已开启" : "已关闭"),
-                "深色模式\n" + (nightMode ? "已开启" : "已关闭"),
+                "主题\n" + ThemeMode.label(themeMode),
                 "侧滑导航\n" + (edgeNavigationEnabled ? "已开启" : "已关闭"),
                 "标记页面广告\n" + (isNetworkPage(currentPageUrl) ? "点选并隐藏网页元素" : "请先打开网页"),
                 "浏览与搜索\n连接、启动和地址栏",
@@ -6879,7 +7044,8 @@ public final class MainActivity extends Activity implements Runnable {
         };
         int[] kinds = new int[] {
                 adBlockEnabled ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
-                nightMode ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
+                // 三态主题：循环切换，副标题显示当前模式（E-10）。
+                SHEET_ROW_ACTION,
                 edgeNavigationEnabled ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
                 SHEET_ROW_ACTION,
                 SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE,
@@ -6906,7 +7072,7 @@ public final class MainActivity extends Activity implements Runnable {
                     }
                     startAdPicker();
                 } else if (which == 1) {
-                    toggleNightMode();
+                    cycleThemeMode();
                     // Keep the settings dashboard in place after a live theme switch so the
                     // user can continue adjusting options without reopening the menu.
                     showBrowserSettings();
@@ -8714,12 +8880,19 @@ public final class MainActivity extends Activity implements Runnable {
         final int pageMuted = nightMode ? DARK_MUTED : MUTED;
         final FrameLayout overlay = new FrameLayout(this);
         overlay.setBackgroundColor(pageBackground);
-        overlay.setClickable(true);
         overlay.setFocusableInTouchMode(true);
+        // The page background only swallows stray taps; as a clickable view it appeared as an
+        // unlabeled focus stop ahead of the real content (E-13).
+        overlay.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent event) { return true; }
+        });
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setClickable(true);
+        // Same as the page background above: swallow taps, stay out of the focus order (E-13).
+        page.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent event) { return true; }
+        });
         page.setPadding(dp(14), dp(8), dp(14), dp(12));
         overlay.addView(page, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -8881,6 +9054,7 @@ public final class MainActivity extends Activity implements Runnable {
         page.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         rootFrame.addView(overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setBackgroundAccessibilityHidden(true);
         activeOverlay = overlay;
         activeOverlayPanel = page;
         activeOverlaySheet = false;
@@ -10611,9 +10785,34 @@ public final class MainActivity extends Activity implements Runnable {
         scheduleCookieFlush();
     }
 
-    private void toggleNightMode() {
-        nightMode = !nightMode;
-        prefs.edit().putBoolean("night_mode", nightMode).apply();
+    /** Current system appearance, independent of the user's preference. */
+    private boolean systemInDarkMode() {
+        return (getResources().getConfiguration().uiMode
+                & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
+                == android.content.res.Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** Quick toggle: follow system → light → dark → follow system. */
+    private void cycleThemeMode() {
+        applyThemeMode(ThemeMode.next(themeMode), true);
+        toast("主题：" + ThemeMode.label(themeMode));
+    }
+
+    private void applyThemeMode(String mode, boolean persist) {
+        themeMode = ThemeMode.normalize(mode);
+        boolean dark = ThemeMode.isDark(themeMode, systemInDarkMode());
+        if (persist) {
+            // Keep the legacy boolean in sync: external readers (download centre on older builds)
+            // and rollbacks still look at it.
+            prefs.edit().putString(ThemeMode.PREF_KEY, themeMode)
+                    .putBoolean(ThemeMode.LEGACY_PREF_KEY, dark).apply();
+        }
+        if (dark == nightMode) return;
+        nightMode = dark;
+        // The Activity theme drives platform widgets (dialogs, the WebView light/dark hint).
+        // Re-applying it in place does not recreate existing views; every surface is repainted
+        // explicitly below and in applyDarkMode().
+        setTheme(nightMode ? R.style.AppThemeDark : R.style.AppTheme);
 
         // Immediately update all backgrounds before re-rendering content
         applyDarkMode();
@@ -10668,6 +10867,18 @@ public final class MainActivity extends Activity implements Runnable {
         catch (RuntimeException ignored) {}
     }
 
+    /**
+     * The only visible focus cue on the omnibox was a 1.2% scale, which is invisible in practice
+     * (E-06). A 2dp accent ring also survives a live theme switch because both paths go through
+     * this one painter.
+     */
+    private void applyAddressPillFocus(boolean focused) {
+        if (addressPill == null) return;
+        GradientDrawable pill = roundRect(Theme.field(nightMode), 999);
+        if (focused) pill.setStroke(dp(2), nightMode ? DARK_ACCENT : BLUE);
+        addressPill.setBackground(pill);
+    }
+
     private void applyChromeTheme() {
         if (browserChrome == null || topBar == null || bottomBar == null || addressPill == null || addressBar == null) return;
         int background = nightMode ? DARK_BACKGROUND : WHITE;
@@ -10691,7 +10902,7 @@ public final class MainActivity extends Activity implements Runnable {
                 if (child != null && child != webView) child.setBackgroundColor(webBackground);
             }
         }
-        addressPill.setBackground(roundRect(surface, 999));
+        applyAddressPillFocus(addressBar.hasFocus());
         addressBar.setTextColor(foreground);
         addressBar.setHintTextColor(hint);
         tintIconTree(topBar, foreground);
@@ -11118,8 +11329,19 @@ public final class MainActivity extends Activity implements Runnable {
         return display.length() > 120 ? display.substring(0, 119) + "…" : display;
     }
 
+    /** Programmatic write that must not be mistaken for the user typing. */
+    private void setAddressBarText(String text) {
+        addressBarSyncing = true;
+        try {
+            addressBar.setText(text);
+        } finally {
+            addressBarSyncing = false;
+        }
+    }
+
     private void updateAddressBar() {
-        if (addressBar == null || addressBar.hasFocus()) return;
+        if (addressBar == null) return;
+        if (!AddressBarSync.shouldSync(addressBar.hasFocus(), addressBarEdited)) return;
         String url = currentPageUrl;
         String display = "";
         if (isQrScannerUrl(url)) {
@@ -11134,7 +11356,7 @@ public final class MainActivity extends Activity implements Runnable {
         }
         if (!display.equals(renderedAddress) || !display.contentEquals(addressBar.getText())) {
             renderedAddress = display;
-            addressBar.setText(display);
+            setAddressBarText(display);
         }
     }
 
@@ -12036,6 +12258,20 @@ public final class MainActivity extends Activity implements Runnable {
             if (inPictureInPictureMode) webView.onResume();
             else requestChromeUpdate();
         }
+    }
+
+    @Override
+    public void onConfigurationChanged(android.content.res.Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        // uiMode stays in AndroidManifest's configChanges so a system appearance change does not
+        // recreate the Activity. That makes this callback the only place where "follow system"
+        // can take effect, otherwise the preference needs a cold start (r2 / finding E-10).
+        if (!ThemeMode.SYSTEM.equals(ThemeMode.normalize(themeMode))) return;
+        if (systemInDarkMode() == nightMode) return;
+        applyThemeMode(ThemeMode.SYSTEM, false);
+        // An open sheet was painted for the old palette; close it instead of leaving a
+        // half-themed panel on screen. The user reopens it on the new palette.
+        if (activeOverlay != null) dismissOverlay();
     }
 
     @Override
