@@ -21,7 +21,7 @@ final class BrowserIconView extends View {
             QR = 27;
     // Appended so the indices above (referenced as literals nowhere, but fixed by
     // MainActivity's icon mapping and by DATA) never shift.
-    static final int LOCK = 28, WARN = 29, PRIVATE = 30, PAGE_TOOLS = 31;
+    static final int LOCK = 28, WARN = 29, PRIVATE = 30, PAGE_TOOLS = 31, CHEVRON = 32;
 
     private static final String ALPHABET =
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
@@ -29,7 +29,8 @@ final class BrowserIconView extends View {
        Index == icon constant, so entries must never be reordered and gaps stay as null.
        HOME/RELOAD were redrawn: below 54dp the old strings lost the house's bottom edge (reading
        as "back to top") and drew the reload arrow as an open ring with an inward hook (reading as
-       a stopwatch). LOCK/WARN/PRIVATE/PAGE_TOOLS are appended after QR so no index shifts. */
+       a stopwatch). LOCK/WARN/PRIVATE/PAGE_TOOLS/CHEVRON are appended after QR so no index
+       shifts. CHEVRON replaces the hard-coded "›" glyph so sheet rows mirror under RTL (E-15). */
     private static final String[] DATA = {
         null,
         "MMgL0gMMgLeOMMgLey",
@@ -62,7 +63,8 @@ final class BrowserIconView extends View {
         "MXZCXUbQgQClQpUpYMPYLxYLxyLPyZMgiLgo",
         "MgKL50LH0ZMgZLglMgsLgu",
         "MHhL5hMTgCUSaLgLCmLsStgMciLkiMWnCZnbpbsCbwZyWyCSyQwQsCQpSnVnZMqnCunwpwsCwwuyqyCnylwlsClpnnqnZ",
-        "MPJLlJLxVLx3LP3ZMlJMlVLxVMWfLqfMgbLgjMWtLqtMlpLlx"
+        "MPJLlJLxVLx3LP3ZMlJMlVLxVMWfLqfMgbLgjMWtLqtMlpLlx",
+        "MOBLygLO_"
     };
     private static final Path[] PATHS = new Path[DATA.length];
     private static final Typeface BOLD = Typeface.create("sans", Typeface.BOLD);
@@ -79,8 +81,8 @@ final class BrowserIconView extends View {
     private String label;
     /** Chrome foreground fallback; applyChromeTheme overrides it through {@link #setTintColor}. */
     private static final int DEFAULT_TINT = 0xFF3C4043;
-    /** Selected/active accent, same value the old inline literal used. */
-    private static final int DEFAULT_ACTIVE_TINT = 0xFF1A73E8;
+    /** Selected/active accent; {@link #setActiveColor} lets applyChromeTheme follow the palette. */
+    private static final int DEFAULT_ACTIVE_TINT = Theme.ACCENT_LIGHT;
     /** Pressed-halo alpha (12%). Derived per tint so a dark-theme foreground gets a light halo. */
     private static final int PRESSED_ALPHA = 0x1F;
     private int tintColor = DEFAULT_TINT;
@@ -145,6 +147,17 @@ final class BrowserIconView extends View {
         // The halo must follow the tint: a fixed #5F6368 halo is invisible over the dark chrome
         // (#0A0D12) while a near-white foreground needs a light one.
         pressedColor = pressedHalo(value);
+        invalidate();
+    }
+
+    /**
+     * Selected/active accent. The chrome palette switches between light and dark at runtime, and
+     * the old hard-coded #1A73E8 was neither of them (A-11).
+     */
+    void setActiveColor(int value) {
+        if (activeColor == value) return;
+        activeColor = value;
+        pressedActiveColor = pressedHalo(value);
         invalidate();
     }
 
@@ -220,6 +233,8 @@ final class BrowserIconView extends View {
         canvas.save();
         canvas.translate(cx, cy);
         canvas.scale(size, size);
+        // A direction glyph must point where reading ends: mirror the chevron under RTL (E-15).
+        if (icon == CHEVRON && getLayoutDirection() == LAYOUT_DIRECTION_RTL) canvas.scale(-1f, 1f);
         paint.setStrokeWidth(Math.max(.044f, minimumStrokeWidth / size));
         canvas.drawPath(path, paint);
         if (icon == SHIELD && active) {

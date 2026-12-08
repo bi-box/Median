@@ -81,8 +81,11 @@ public final class BrowserIconPathSelfTest {
         require(qr == 27, "QR index changed to " + qr + "; MainActivity draws QR by that value");
         require(lock == qr + 1 && warn == lock + 1 && privacy == warn + 1 && pageTools == privacy + 1,
                 "LOCK/WARN/PRIVATE/PAGE_TOOLS must be QR+1…QR+4, got " + lock + "," + warn + "," + privacy + "," + pageTools);
-        require(data.size() == pageTools + 1,
-                "DATA must have one slot per icon constant, expected " + (pageTools + 1) + " got " + data.size());
+        // CHEVRON is the last appended icon (E-15); DATA must end at the last constant.
+        int chevron = constant(text, "CHEVRON");
+        require(chevron == pageTools + 1, "CHEVRON must follow PAGE_TOOLS, got " + chevron);
+        require(data.size() == chevron + 1,
+                "DATA must have one slot per icon constant, expected " + (chevron + 1) + " got " + data.size());
 
         // Home / reload are the two glyphs that were unreadable below 54dp; keep them present and
         // distinct so a future edit cannot drop one back to the shared placeholder shape.
@@ -93,6 +96,7 @@ public final class BrowserIconPathSelfTest {
         require(data.get(lock) != null && data.get(warn) != null, "LOCK/WARN glyphs missing");
         require(data.get(privacy) != null && data.get(pageTools) != null,
                 "PRIVATE/PAGE_TOOLS glyphs missing");
+        require(data.get(chevron) != null, "CHEVRON glyph missing");
 
         System.out.println("BrowserIconPathSelfTest passed (" + drawn + " glyphs)");
     }

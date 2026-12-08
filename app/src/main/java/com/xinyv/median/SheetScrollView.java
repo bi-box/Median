@@ -48,9 +48,20 @@ final class SheetScrollView extends ScrollView {
 
     @Override
     public boolean onInterceptTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            // The DOWN itself goes to a row (rows are clickable), so onTouchEvent never sees it
+            // and the drag baseline must be taken here. Without this reset shouldStartDrag()
+            // measured against the previous gesture's start (0 on the first one), which made
+            // every MOVE look like a huge downward pull and closed the sheet on any swipe.
+            beginGesture(event);
+        } else if (action == MotionEvent.ACTION_POINTER_DOWN) {
+            // A second finger is never a sheet pull: leave the gesture to the list.
+            cancelled = true;
+        }
         // A row may become the touch target (ripple, long press). Intercept the downward pull
         // before it turns into a scroll of the list.
-        if (event.getActionMasked() == MotionEvent.ACTION_MOVE && shouldStartDrag(event)) {
+        if (action == MotionEvent.ACTION_MOVE && shouldStartDrag(event)) {
             dragging = true;
             if (panel != null) panel.animate().setListener(null).withEndAction(null).cancel();
             return true;
@@ -62,12 +73,7 @@ final class SheetScrollView extends ScrollView {
     public boolean onTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
-            downRawX = event.getRawX();
-            downRawY = event.getRawY();
-            downPanelTranslation = panel == null ? 0f : panel.getTranslationY();
-            downAt = event.getEventTime();
-            dragging = false;
-            cancelled = false;
+            beginGesture(event);
             return super.onTouchEvent(event);
         }
         if (action == MotionEvent.ACTION_MOVE) {
@@ -100,6 +106,16 @@ final class SheetScrollView extends ScrollView {
             return true;
         }
         return super.onTouchEvent(event);
+    }
+
+    /** Records where the current gesture started; called from both touch entry points. */
+    private void beginGesture(MotionEvent event) {
+        downRawX = event.getRawX();
+        downRawY = event.getRawY();
+        downPanelTranslation = panel == null ? 0f : panel.getTranslationY();
+        downAt = event.getEventTime();
+        dragging = false;
+        cancelled = false;
     }
 
     /** True when this gesture should pull the panel instead of scrolling the list. */
