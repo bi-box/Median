@@ -48,6 +48,8 @@ jobs:
           # 与 verify.yml/android-instrumentation.yml 保持同一段：不依赖 runner 预装，且 build-tools 跟随 app/build.gradle 的 35.0.0
           yes | sdkmanager --licenses >/dev/null || true
           sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
+      - name: Install static check dependency
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
       - name: Static security checks
         run: ./tools/static_checks.sh
       - name: Lint, tests and build

@@ -3,6 +3,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# 依赖缺失要立刻说清楚：曾出现过在无 ripgrep 的环境里跑出 200 条
+# 「missing pattern」假红（ANDROID CI 曾因此失败却看不出是缺 rg）。
+for dep in rg python3; do
+  command -v "$dep" >/dev/null 2>&1 || { echo "FAIL [ENV-01] 缺少依赖 $dep（先装：apt-get install -y ripgrep）" >&2; exit 1; }
+done
+
 # ---- 门禁断言分类工具（G-04/G-05） -------------------------------------------
 # 每条断言都带一个可读 ID；任何一条失败都会打印 ID + 文件 + 缺失内容，不再静默退出。
 # GATE_STRICT=1 时连“实现快照”一起校验；默认只跑行为契约，避免重构假红。
