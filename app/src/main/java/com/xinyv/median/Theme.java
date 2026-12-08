@@ -84,7 +84,7 @@ final class Theme {
     static final int SHEET_RADIUS_DP = 20;
     static final int SHEET_HANDLE_WIDTH_DP = 48;
     static final int SHEET_HANDLE_HEIGHT_DP = 32;
-    static final int SHEET_HEADER_BUTTON_DP = 44;
+    static final int SHEET_HEADER_BUTTON_DP = 48;
     static final int SHEET_PADDING_H_DP = 10;
     static final int SHEET_PADDING_TOP_DP = 7;
     static final int SHEET_PADDING_BOTTOM_DP = 8;

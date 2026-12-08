@@ -1757,7 +1757,7 @@ public final class MainActivity extends Activity implements Runnable {
         View handle = new View(this);
         handle.setTag(SHEET_TAG_HANDLE);
         handle.setBackground(sheetHandleDrawable());
-        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(dp(48), dp(32));
+        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(dp(Theme.SHEET_HANDLE_WIDTH_DP), dp(Theme.SHEET_HANDLE_HEIGHT_DP));
         handleParams.gravity = Gravity.CENTER_HORIZONTAL;
         handleParams.setMargins(0, 0, 0, 0);
         panel.addView(handle, handleParams);
@@ -1916,8 +1916,9 @@ public final class MainActivity extends Activity implements Runnable {
                 toggle.setThumbTintList(new ColorStateList(states, new int[] {
                         BLUE, nightMode ? 0xffbdc1c6 : 0xff757575
                 }));
+                // Opaque track: 46% alpha blue only reached ~1.8:1 against the row surface.
                 toggle.setTrackTintList(new ColorStateList(states, new int[] {
-                        0x761a73e8, nightMode ? 0xff505459 : 0xffbdc1c6
+                        nightMode ? 0xff2c4a77 : 0xffa9c6f2, nightMode ? 0xff505459 : 0xffbdc1c6
                 }));
                 row.addView(toggle, new LinearLayout.LayoutParams(dp(54), dp(rowHeight)));
                 row.setContentDescription(primaryText + (toggle.isChecked() ? "，已开启" : "，已关闭"));
@@ -5002,7 +5003,7 @@ public final class MainActivity extends Activity implements Runnable {
         View handle = new View(this);
         handle.setTag(SHEET_TAG_HANDLE);
         handle.setBackground(sheetHandleDrawable());
-        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(dp(48), dp(30));
+        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(dp(Theme.SHEET_HANDLE_WIDTH_DP), dp(Theme.SHEET_HANDLE_HEIGHT_DP));
         handleParams.gravity = Gravity.CENTER_HORIZONTAL;
         panel.addView(handle, handleParams);
         handle.setContentDescription("下拉关闭");
@@ -5803,12 +5804,12 @@ public final class MainActivity extends Activity implements Runnable {
         search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         search.setBackgroundColor(Color.TRANSPARENT);
         search.setPadding(0, 0, dp(6), 0);
-        searchPill.addView(search, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        searchPill.addView(search, new LinearLayout.LayoutParams(0, dp(Theme.ICON_TARGET_DP), 1f));
         BrowserIconView runSearch = iconButton(BrowserIconView.SEARCH, "搜索历史记录");
         runSearch.setTintColor(pageText);
-        searchPill.addView(runSearch, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        searchPill.addView(runSearch, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, dp(46));
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(Theme.ICON_TARGET_DP));
         searchParams.setMargins(dp(2), 0, dp(2), dp(10));
         page.addView(searchPill, searchParams);
 
@@ -8921,6 +8922,9 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void activateTab(int index) {
+        // The find bar belongs to the tab it was opened on; switching tabs must retire it,
+        // otherwise its FindListener stays attached to the previous WebView.
+        dismissFindBar();
         if (index < 0 || index >= tabs.size()) return;
         BrowserTab previous = currentTabIndex >= 0 && currentTabIndex < tabs.size() ? tabs.get(currentTabIndex) : null;
         BrowserTab targetTab = tabs.get(index);
@@ -10752,7 +10756,7 @@ public final class MainActivity extends Activity implements Runnable {
                     accent, nightMode ? 0xffbdc1c6 : 0xff757575
             }));
             toggle.setTrackTintList(new ColorStateList(states, new int[] {
-                    0x761a73e8, nightMode ? 0xff505459 : 0xffbdc1c6
+                    nightMode ? 0xff2c4a77 : 0xffa9c6f2, nightMode ? 0xff505459 : 0xffbdc1c6
             }));
         }
         if (view instanceof ViewGroup) {
