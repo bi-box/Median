@@ -6915,37 +6915,71 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void showBookmarkFolderEditor(final BookmarkFolderStore.Folder existing, final String parentId) {
-        final EditText name = new EditText(this);
-        name.setHint("文件夹名称"); name.setSingleLine(true); name.setText(existing == null ? "" : existing.name);
+        // C-05 收尾：文件夹编辑器原本是本 Activity 里最后一个平台对话框（CheckBox + 平台按钮），
+        // 与书签编辑器/文件夹选择器的自绘 form sheet 语言不一致。这里改成同一个 showFormSheet，
+        // 校验走行内 error 行（平台 setError 气泡会浮在 header 上且一直不消失）。
+        final EditText name = formField("文件夹名称", existing == null ? "" : existing.name);
         final CheckBox home = new CheckBox(this);
-        home.setText("在主页快捷网站栏显示"); home.setChecked(existing != null && existing.showOnHome);
-        LinearLayout fields = new LinearLayout(this);
-        fields.setOrientation(LinearLayout.VERTICAL); fields.setPadding(dp(18), 0, dp(18), 0);
-        fields.addView(name); fields.addView(home);
-        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle(existing == null ? "新建子文件夹" : "编辑文件夹")
-                .setView(fields).setPositiveButton("保存", null)
-                .setNegativeButton("取消", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) { showBookmarkFolder(parentId); }
-                }).create();
-        dialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
-            @Override public void onCancel(DialogInterface ignored) { showBookmarkFolder(parentId); }
-        });
-        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override public void onShow(DialogInterface ignored) {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        String title = name.getText().toString().trim();
-                        if (title.length() == 0) { name.setError("请输入文件夹名称"); return; }
-                        boolean saved = existing == null
-                                ? bookmarkFolders.create(title, parentId, home.isChecked()) != null
-                                : bookmarkFolders.update(existing.id, title, existing.parentId, home.isChecked());
-                        if (!saved) { name.setError("无法保存文件夹"); return; }
-                        dialog.dismiss(); refreshHomeAfterLibraryChange(); showBookmarkFolder(parentId);
-                    }
-                });
+        home.setText("在主页快捷网站栏显示");
+        home.setTextSize(14.5f);
+        home.setTextColor(nightMode ? DARK_TEXT : TEXT);
+        home.setButtonTintList(android.content.res.ColorStateList.valueOf(nightMode ? DARK_ACCENT : BLUE));
+        home.setChecked(existing != null && existing.showOnHome);
+        home.setPadding(dp(6), dp(10), dp(6), dp(4));
+        final TextView error = new TextView(this);
+        error.setTextColor(Theme.danger(nightMode));
+        error.setTextSize(12.5f);
+        error.setPadding(dp(4), dp(6), dp(4), 0);
+        error.setVisibility(View.GONE);
+
+        TextView cancel = formButton("取消", false);
+        TextView save = formButton("保存", true);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, dp(8), 0, 0);
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        actionParams.setMargins(dp(4), 0, dp(4), 0);
+        actions.addView(cancel, actionParams);
+        LinearLayout.LayoutParams saveParams = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        saveParams.setMargins(dp(4), 0, dp(4), 0);
+        actions.addView(save, saveParams);
+
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(10), dp(2), dp(10), dp(6));
+        form.addView(name, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams homeParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        homeParams.setMargins(0, dp(8), 0, 0);
+        form.addView(home, homeParams);
+        form.addView(error, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        form.addView(actions, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // 取消（按钮/header back/遮罩）都要回落到打开编辑器的那一层文件夹页，而不是整层关掉（D-03）。
+        final Runnable backAction = new Runnable() {
+            @Override public void run() { showBookmarkFolder(parentId); }
+        };
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                String title = name.getText().toString().trim();
+                if (title.length() == 0) { showFormError(error, "请输入文件夹名称"); return; }
+                boolean saved = existing == null
+                        ? bookmarkFolders.create(title, parentId, home.isChecked()) != null
+                        : bookmarkFolders.update(existing.id, title, existing.parentId, home.isChecked());
+                if (!saved) { showFormError(error, "无法保存文件夹"); return; }
+                dismissOverlayForNavigation();
+                refreshHomeAfterLibraryChange();
+                showBookmarkFolder(parentId);
             }
         });
-        dialog.show();
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { dismissOverlay(); }
+        });
+        showFormSheet(existing == null ? "新建子文件夹" : "编辑文件夹",
+                bookmarkFolders.path(parentId), form, backAction, backAction);
     }
 
     private void showBookmarkFolderActions(final BookmarkFolderStore.Folder folder) {
