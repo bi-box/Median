@@ -55,6 +55,22 @@ node tools/tests/home_history_behavior_test.js --jdk "${JAVA_HOME:-}"
 node tools/tests/userscript_network_behavior_test.js --jdk "${JAVA_HOME:-}"
 node tools/tests/release_performance_behavior_test.js --jdk "${JAVA_HOME:-}"
 
+# G-10：下面 5 个行为测试原先没有任何门禁入口（“僵尸覆盖率”），这里全部并入默认门禁。
+# 两个基准（media_probe_performance.js / rule_compile_benchmark.js）刻意不入默认门：
+# 前者是宿主侧耗时对比、后者需要冻结的历史引擎源码，见 tools/tests/benchmarks.sh。
+HINTS_CLASSES="$(mktemp -d)"
+# 传可执行文件路径（不是 --jdk 选项）：JAVA_HOME 未设时退回 PATH 上的 java。
+HINTS_JAVA="${JAVA_HOME:+$JAVA_HOME/bin/java}"
+node tools/tests/bounded_file_reader_test.js
+node tools/tests/cookie_flush_behavior_test.js --jdk "${JAVA_HOME:-}"
+javac -encoding UTF-8 --release 17 -d "$HINTS_CLASSES" \
+  app/src/main/java/com/xinyv/median/ConnectionHintsScript.java \
+  tools/tests/ConnectionHintsScriptDump.java
+node tools/tests/connection_hints_script_behavior_test.js "${HINTS_JAVA:-java}" "$HINTS_CLASSES"
+rm -rf "$HINTS_CLASSES"
+node tools/tests/main_media_capture_behavior_test.js --jdk "${JAVA_HOME:-}"
+node tools/tests/request_interception_behavior_test.js --jdk "${JAVA_HOME:-}"
+
 if rg -n 'addJavascriptInterface|MIXED_CONTENT_ALWAYS_ALLOW|setAllowFileAccess\(true\)|setAllowUniversalAccessFromFileURLs\(true\)|setInstanceFollowRedirects\(true\)' app/src/main; then
   fail "GUARD-01" 'Unsafe WebView or redirect surface found.'
 fi
@@ -67,10 +83,24 @@ fi
 if rg -n '^[[:space:]]*MEDIAN_(KEYSTORE|STOREPASS|KEY_ALIAS|KEYPASS)=' gradle.properties gradle.local.properties 2>/dev/null; then
   fail "GUARD-04" 'Signing secrets must be supplied through the environment or an external private file.'
 fi
-require_regex 'APPBUILD-01' "medianVersionCode = 103" app/build.gradle
-require_regex 'APPBUILD-02' "medianVersionName = '2.4.0'" app/build.gradle
-require_text 'BUILD500KB-01' 'VERSION_CODE="${VERSION_CODE:-103}"' tools/build_500kb_apk.sh
-require_text 'BUILDSIGNED-01' 'export VERSION_CODE="${VERSION_CODE:-103}"' tools/build_signed_update.sh
+# G-11：versionCode/versionName 的唯一真源是 app/build.gradle。这里不 pin 具体数字，
+# 只断言“两处定义存在 + 两个打包脚本从同一真源取值且没有写死默认值”（三处一致）。
+require_regex 'APPBUILD-01' 'medianVersionCode = [0-9]+' app/build.gradle
+require_regex 'APPBUILD-02' "medianVersionName = '[^']+'" app/build.gradle
+python3 - <<'PY'
+import re
+from pathlib import Path
+gradle = Path('app/build.gradle').read_text(encoding='utf-8')
+code = re.search(r'medianVersionCode = (\d+)', gradle)
+name = re.search(r"medianVersionName = '([^']+)'", gradle)
+assert code and name, 'app/build.gradle must define medianVersionCode and medianVersionName'
+for script in ('tools/build_500kb_apk.sh', 'tools/build_signed_update.sh'):
+    text = Path(script).read_text(encoding='utf-8')
+    assert 'app/build.gradle' in text, f'{script} must derive the version from app/build.gradle'
+    assert re.search(r'\$\{VERSION_CODE:-[0-9]', text) is None, f'{script} still pins VERSION_CODE'
+    assert re.search(r'\$\{VERSION_NAME:-[0-9]', text) is None, f'{script} still pins VERSION_NAME'
+print(f'Version single source ok: versionCode={code.group(1)} versionName={name.group(1)}')
+PY
 require_text 'APPBUILD-03' "getOrElse('com.xinyv.median.compat')" app/build.gradle
 require_regex 'APPBUILD-04' 'targetSdk 36' app/build.gradle
 if rg -n '^[[:space:]]*implementation[[:space:]]' app/build.gradle; then
@@ -93,7 +123,7 @@ require_text 'MAINACTIVITY-07' 'source.evaluateJavascript(AdPickerScript.hide(se
 require_text 'MAINACTIVITY-08' 'uiHandler.postDelayed(vaultLock, VAULT_UNLOCK_WINDOW_MS)' app/src/main/java/com/xinyv/median/MainActivity.java
 require_text 'PASSWORDVAULT-01' 'void lock()' app/src/main/java/com/xinyv/median/PasswordVault.java
 require_text 'EDGENAVIGATIONCONTROLLER-01' 'action == MotionEvent.ACTION_POINTER_DOWN' app/src/main/java/com/xinyv/median/EdgeNavigationController.java
-pin_impl 'HOMEPAGE-01' '.search input{border:0;outline:0;font-size:17px;flex:1;min-width:0;background:transparent' app/src/main/java/com/xinyv/median/HomePage.java  # impl: 纯样式：首页搜索框 CSS 片段
+pin_impl 'HOMEPAGE-01' '.search input{border:0;outline:0;font-size:1.0625rem;flex:1;min-width:0;background:transparent' app/src/main/java/com/xinyv/median/HomePage.java  # impl: 纯样式：首页搜索框 CSS 片段（字号用 rem 才能跟随 textZoom，D-08）
 require_text 'MAINACTIVITY-09' 'InternalNavigationPolicy.canHandleCommand' app/src/main/java/com/xinyv/median/MainActivity.java
 require_text 'MAINACTIVITY-10' 'InternalNavigationPolicy.shouldClearHomeTrust' app/src/main/java/com/xinyv/median/MainActivity.java
 if rg -n '网页无权调用浏览器内部功能|proceduralScriptForHost|AggressivePerformanceController|PerformanceHintManager|preferredRefreshRate|THREAD_PRIORITY_DISPLAY' app/src/main/java/com/xinyv/median; then

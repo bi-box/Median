@@ -32,8 +32,9 @@ if [[ -z "${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}" ]]; then
 fi
 
 # Fast, self-contained signed APK build path. Override VERSION_CODE/NAME only if you know what you are doing.
-export VERSION_CODE="${VERSION_CODE:-103}"
-export VERSION_NAME="${VERSION_NAME:-2.4.0}"
+# 版本号单一真源（G-11）：默认值从 app/build.gradle 读，这里不再写死数字。
+export VERSION_CODE="${VERSION_CODE:-$(sed -n "s/.*medianVersionCode = \([0-9]*\).*/\1/p" app/build.gradle | head -1)}"
+export VERSION_NAME="${VERSION_NAME:-$(sed -n "s/.*medianVersionName = '\([^']*\)'.*/\1/p" app/build.gradle | head -1)}"
 ./tools/build_500kb_apk.sh
 
 echo

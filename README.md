@@ -10,7 +10,7 @@
 广告过滤 · 本地密码库 · 用户脚本 · 离线阅读</p>
 
 <p>
-  <a href="https://github.com/bi-box/Median/releases/tag/2.4.0">
+  <a href="https://github.com/bi-box/Median/releases/tag/v2.4.0">
     <img src="https://img.shields.io/badge/Download-APK%202.4.0-2F6FEB?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="下载 Android APK 2.4.0">
   </a>
 </p>
@@ -141,7 +141,7 @@ Median 用设备自带的 **Android System WebView** 渲染网页，因此应用
 ## 立即安装
 
 <p>
-  <a href="https://github.com/bi-box/Median/releases/tag/2.4.0"><strong>⬇ 下载 Median Browser 2.4.0（单 APK）</strong></a>
+  <a href="https://github.com/bi-box/Median/releases/tag/v2.4.0"><strong>⬇ 下载 Median Browser 2.4.0（单 APK）</strong></a>
 </p>
 
 1. 下载 `MedianBrowser-2.4.0.apk`。
