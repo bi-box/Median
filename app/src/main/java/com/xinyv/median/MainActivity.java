@@ -26,6 +26,7 @@ import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
+import android.hardware.camera2.CameraManager;
 import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
@@ -47,6 +48,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewConfiguration;
 import android.view.ViewPropertyAnimator;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 import android.view.inputmethod.EditorInfo;
@@ -107,6 +109,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -168,6 +171,10 @@ public final class MainActivity extends Activity implements Runnable {
 
     // Track user navigation to prevent unwanted home page redirects
     private boolean userHasNavigated = false;
+    /** A-12: rows the address bar suggestion strip may show, and per-source cap while merging. */
+    private static final int ADDRESS_SUGGESTION_LIMIT = 5;
+    private static final int ADDRESS_SUGGESTION_SOURCE_LIMIT = 3;
+
     private static final int SHEET_ROW_NAVIGATE = 0;
     private static final int SHEET_ROW_ACTION = 1;
     private static final int SHEET_ROW_TOGGLE_OFF = 2;
@@ -330,6 +337,51 @@ public final class MainActivity extends Activity implements Runnable {
         int scrollTop;
     }
     private BookmarkPageState bookmarkPageState;
+
+    /**
+     * Values carried through the bookmark editor's folder-picker round trip (C-05). The picker is a
+     * second sheet, and this Activity keeps a single active overlay, so the editor cannot stay
+     * mounted underneath it; the typed name/URL and the chosen folder survive here instead.
+     */
+    private static final class BookmarkEditorState {
+        BrowserDataStore.Bookmark existing;
+        String returnFolder = BookmarkFolderStore.ROOT;
+        String folderId = BookmarkFolderStore.ROOT;
+        String title = "";
+        String url = "";
+    }
+
+    /**
+     * One address-bar candidate (A-12). The ranking inputs are recorded while collecting so the
+     * merge is a single comparator: exact prefix first, then how often the user went there, then
+     * how recently.
+     */
+    private static final class AddressSuggestion {
+        final String title;
+        final String url;
+        final boolean prefixMatch;
+        final int visits;
+        final long recency;
+
+        AddressSuggestion(String title, String url, boolean prefixMatch, int visits, long recency) {
+            this.title = title;
+            this.url = url;
+            this.prefixMatch = prefixMatch;
+            this.visits = visits;
+            this.recency = recency;
+        }
+    }
+
+    private static final Comparator<AddressSuggestion> ADDRESS_SUGGESTION_ORDER =
+            new Comparator<AddressSuggestion>() {
+                @Override public int compare(AddressSuggestion a, AddressSuggestion b) {
+                    if (a.prefixMatch != b.prefixMatch) return a.prefixMatch ? -1 : 1;
+                    if (a.visits != b.visits) return a.visits > b.visits ? -1 : 1;
+                    if (a.recency != b.recency) return a.recency > b.recency ? -1 : 1;
+                    return 0;
+                }
+            };
+
     private Runnable filterCenterBackAction;
     private Runnable scriptCenterBackAction;
     private Runnable passwordMenuBackAction;
@@ -475,6 +527,9 @@ public final class MainActivity extends Activity implements Runnable {
     private boolean addressBarEdited;
     /** Suppresses the TextWatcher while the app itself writes into the omnibox. */
     private boolean addressBarSyncing;
+    /** A-12 suggestion strip; built once with the chrome and only re-filled while the user types. */
+    private FrameLayout addressSuggestionHost;
+    private LinearLayout addressSuggestionList;
     private Boolean renderedBackEnabled;
     private Boolean renderedForwardEnabled;
     private Integer renderedTabCount;
@@ -1102,6 +1157,8 @@ public final class MainActivity extends Activity implements Runnable {
         browserChrome.addView(statusBarBackground, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, Gravity.TOP));
         browserChrome.addView(navigationBarBackground, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, Gravity.BOTTOM));
 
+        buildAddressSuggestions();
+
         setContentView(rootFrame);
         installSystemBarInsets(rootFrame);
 
@@ -1124,7 +1181,13 @@ public final class MainActivity extends Activity implements Runnable {
             @Override public void beforeTextChanged(CharSequence text, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence text, int start, int before, int count) {}
             @Override public void afterTextChanged(android.text.Editable text) {
-                if (AddressBarSync.marksUserEdit(addressBarSyncing)) addressBarEdited = true;
+                if (AddressBarSync.marksUserEdit(addressBarSyncing)) {
+                    addressBarEdited = true;
+                    refreshAddressSuggestions();
+                } else if (!addressBarEdited) {
+                    // Our own write while the strip is open makes the listed candidates stale.
+                    hideAddressSuggestions();
+                }
             }
         });
         addressBar.setOnFocusChangeListener(new View.OnFocusChangeListener() {
@@ -1920,6 +1983,9 @@ public final class MainActivity extends Activity implements Runnable {
                                  int[] rowKinds, String[] sectionHeaders, final Runnable backAction,
                                  final Runnable dismissAction, final SheetHandler handler) {
         dismissOverlayForNavigation();
+        // A second-level surface covers the suggestion strip, so the rows must not stay tappable
+        // behind it (A-12).
+        hideAddressSuggestions();
         final int sheetSurface = nightMode ? DARK_SHEET : WHITE;
         final int sheetText = nightMode ? DARK_TEXT : TEXT;
         final int sheetMuted = nightMode ? DARK_MUTED : MUTED;
@@ -2060,6 +2126,8 @@ public final class MainActivity extends Activity implements Runnable {
             final int rowKind = rowKinds != null && i < rowKinds.length ? rowKinds[i] : SHEET_ROW_NAVIGATE;
             final boolean toggleRow = rowKind == SHEET_ROW_TOGGLE_OFF || rowKind == SHEET_ROW_TOGGLE_ON;
             final boolean noteRow = rowKind == SHEET_ROW_NOTE;
+            // 不能做的动作就置灰：D-10 在首位点「上移」、末位点「下移」时，行本身不该可点。
+            final boolean disabledRow = rowKind == SHEET_ROW_DISABLED;
             // Fixed 48/60dp rows overlapped each other at font_scale 2.0; grow the row with the
             // text instead of clipping it (the label is still single-line).
             int rowHeight = (detailText.length() == 0 ? 48 : 60) + fontScaleExtra(detailText.length() == 0 ? 12 : 18);
@@ -2076,11 +2144,11 @@ public final class MainActivity extends Activity implements Runnable {
             row.setForeground(null);
             row.setStateListAnimator(null);
             row.setBackgroundTintList(null);
-            row.setClickable(!noteRow);
-            row.setFocusable(!noteRow);
+            row.setClickable(!noteRow && !disabledRow);
+            row.setFocusable(!noteRow && !disabledRow);
             BrowserIconView icon = iconButton(icons != null && i < icons.length ? icons[i] : BrowserIconView.MENU, primaryText);
             icon.setClickable(false);
-            icon.setTintColor(sheetText);
+            icon.setTintColor(disabledRow ? sheetMuted : sheetText);
             row.addView(icon, new LinearLayout.LayoutParams(dp(42), dp(rowHeight)));
             TextView label = new TextView(this);
             // Tagged muted so a live theme switch keeps a note looking like reference text.
@@ -2145,8 +2213,8 @@ public final class MainActivity extends Activity implements Runnable {
                     }
                 });
             } else {
-                // Only "go deeper" rows get the chevron; inline actions and notes do not.
-                if (rowKind != SHEET_ROW_ACTION && !noteRow) {
+                // Only "go deeper" rows get the chevron; inline actions, disabled rows and notes do not.
+                if (rowKind != SHEET_ROW_ACTION && !noteRow && !disabledRow) {
                     // A drawn chevron instead of the "›" glyph so it mirrors under RTL (E-15).
                     BrowserIconView chevron = new BrowserIconView(this, BrowserIconView.CHEVRON);
                     chevron.setTag(SHEET_TAG_MUTED);
@@ -2158,13 +2226,18 @@ public final class MainActivity extends Activity implements Runnable {
                 } else {
                 row.setPadding(dp(6), 0, dp(14), 0);
                 }
-                if (!noteRow) {
+                if (!noteRow && !disabledRow) {
                     row.setOnClickListener(new View.OnClickListener() {
                         @Override public void onClick(View v) {
                             dismissOverlayForNavigation();
                             handler.onItem(index);
                         }
                     });
+                }
+                if (disabledRow) {
+                    // 与 dashboard 的 SHEET_ROW_DISABLED 同一语言：整体降透明度 + 读屏说明不可用。
+                    row.setAlpha(.45f);
+                    row.setContentDescription(primaryText + "，当前不可用");
                 }
             }
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
@@ -2602,6 +2675,10 @@ public final class MainActivity extends Activity implements Runnable {
                     errorUrls.remove(view);
                 }
                 if (view == webView) dismissFindBar();
+                // A committed navigation describes a different destination than the open candidate
+                // list (back/forward clicks never pass through loadInput). Keep the omnibox text
+                // untouched, but retire the rows so they cannot be tapped onto the new page.
+                if (view == webView) hideAddressSuggestions();
                 // URL changes from pushState/replaceState keep this generation. A real main-frame
                 // navigation advances it before cancelling requests from the outgoing document.
                 advanceScriptDocumentGeneration(view);
@@ -2829,6 +2906,23 @@ public final class MainActivity extends Activity implements Runnable {
                 // A renderer callback can arrive after a tab was closed or frozen. Such a
                 // detached view must not tear down the surviving tab set during recovery.
                 if (activityDestroyed || view == null || tabForView(view) == null) return true;
+                // #53: reloading a scanner page after a renderer death just captures again and dies
+                // again. Land on the page's own failure screen instead of rebuilding the WebView.
+                if (isQrScannerUrl(view.getUrl())) {
+                    final boolean crashed = detail == null || detail.didCrash();
+                    view.post(new Runnable() {
+                        @Override public void run() {
+                            if (activityDestroyed || webView != view) return;
+                            view.loadDataWithBaseURL(QR_URL, QrScannerPage.failureHtml(qrToken(), nightMode,
+                                            "扫描二维码", crashed
+                                                    ? "扫码组件异常退出，已停止重试。请改用系统扫码应用。"
+                                                    : "系统内存不足，扫码组件被回收。请改用系统扫码应用。"),
+                                    "text/html", "UTF-8", QR_URL);
+                            requestChromeUpdate();
+                        }
+                    });
+                    return true;
+                }
                 if (!rendererRecoveryPending) {
                     rendererRecoveryPending = true;
                     uiHandler.post(new Runnable() {
@@ -4028,6 +4122,13 @@ public final class MainActivity extends Activity implements Runnable {
             } else if ("folder".equals(host)) {
                 bookmarkFolderRootBackAction = null;
                 showBookmarkFolder(uri.getQueryParameter("id"));
+            } else if ("shortcut-actions".equals(host)) {
+                // 主页快捷项长按（D-10）。命令仍走同一条 token + trustedHomeViews 校验路径
+                // （见 onJsPrompt），且只接受已存在的快捷项：不解析任意 URL、不新开游离通道。
+                String folderId = uri.getQueryParameter("folder");
+                String targetUrl = uri.getQueryParameter("url");
+                showHomeShortcutActions(homeShortcutFor(folderId != null && folderId.length() > 0
+                        ? "f:" + folderId : targetUrl));
             }
             return true;
         }
@@ -4322,6 +4423,8 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void loadInput(String input) {
         if (input == null) return;
+        // Any navigation retires the candidate list: the rows describe the page we are leaving.
+        hideAddressSuggestions();
         if (!startupReady) {
             pendingStartupInput = input;
             return;
@@ -4421,6 +4524,58 @@ public final class MainActivity extends Activity implements Runnable {
         requestChromeUpdate();
     }
 
+    /**
+     * 主页快捷栏手动排序（D-10）：JSON 数组，元素为书签 URL 或 "f:<folderId>"，上限 64 项。
+     * 旧安装没有这个键 → 空数组 → 完全按 createdAt 降序，与改动前一致，不需要数据迁移。
+     */
+    private static final String HOME_SHORTCUT_ORDER = "home_shortcut_order";
+    private static final int HOME_SHORTCUT_ORDER_LIMIT = 64;
+
+    private List<String> homeShortcutOrder() {
+        ArrayList<String> result = new ArrayList<String>();
+        String raw = prefs == null ? "" : prefs.getString(HOME_SHORTCUT_ORDER, "");
+        if (raw == null || raw.length() == 0) return result;
+        try {
+            JSONArray parsed = new JSONArray(raw);
+            for (int i = 0; i < parsed.length() && result.size() < HOME_SHORTCUT_ORDER_LIMIT; i++) {
+                String key = String.valueOf(parsed.optString(i, "")).trim();
+                // 重复项只认第一个：手写/导入的坏数据不能把同一格显示两次。
+                if (key.length() > 0 && !result.contains(key)) result.add(key);
+            }
+        } catch (RuntimeException | org.json.JSONException malformed) {
+            result.clear();
+        }
+        return result;
+    }
+
+    /** 一条快捷项在排序偏好里的键：书签用 URL，文件夹用 f:<id>（两者不会碰撞）。 */
+    private static String homeShortcutKey(HomePage.Shortcut item) {
+        if (item == null) return "";
+        return item.folder ? "f:" + item.id : item.url;
+    }
+
+    /** 把当前显示顺序整体落盘（排序偏好只保存顺序，不保存内容）。 */
+    private void saveHomeShortcutOrder(List<HomePage.Shortcut> ordered) {
+        JSONArray keys = new JSONArray();
+        if (ordered != null) for (HomePage.Shortcut item : ordered) {
+            if (keys.length() >= HOME_SHORTCUT_ORDER_LIMIT) break;
+            String key = homeShortcutKey(item);
+            if (key.length() > 0) keys.put(key);
+        }
+        prefs.edit().putString(HOME_SHORTCUT_ORDER, keys.toString()).apply();
+        refreshHomeAfterLibraryChange();
+    }
+
+    /** 单项移出主页时只剔除它自己，其余顺序原样保留（否则删一格就把整栏顺序重置）。 */
+    private void dropHomeShortcutOrder(String key) {
+        if (key == null || key.length() == 0) return;
+        List<String> order = homeShortcutOrder();
+        if (!order.remove(key)) return;
+        JSONArray keys = new JSONArray();
+        for (String item : order) keys.put(item);
+        prefs.edit().putString(HOME_SHORTCUT_ORDER, keys.toString()).apply();
+    }
+
     private List<HomePage.Shortcut> homeShortcuts(List<BrowserDataStore.Bookmark> bookmarks) {
         ArrayList<HomePage.Shortcut> result = new ArrayList<HomePage.Shortcut>();
         if (bookmarks != null) for (BrowserDataStore.Bookmark item : bookmarks) {
@@ -4430,8 +4585,17 @@ public final class MainActivity extends Activity implements Runnable {
         }
         if (bookmarkFolders != null) for (BookmarkFolderStore.Folder folder : bookmarkFolders.homeFolders())
             result.add(new HomePage.Shortcut(true, folder.id, folder.name, "", folder.createdAt));
+        final List<String> order = homeShortcutOrder();
         Collections.sort(result, new java.util.Comparator<HomePage.Shortcut>() {
             @Override public int compare(HomePage.Shortcut a, HomePage.Shortcut b) {
+                // 排过序的按偏好下标优先；没列进偏好（新收藏、旧安装）的按 createdAt 降序追加。
+                int left = order.indexOf(homeShortcutKey(a));
+                int right = order.indexOf(homeShortcutKey(b));
+                if (left >= 0 || right >= 0) {
+                    if (left < 0) return 1;
+                    if (right < 0) return -1;
+                    if (left != right) return left < right ? -1 : 1;
+                }
                 return a.createdAt == b.createdAt ? 0 : (a.createdAt > b.createdAt ? -1 : 1);
             }
         });
@@ -4504,6 +4668,10 @@ public final class MainActivity extends Activity implements Runnable {
             key.append('|').append(item.folder).append(':').append(item.id).append('\u001f')
                     .append(item.title).append('\u001f').append(item.url);
         }
+        // 上面的循环只盖住前 12 项，单靠身份串无法反映「顺序」：把偏好串也计入，否则重排、
+        // 或移动第 12 项之后的快捷项都不会触发重绘（D-10 最容易漏的一处）。
+        key.append("|order:");
+        for (String entry : homeShortcutOrder()) key.append(entry).append('\u001f');
         return key.toString();
     }
 
@@ -5627,7 +5795,11 @@ public final class MainActivity extends Activity implements Runnable {
         int panelHeight = Math.min(maxHeight, desiredHeight);
         FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, panelHeight, Gravity.BOTTOM);
-        panelParams.setMargins(dp(6), safeTop, dp(6), dp(6) + safeBottom);
+        // The chrome bar stays mounted behind the scrim, so the dashboard footer (「浏览器设置」) used
+        // to sit exactly on top of the bottom bar's menu button: tapping the footer's edge opened the
+        // settings page instead. Clear the taller of the system inset and the chrome bar (D5).
+        int panelBottomMargin = dp(6) + Math.max(safeBottom, dp(Theme.CHROME_BAR_DP));
+        panelParams.setMargins(dp(6), safeTop, dp(6), panelBottomMargin);
         overlay.addView(panel, panelParams);
         rootFrame.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
@@ -6270,6 +6442,116 @@ public final class MainActivity extends Activity implements Runnable {
                 });
     }
 
+    /**
+     * D-10：主页快捷项长按菜单。排序偏好落 home_shortcut_order 后立即重绘主页；首位/末位没有
+     * 可移动空间时对应行按 SHEET_ROW_DISABLED 置灰，而不是点了才回一句「不能移」。
+     */
+    private void showHomeShortcutActions(final HomePage.Shortcut item) {
+        if (item == null || activityDestroyed || dataStore == null) return;
+        final List<HomePage.Shortcut> ordered = homeShortcuts(dataStore.bookmarks());
+        final String key = homeShortcutKey(item);
+        int found = -1;
+        for (int i = 0; i < ordered.size(); i++)
+            if (key.equals(homeShortcutKey(ordered.get(i)))) { found = i; break; }
+        final int position = found;
+        final boolean canMoveUp = position > 0;
+        final boolean canMoveDown = position >= 0 && position < ordered.size() - 1;
+        String[] items = new String[] {
+                "置顶\n移到快捷栏第一位",
+                "上移",
+                "下移",
+                item.folder ? "编辑文件夹\n名称与主页显示" : "编辑名称、网址与文件夹",
+                item.folder ? "从主页移除\n文件夹与其中的书签都会保留" : "移除\n删除这条收藏后从主页消失"
+        };
+        int[] icons = new int[] {
+                BrowserIconView.MENU, BrowserIconView.MENU, BrowserIconView.MENU,
+                BrowserIconView.SETTINGS, BrowserIconView.CLOSE
+        };
+        int[] kinds = new int[] {
+                canMoveUp ? SHEET_ROW_ACTION : SHEET_ROW_DISABLED,
+                canMoveUp ? SHEET_ROW_ACTION : SHEET_ROW_DISABLED,
+                canMoveDown ? SHEET_ROW_ACTION : SHEET_ROW_DISABLED,
+                SHEET_ROW_ACTION, SHEET_ROW_ACTION
+        };
+        showActionSheet(item.title, item.folder ? "主页快捷方式" : item.url, items, icons, kinds, null,
+                null, new SheetHandler() {
+                    @Override public void onItem(int which) {
+                        if (which <= 2) {
+                            if (position < 0) return;
+                            int target;
+                            if (which == 0) target = 0;
+                            else if (which == 1) {
+                                if (!canMoveUp) return;
+                                target = position - 1;
+                            } else {
+                                if (!canMoveDown) return;
+                                target = position + 1;
+                            }
+                            ArrayList<HomePage.Shortcut> next =
+                                    new ArrayList<HomePage.Shortcut>(ordered);
+                            HomePage.Shortcut moving = next.remove(position);
+                            next.add(Math.min(target, next.size()), moving);
+                            // 整串顺序落盘（不存内容）+ 清缓存重绘：主页立刻反映新顺序。
+                            saveHomeShortcutOrder(next);
+                        } else if (which == 3) {
+                            editHomeShortcut(item);
+                        } else {
+                            removeHomeShortcut(item);
+                        }
+                    }
+                });
+    }
+
+    /** 复用既有编辑器：书签走 C-05 表单 sheet，文件夹仍走文件夹编辑器（保存后回到文件夹页）。 */
+    private void editHomeShortcut(final HomePage.Shortcut item) {
+        if (item.folder) {
+            BookmarkFolderStore.Folder folder = bookmarkFolders == null
+                    ? null : bookmarkFolders.folder(item.id);
+            if (folder != null) showBookmarkFolderEditor(folder, folder.parentId);
+            return;
+        }
+        BrowserDataStore.Bookmark existing = dataStore.bookmark(item.url);
+        if (existing == null) return;
+        showBookmarkEditor(existing, existing.title, existing.url, bookmarkFolders == null
+                ? BookmarkFolderStore.ROOT : bookmarkFolders.parentForUrl(existing.url));
+    }
+
+    /**
+     * 「移除」：文件夹只关掉主页显示（书签与文件夹都不删）；书签没有单独的主页标记——
+     * 主页快捷栏就是「全部收藏」层，所以只能删除收藏，删前必须确认。
+     */
+    private void removeHomeShortcut(final HomePage.Shortcut item) {
+        if (item == null || dataStore == null) return;
+        if (item.folder) {
+            BookmarkFolderStore.Folder folder = bookmarkFolders == null
+                    ? null : bookmarkFolders.folder(item.id);
+            if (folder == null) return;
+            bookmarkFolders.update(folder.id, folder.name, folder.parentId, false);
+            dropHomeShortcutOrder(homeShortcutKey(item));
+            refreshHomeAfterLibraryChange();
+            toast("已从主页移除「" + folder.name + "」");
+            return;
+        }
+        new AlertDialog.Builder(this).setTitle("移除这条收藏？")
+                .setMessage(item.title + "\n主页快捷栏展示的是「全部收藏」里的书签，移除需要删除这条收藏。")
+                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        dataStore.removeBookmark(item.url);
+                        if (bookmarkFolders != null) bookmarkFolders.removeUrl(item.url);
+                        dropHomeShortcutOrder(homeShortcutKey(item));
+                        refreshHomeAfterLibraryChange();
+                    }
+                }).setNegativeButton("取消", null).show();
+    }
+
+    /** 按排序键找回快捷项（长按命令只传键，不传任意 URL）。 */
+    private HomePage.Shortcut homeShortcutFor(String key) {
+        if (key == null || key.length() == 0 || dataStore == null) return null;
+        for (HomePage.Shortcut item : homeShortcuts(dataStore.bookmarks()))
+            if (key.equals(homeShortcutKey(item))) return item;
+        return null;
+    }
+
     /** True when {@code folderId} is {@code ancestorId} or sits below it ({@code ""} is the root). */
     private boolean bookmarkFolderInTree(String folderId, String ancestorId) {
         if (ancestorId == null || ancestorId.length() == 0) return true;
@@ -6322,60 +6604,147 @@ public final class MainActivity extends Activity implements Runnable {
                 }).show();
     }
 
+    /**
+     * C-05: the bookmark editor is a self-drawn sheet like the rest of the library surfaces. The
+     * platform dialog had no pull-down-to-close gesture and looked nothing like the sheets that open
+     * it, and its `setError` popped a second floating bubble over the field.
+     *
+     * <p>The folder picker replaces the sheet (this Activity keeps one active overlay), so a reopen
+     * has to restore what the user typed from here rather than from the view tree.
+     */
     private void showBookmarkEditor(final BrowserDataStore.Bookmark existing, String initialTitle,
                                     String initialUrl, final String initialFolder) {
-        final EditText title = new EditText(this);
-        title.setHint("名称"); title.setSingleLine(true); title.setText(initialTitle == null ? "" : initialTitle);
-        final EditText url = new EditText(this);
-        url.setHint("网址，例如 example.com"); url.setSingleLine(true); url.setText(initialUrl == null ? "" : initialUrl);
-        final String[] selectedFolder = new String[] { bookmarkFolders.folder(initialFolder) == null ? BookmarkFolderStore.ROOT : initialFolder };
-        final Button folder = new Button(this);
-        folder.setAllCaps(false); folder.setText("保存位置：" + bookmarkFolders.path(selectedFolder[0]));
-        LinearLayout fields = new LinearLayout(this);
-        fields.setOrientation(LinearLayout.VERTICAL); fields.setPadding(dp(18), 0, dp(18), 0);
-        fields.addView(title); fields.addView(url); fields.addView(folder);
-        folder.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { showBookmarkFolderPicker(selectedFolder, folder); }
-        });
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(existing == null ? "新建收藏网站" : "编辑收藏")
-                .setView(fields).setPositiveButton("保存", null)
-                .setNegativeButton("取消", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface d, int which) { showBookmarkFolder(initialFolder); }
-                }).create();
-        dialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
-            @Override public void onCancel(DialogInterface ignored) { showBookmarkFolder(initialFolder); }
-        });
-        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override public void onShow(DialogInterface ignored) {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View v) {
-                        String normalized = normalizeConfiguredHomeUrl(url.getText().toString());
-                        if (normalized.length() == 0) { url.setError("请输入有效的 HTTP(S) 网址"); return; }
-                        String name = title.getText().toString().trim();
-                        if (name.length() == 0) name = hostOf(normalized);
-                        if (existing == null) {
-                            BrowserDataStore.Bookmark added = dataStore.addBookmark(name, normalized);
-                            if (added == null) { url.setError("这个网址已经收藏"); return; }
-                            bookmarkFolders.setParentForUrl(added.url, selectedFolder[0]);
-                        } else {
-                            if (!dataStore.updateBookmark(existing.url, name, normalized)) {
-                                url.setError("网址无效或已经存在"); return;
-                            }
-                            bookmarkFolders.updateUrl(existing.url, normalized);
-                            bookmarkFolders.setParentForUrl(normalized, selectedFolder[0]);
-                        }
-                        dialog.dismiss();
-                        refreshHomeAfterLibraryChange();
-                        showBookmarkFolder(selectedFolder[0]);
-                    }
-                });
-            }
-        });
-        dialog.show();
+        BookmarkEditorState state = new BookmarkEditorState();
+        state.existing = existing;
+        String folder = bookmarkFolders.folder(initialFolder) == null ? BookmarkFolderStore.ROOT : initialFolder;
+        state.returnFolder = folder;
+        state.folderId = folder;
+        state.title = initialTitle == null ? "" : initialTitle;
+        state.url = initialUrl == null ? "" : initialUrl;
+        showBookmarkEditorSheet(state);
     }
 
-    private void showBookmarkFolderPicker(final String[] selected, final Button label) {
+    private void showBookmarkEditorSheet(final BookmarkEditorState state) {
+        final int sheetSurface = nightMode ? DARK_SHEET : WHITE;
+        final int sheetMuted = nightMode ? DARK_MUTED : MUTED;
+        final EditText titleField = formField("名称", state.title);
+        final EditText urlField = formField("网址，例如 example.com", state.url);
+        // Validation lands here instead of on EditText.setError: the platform bubble floats over
+        // the field, hides the sheet header and never goes away when the user keeps typing.
+        final TextView error = new TextView(this);
+        error.setTextColor(Theme.danger(nightMode));
+        error.setTextSize(12.5f);
+        error.setPadding(dp(4), dp(6), dp(4), 0);
+        error.setVisibility(View.GONE);
+
+        final TextView folderLabel = new TextView(this);
+        folderLabel.setText("保存位置：" + bookmarkFolders.path(state.folderId));
+        folderLabel.setTextColor(nightMode ? DARK_TEXT : TEXT);
+        folderLabel.setTextSize(14.5f);
+        folderLabel.setSingleLine(true);
+        folderLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout folderRow = new LinearLayout(this);
+        folderRow.setOrientation(LinearLayout.HORIZONTAL);
+        folderRow.setGravity(Gravity.CENTER_VERTICAL);
+        folderRow.setPadding(dp(6), 0, dp(10), 0);
+        folderRow.setClickable(true);
+        folderRow.setFocusable(true);
+        BrowserIconView folderIcon = iconButton(BrowserIconView.STORAGE, "选择保存位置");
+        folderIcon.setTintColor(sheetMuted);
+        folderIcon.setClickable(false);
+        folderRow.addView(folderIcon, new LinearLayout.LayoutParams(dp(38), dp(48)));
+        folderRow.addView(folderLabel, new LinearLayout.LayoutParams(0, dp(48), 1f));
+        BrowserIconView folderChevron = new BrowserIconView(this, BrowserIconView.CHEVRON);
+        folderChevron.setTintColor(sheetMuted);
+        folderChevron.setClickable(false);
+        folderChevron.setFocusable(false);
+        folderChevron.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        folderRow.addView(folderChevron, new LinearLayout.LayoutParams(dp(24), dp(24)));
+        folderRow.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                state.title = titleField.getText().toString();
+                state.url = urlField.getText().toString();
+                showBookmarkFolderPicker(state);
+            }
+        });
+
+        TextView cancel = formButton("取消", false);
+        final TextView save = formButton("保存", true);
+        LinearLayout actions = new LinearLayout(this);
+        actions.setOrientation(LinearLayout.HORIZONTAL);
+        actions.setPadding(0, dp(8), 0, 0);
+        LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        actionParams.setMargins(dp(4), 0, dp(4), 0);
+        actions.addView(cancel, actionParams);
+        LinearLayout.LayoutParams saveParams = new LinearLayout.LayoutParams(0, dp(46), 1f);
+        saveParams.setMargins(dp(4), 0, dp(4), 0);
+        actions.addView(save, saveParams);
+
+        LinearLayout form = new LinearLayout(this);
+        form.setOrientation(LinearLayout.VERTICAL);
+        form.setPadding(dp(10), dp(2), dp(10), dp(6));
+        form.addView(titleField, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams urlParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        urlParams.setMargins(0, dp(8), 0, 0);
+        form.addView(urlField, urlParams);
+        form.addView(error, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        form.addView(folderRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        form.addView(actions, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Cancelling (button, header back or scrim tap) has to land back on the folder the editor
+        // was opened from, not close the whole library layer (D-03).
+        final Runnable cancelAction = new Runnable() {
+            @Override public void run() { showBookmarkFolder(state.returnFolder); }
+        };
+        save.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) {
+                String normalized = normalizeConfiguredHomeUrl(urlField.getText().toString());
+                if (normalized.length() == 0) { showFormError(error, "请输入有效的 HTTP(S) 网址"); return; }
+                String name = titleField.getText().toString().trim();
+                if (name.length() == 0) name = hostOf(normalized);
+                if (state.existing == null) {
+                    BrowserDataStore.Bookmark added = dataStore.addBookmark(name, normalized);
+                    if (added == null) { showFormError(error, "这个网址已经收藏"); return; }
+                    bookmarkFolders.setParentForUrl(added.url, state.folderId);
+                } else {
+                    if (!dataStore.updateBookmark(state.existing.url, name, normalized)) {
+                        showFormError(error, "网址无效或已经存在");
+                        return;
+                    }
+                    bookmarkFolders.updateUrl(state.existing.url, normalized);
+                    bookmarkFolders.setParentForUrl(normalized, state.folderId);
+                }
+                dismissOverlayForNavigation();
+                // D-03: the home shortcut bar caches its render, so the list must not be shown with
+                // a stale count behind it.
+                refreshHomeAfterLibraryChange();
+                showBookmarkFolder(state.folderId);
+            }
+        });
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { dismissOverlay(); }
+        });
+        showFormSheet(state.existing == null ? "新建收藏网站" : "编辑收藏",
+                bookmarkFolders.path(state.folderId), form, cancelAction, cancelAction);
+    }
+
+    /** Inline validation line for a form sheet (replaces the floating platform error bubble). */
+    private static void showFormError(TextView error, String message) {
+        error.setText(message);
+        error.setVisibility(View.VISIBLE);
+        error.announceForAccessibility(message);
+    }
+
+    /**
+     * C-05: the folder picker is a choice sheet, so it shares the ✓ current-selection row language
+     * with the other single-choice settings instead of opening a platform radio list.
+     */
+    private void showBookmarkFolderPicker(final BookmarkEditorState state) {
         final ArrayList<BookmarkFolderStore.Folder> folders = new ArrayList<BookmarkFolderStore.Folder>(bookmarkFolders.allFolders());
         Collections.sort(folders, new java.util.Comparator<BookmarkFolderStore.Folder>() {
             @Override public int compare(BookmarkFolderStore.Folder a, BookmarkFolderStore.Folder b) {
@@ -6387,16 +6756,162 @@ public final class MainActivity extends Activity implements Runnable {
         int checked = 0;
         for (int i = 0; i < folders.size(); i++) {
             names[i + 1] = bookmarkFolders.path(folders.get(i).id);
-            if (folders.get(i).id.equals(selected[0])) checked = i + 1;
+            if (folders.get(i).id.equals(state.folderId)) checked = i + 1;
         }
-        new AlertDialog.Builder(this).setTitle("选择文件夹").setSingleChoiceItems(names, checked,
-                new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        selected[0] = which == 0 ? BookmarkFolderStore.ROOT : folders.get(which - 1).id;
-                        label.setText("保存位置：" + bookmarkFolders.path(selected[0]));
-                        dialog.dismiss();
-                    }
-                }).setNegativeButton("取消", null).show();
+        // Both exits return to the editor with the typed values intact; the picker is a leaf.
+        final Runnable reopenEditor = new Runnable() {
+            @Override public void run() { showBookmarkEditorSheet(state); }
+        };
+        showChoiceSheet("选择文件夹", "收藏会保存到这个文件夹", names, checked,
+                reopenEditor, reopenEditor, new ChoiceHandler() {
+            @Override public void onChoice(int index) {
+                state.folderId = index == 0 ? BookmarkFolderStore.ROOT : folders.get(index - 1).id;
+                showBookmarkEditorSheet(state);
+            }
+        });
+    }
+
+    /** One rounded input row of a form sheet; the platform EditText chrome would break the surface. */
+    private EditText formField(String hint, String value) {
+        EditText field = new EditText(this);
+        field.setHint(hint);
+        field.setSingleLine(true);
+        field.setText(value);
+        field.setTextSize(15.5f);
+        field.setTextColor(nightMode ? DARK_TEXT : TEXT);
+        field.setHintTextColor(nightMode ? DARK_MUTED : MUTED);
+        field.setBackground(roundRect(nightMode ? DARK_CARD : SURFACE, 14));
+        field.setPadding(dp(14), dp(11), dp(14), dp(11));
+        return field;
+    }
+
+    /** Filled/outlined action button for a form sheet's bottom row. */
+    private TextView formButton(String label, boolean primary) {
+        TextView button = new TextView(this);
+        button.setText(label);
+        button.setTextSize(15f);
+        button.setGravity(Gravity.CENTER);
+        button.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        button.setClickable(true);
+        button.setFocusable(true);
+        if (primary) {
+            button.setTextColor(WHITE);
+            button.setBackground(roundRect(nightMode ? DARK_ACCENT : BLUE, 14));
+            button.setForeground(new android.graphics.drawable.RippleDrawable(
+                    ColorStateList.valueOf(0x2effffff), null, roundRect(Color.WHITE, 14)));
+        } else {
+            button.setTextColor(nightMode ? DARK_TEXT : TEXT);
+            button.setBackground(roundRect(nightMode ? DARK_CARD : SURFACE, 14));
+        }
+        return button;
+    }
+
+    /**
+     * Text-field sheet shell (C-05). {@link #showActionSheet} can only lay out rows, so a form needs
+     * the same handle/header/drag/theme steps with a free content view; the panel hugs its content
+     * because the form is short and a fixed height would waste the space the keyboard leaves.
+     */
+    private void showFormSheet(String title, String subtitle, View content,
+                               final Runnable backAction, final Runnable dismissAction) {
+        dismissOverlayForNavigation();
+        // A form sheet covers the suggestion strip, so its rows must not stay tappable behind it.
+        hideAddressSuggestions();
+        final int sheetSurface = nightMode ? DARK_SHEET : WHITE;
+        final int sheetText = nightMode ? DARK_TEXT : TEXT;
+        final int sheetMuted = nightMode ? DARK_MUTED : MUTED;
+        final FrameLayout overlay = new FrameLayout(this);
+        overlay.setBackgroundColor(Theme.SCRIM_SHEET);
+        overlay.setClickable(true);
+        overlay.setContentDescription("关闭面板");
+        overlay.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dismissOverlay(); }
+        });
+
+        LinearLayout panel = new LinearLayout(this);
+        panel.setTag(SHEET_TAG_SURFACE);
+        panel.setOrientation(LinearLayout.VERTICAL);
+        panel.setBackground(roundRect(sheetSurface, 20));
+        panel.setPadding(dp(8), dp(7), dp(8), dp(8));
+        panel.setOnTouchListener(new View.OnTouchListener() {
+            @Override public boolean onTouch(View v, MotionEvent event) { return true; }
+        });
+        panel.setElevation(dp(12));
+
+        View handle = new View(this);
+        handle.setTag(SHEET_TAG_HANDLE);
+        handle.setBackground(sheetHandleDrawable());
+        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(
+                dp(Theme.SHEET_HANDLE_WIDTH_DP), dp(Theme.SHEET_HANDLE_HEIGHT_DP));
+        handleParams.gravity = Gravity.CENTER_HORIZONTAL;
+        panel.addView(handle, handleParams);
+        handle.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        installSheetDrag(handle, panel);
+
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setGravity(Gravity.CENTER_VERTICAL);
+        header.setPadding(backAction == null ? dp(10) : 0, 0, dp(2), dp(2));
+        if (backAction != null) {
+            BrowserIconView back = iconButton(BrowserIconView.BACK, "返回上一级");
+            back.setTintColor(sheetText);
+            header.addView(back, new LinearLayout.LayoutParams(
+                    dp(Theme.SHEET_HEADER_BUTTON_DP), dp(Theme.SHEET_HEADER_BUTTON_DP)));
+            back.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) { navigateOverlayBack(); }
+            });
+        }
+        LinearLayout titles = new LinearLayout(this);
+        titles.setOrientation(LinearLayout.VERTICAL);
+        TextView heading = new TextView(this);
+        heading.setTag(SHEET_TAG_PRIMARY);
+        heading.setText(title);
+        heading.setTextColor(sheetText);
+        heading.setTextSize(18f);
+        heading.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        titles.addView(heading);
+        if (subtitle != null && subtitle.length() > 0) {
+            TextView sub = new TextView(this);
+            sub.setTag(SHEET_TAG_MUTED);
+            sub.setText(subtitle);
+            sub.setTextColor(sheetMuted);
+            sub.setTextSize(12f);
+            sub.setSingleLine(true);
+            sub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            sub.setPadding(0, dp(2), 0, 0);
+            titles.addView(sub);
+        }
+        header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        BrowserIconView close = iconButton(BrowserIconView.CLOSE, "关闭");
+        close.setTintColor(sheetText);
+        header.addView(close, new LinearLayout.LayoutParams(
+                dp(Theme.SHEET_HEADER_BUTTON_DP), dp(Theme.SHEET_HEADER_BUTTON_DP)));
+        panel.addView(header, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        installSheetDrag(header, panel);
+
+        panel.addView(content, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        int safeTop = Math.max(0, systemInsetTop - rootFrame.getPaddingTop());
+        int safeBottom = Math.max(0, systemInsetBottom - rootFrame.getPaddingBottom());
+        FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
+        panelParams.setMargins(dp(6), safeTop, dp(6), dp(6) + safeBottom);
+        overlay.addView(panel, panelParams);
+        rootFrame.addView(overlay, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setBackgroundAccessibilityHidden(true);
+        activeOverlay = overlay;
+        activeOverlayPanel = panel;
+        activeOverlaySheet = true;
+        activeOverlayBackAction = backAction;
+        activeOverlayDismissAction = dismissAction;
+        overlayDismissInProgress = false;
+        themeSheetTree(panel);
+        Motion.showSheet(overlay, panel, reduceMotion());
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dismissOverlay(); }
+        });
     }
 
     private void showBookmarkFolderEditor(final BookmarkFolderStore.Folder existing, final String parentId) {
@@ -6485,6 +7000,40 @@ public final class MainActivity extends Activity implements Runnable {
         cachedHomeKey = "";
         renderedHomeKeys.clear();
         if (isHomeUrl(currentPageUrl)) showHome();
+    }
+
+    /**
+     * Date-group heading for the history page: "今天/昨天/前天", then the weekday for the rest of the
+     * current week, then "3月5日" ("2025年3月5日" for another year). Pinned to Chinese like
+     * {@link #historyRelativeTime} — the platform medium date format rendered "Tue, Mar 3" here,
+     * i.e. the group header was the only English run in an otherwise Chinese list (D6).
+     */
+    private static String historyGroupLabel(long visitedAt, long now) {
+        java.util.Calendar day = java.util.Calendar.getInstance();
+        day.setTimeInMillis(now);
+        day.set(java.util.Calendar.HOUR_OF_DAY, 0);
+        day.set(java.util.Calendar.MINUTE, 0);
+        day.set(java.util.Calendar.SECOND, 0);
+        day.set(java.util.Calendar.MILLISECOND, 0);
+        long todayStart = day.getTimeInMillis();
+        day.add(java.util.Calendar.DAY_OF_YEAR, -1);
+        long yesterdayStart = day.getTimeInMillis();
+        day.add(java.util.Calendar.DAY_OF_YEAR, -1);
+        long dayBeforeStart = day.getTimeInMillis();
+        if (visitedAt >= todayStart) return "今天";
+        if (visitedAt >= yesterdayStart) return "昨天";
+        if (visitedAt >= dayBeforeStart) return "前天";
+        java.util.Calendar stamp = java.util.Calendar.getInstance();
+        stamp.setTimeInMillis(visitedAt);
+        java.util.Calendar current = java.util.Calendar.getInstance();
+        current.setTimeInMillis(now);
+        boolean sameWeek = stamp.get(java.util.Calendar.WEEK_OF_YEAR)
+                == current.get(java.util.Calendar.WEEK_OF_YEAR);
+        if (sameWeek && stamp.get(java.util.Calendar.YEAR) == current.get(java.util.Calendar.YEAR))
+            return new java.text.SimpleDateFormat("EEEE", Locale.CHINA).format(stamp.getTime());
+        return stamp.get(java.util.Calendar.YEAR) == current.get(java.util.Calendar.YEAR)
+                ? new java.text.SimpleDateFormat("M月d日", Locale.CHINA).format(stamp.getTime())
+                : new java.text.SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(stamp.getTime());
     }
 
     private void showHistoryList(final String query) {
@@ -6628,8 +7177,7 @@ public final class MainActivity extends Activity implements Runnable {
             void bind(final BrowserDataStore.HistoryItem item) {
                 root.setBackground(roundRect(cardBackground, 18));
                 primary.setText(item.title);
-                CharSequence relative = android.text.format.DateUtils.getRelativeTimeSpanString(
-                        item.visitedAt, System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS);
+                String relative = historyRelativeTime(item.visitedAt, System.currentTimeMillis());
                 String visits = item.visits > 1 ? " · " + item.visits + " 次访问" : "";
                 secondary.setText(hostOf(item.url) + " · " + relative + visits);
                 root.setContentDescription(item.title + "，" + hostOf(item.url));
@@ -6799,21 +7347,10 @@ public final class MainActivity extends Activity implements Runnable {
             @Override public void run() {
                 rows.clear();
                 List<BrowserDataStore.HistoryItem> items = dataStore.recentHistory(200, activeQuery[0]);
-                java.util.Calendar today = java.util.Calendar.getInstance();
-                today.set(java.util.Calendar.HOUR_OF_DAY, 0);
-                today.set(java.util.Calendar.MINUTE, 0);
-                today.set(java.util.Calendar.SECOND, 0);
-                today.set(java.util.Calendar.MILLISECOND, 0);
-                long todayStart = today.getTimeInMillis();
-                today.add(java.util.Calendar.DAY_OF_YEAR, -1);
-                long yesterdayStart = today.getTimeInMillis();
+                long now = System.currentTimeMillis();
                 String lastSection = "";
                 for (BrowserDataStore.HistoryItem item : items) {
-                    String section;
-                    if (item.visitedAt >= todayStart) section = "今天";
-                    else if (item.visitedAt >= yesterdayStart) section = "昨天";
-                    else section = android.text.format.DateFormat.getMediumDateFormat(MainActivity.this)
-                            .format(new java.util.Date(item.visitedAt));
+                    String section = historyGroupLabel(item.visitedAt, now);
                     if (!section.equals(lastSection)) {
                         rows.add(section);
                         lastSection = section;
@@ -6903,10 +7440,35 @@ public final class MainActivity extends Activity implements Runnable {
         void removeEntry(BrowserDataStore.HistoryItem item);
     }
 
+    /**
+     * Row time in Chinese. The app ships one Chinese UI, but {@code DateUtils.getRelativeTimeSpanString}
+     * follows the system locale: on this en-US AVD it printed "2 days ago" / "Oct 29, 2026" inside an
+     * otherwise Chinese list (D6), and the same leak would hit any user whose phone is not zh. Same
+     * buckets as DateUtils, pinned to Chinese.
+     */
+    private static String historyRelativeTime(long visitedAt, long now) {
+        long minutes = Math.max(0L, now - visitedAt) / 60000L;
+        if (minutes < 1L) return "刚刚";
+        if (minutes < 60L) return minutes + " 分钟前";
+        long hours = minutes / 60L;
+        if (hours < 24L) return hours + " 小时前";
+        long days = hours / 24L;
+        if (days == 1L) return "昨天";
+        if (days == 2L) return "前天";
+        if (days < 7L) return days + " 天前";
+        java.util.Calendar then = java.util.Calendar.getInstance();
+        then.setTimeInMillis(visitedAt);
+        java.util.Calendar today = java.util.Calendar.getInstance();
+        today.setTimeInMillis(now);
+        // Cross-year rows keep the year: the group header says "2025年11月3日", a bare "11月3日" row would
+        // read as this year (V1a P2-1).
+        String pattern = then.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR) ? "M月d日" : "yyyy年M月d日";
+        return new java.text.SimpleDateFormat(pattern, Locale.CHINA).format(new java.util.Date(visitedAt));
+    }
+
     private void showHistoryItemActions(final BrowserDataStore.HistoryItem item, final String query,
                                         final HistoryRowOps rowOps) {
-        String relative = android.text.format.DateUtils.getRelativeTimeSpanString(item.visitedAt,
-                System.currentTimeMillis(), android.text.format.DateUtils.MINUTE_IN_MILLIS).toString();
+        String relative = historyRelativeTime(item.visitedAt, System.currentTimeMillis());
         // Back (in the sheet or on the hardware key) and a dismissed scrim both land back on the
         // page, which is still mounted — reaching for showHistoryList() here was what rebuilt it.
         final Runnable returnToPage = rowOps == null ? null : new Runnable() {
@@ -7459,10 +8021,32 @@ public final class MainActivity extends Activity implements Runnable {
         trustedHomeViews.remove(source);
         customHomeViews.remove(source);
         renderedHomeKeys.remove(source);
-        source.loadDataWithBaseURL(QR_URL, QrScannerPage.html(qrToken(), nightMode),
+        // #53: never start a capture that cannot finish. A device without a usable camera, or one where
+        // the user already refused CAMERA, otherwise raises the OS dialog and (measured on AVD
+        // median-ui) loses the whole task before the page's own failure branch can run.
+        String scannerBlocked = qrScannerBlockedReason();
+        source.loadDataWithBaseURL(QR_URL, scannerBlocked == null
+                        ? QrScannerPage.html(qrToken(), nightMode)
+                        : QrScannerPage.failureHtml(qrToken(), nightMode, "扫描二维码", scannerBlocked),
                 "text/html", "UTF-8", QR_URL);
         updateCurrentTab(QR_URL, "扫描二维码");
         requestChromeUpdate();
+    }
+
+    /** Failure copy when the scanner page must not open a camera at all, or null when it may. */
+    private String qrScannerBlockedReason() {
+        if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
+            return "摄像头权限已关闭。可以到系统设置里授权，或改用系统扫码应用。";
+        try {
+            CameraManager cameras = (CameraManager) getSystemService(CAMERA_SERVICE);
+            // FEATURE_CAMERA_ANY is advertised even by images whose camera cannot be opened (measured
+            // on AVD median-ui), so the device list is the only signal with any discriminating power.
+            if (cameras == null || cameras.getCameraIdList().length == 0)
+                return "本机没有可用的摄像头。可以使用系统扫码应用。";
+        } catch (Exception error) {
+            return "无法访问摄像头。请改用系统扫码应用。";
+        }
+        return null;
     }
 
     private boolean handleQrScannerPrompt(final WebView source, String message, String value,
@@ -7635,6 +8219,10 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void resumeQrScannerIfNeeded() {
         if (webView == null || !isQrScannerUrl(webView.getUrl()) || !qrScannerViews.contains(webView)) return;
+        // The failure page (#53) deliberately has no capture code, so it also has no restart hook. Once the
+        // blocking reason is gone (user granted CAMERA in system settings and came back), re-open the scanner
+        // instead of silently staying on "camera permission is off".
+        if (qrScannerBlockedReason() == null) { showQrScannerPage(); return; }
         try { webView.evaluateJavascript("window.__medianRestartScanner&&window.__medianRestartScanner();", null); }
         catch (RuntimeException ignored) {}
     }
@@ -8057,7 +8645,7 @@ public final class MainActivity extends Activity implements Runnable {
         String[] items = new String[] {
                 "广告拦截\n" + (adBlockEnabled ? "已开启" : "已关闭"),
                 "主题\n" + ThemeMode.label(themeMode),
-                "侧滑导航\n" + (edgeNavigationEnabled ? "已开启" : "已关闭"),
+                "侧滑导航\n" + EdgeNavigationController.settingsSubtitle(edgeNavigationEnabled),
                 "标记页面广告\n" + (isNetworkPage(currentPageUrl) ? "点选并隐藏网页元素" : UNAVAILABLE_NEED_PAGE),
                 "浏览与搜索\n连接、启动和地址栏",
                 "主页与外观\n主页布局、Logo 与快捷网站",
@@ -10219,6 +10807,8 @@ public final class MainActivity extends Activity implements Runnable {
         // The find bar belongs to the tab it was opened on; switching tabs must retire it,
         // otherwise its FindListener stays attached to the previous WebView.
         dismissFindBar();
+        // The suggestion strip belongs to the omnibox text it was built from, not to a tab.
+        hideAddressSuggestions();
         if (index < 0 || index >= tabs.size()) return;
         BrowserTab previous = currentTabIndex >= 0 && currentTabIndex < tabs.size() ? tabs.get(currentTabIndex) : null;
         BrowserTab targetTab = tabs.get(index);
@@ -12139,6 +12729,13 @@ public final class MainActivity extends Activity implements Runnable {
      */
     private void showChoiceSheet(String title, String subtitle, String[] labels, int checked,
                                  final Runnable backAction, final ChoiceHandler handler) {
+        showChoiceSheet(title, subtitle, labels, checked, backAction, null, handler);
+    }
+
+    /** Same sheet, plus a close action that runs after the scrim/dismiss animation finishes. */
+    private void showChoiceSheet(String title, String subtitle, String[] labels, int checked,
+                                 final Runnable backAction, final Runnable dismissAction,
+                                 final ChoiceHandler handler) {
         String[] rows = new String[labels.length];
         for (int i = 0; i < labels.length; i++) {
             boolean current = i == checked;
@@ -12148,7 +12745,8 @@ public final class MainActivity extends Activity implements Runnable {
         java.util.Arrays.fill(kinds, SHEET_ROW_ACTION);
         int[] icons = new int[labels.length];
         java.util.Arrays.fill(icons, BrowserIconView.SETTINGS);
-        showActionSheet(title, subtitle, rows, icons, kinds, null, backAction, new SheetHandler() {
+        showActionSheet(title, subtitle, rows, icons, kinds, null, backAction, dismissAction,
+                new SheetHandler() {
             @Override public void onItem(int which) { handler.onChoice(which); }
         });
     }
@@ -12578,6 +13176,202 @@ public final class MainActivity extends Activity implements Runnable {
         } finally {
             addressBarSyncing = false;
         }
+    }
+
+    /**
+     * Builds the empty strip once with the rest of the chrome (A-12). It sits in the chrome frame
+     * directly under the top bar: from there it can own the taps over the page area instead of
+     * letting them fall through to the WebView, and it rides along with the chrome's z-order.
+     */
+    private void buildAddressSuggestions() {
+        if (browserChrome == null) return;
+        addressSuggestionHost = new FrameLayout(this);
+        addressSuggestionHost.setVisibility(View.GONE);
+        // Layout-only wrapper: without this it shows up as a nameless group in the a11y tree.
+        addressSuggestionHost.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+
+        // Transparent catcher for taps beside/below the rows. It carries no text of its own, so
+        // it and its (empty) subtree stay out of the accessibility tree entirely (E-13).
+        View scrim = new View(this);
+        scrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        scrim.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { hideAddressSuggestions(); }
+        });
+        addressSuggestionHost.addView(scrim, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        addressSuggestionList = new LinearLayout(this);
+        addressSuggestionList.setTag(SHEET_TAG_PLAIN_SURFACE);
+        addressSuggestionList.setOrientation(LinearLayout.VERTICAL);
+        addressSuggestionList.setBackgroundColor(nightMode ? DARK_SHEET : WHITE);
+        addressSuggestionList.setElevation(dp(8));
+        // The rows are the focus targets; the scrolling list itself is not (E-13).
+        addressSuggestionList.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        addressSuggestionList.setFocusable(false);
+        addressSuggestionHost.addView(addressSuggestionList, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        params.topMargin = dp(Theme.CHROME_BAR_DP);
+        params.bottomMargin = dp(Theme.CHROME_BAR_DP);
+        browserChrome.addView(addressSuggestionHost, params);
+
+        // The focus trigger is installed here rather than inside the omnibox's own
+        // OnFocusChangeListener: tools/tests/home_history_behavior_test.js compiles that listener
+        // verbatim against a stub host, so it may only touch the omnibox seams the harness
+        // provides (tools/ is outside this lane). The tree observer also catches focus moving to a
+        // sheet or the page, which is exactly when the strip must go away.
+        rootFrame.getViewTreeObserver().addOnGlobalFocusChangeListener(
+                new ViewTreeObserver.OnGlobalFocusChangeListener() {
+                    @Override public void onGlobalFocusChanged(View oldFocus, View newFocus) {
+                        if (newFocus == addressBar) refreshAddressSuggestions();
+                        else if (oldFocus == addressBar) hideAddressSuggestions();
+                    }
+                });
+    }
+
+    /**
+     * Refills the strip for the current omnibox text. Callers own the dirty decision; this only
+     * checks the two states the list cannot live without (focus and a non-empty query).
+     */
+    private void refreshAddressSuggestions() {
+        if (addressSuggestionHost == null || addressSuggestionList == null || addressBar == null) return;
+        if (!addressBar.hasFocus() || dataStore == null) {
+            hideAddressSuggestions();
+            return;
+        }
+        String query = addressBar.getText().toString().trim();
+        if (query.length() == 0) {
+            hideAddressSuggestions();
+            return;
+        }
+        List<AddressSuggestion> suggestions = addressSuggestions(query);
+        if (suggestions.isEmpty()) {
+            hideAddressSuggestions();
+            return;
+        }
+        addressSuggestionList.removeAllViews();
+        int primary = nightMode ? DARK_TEXT : TEXT;
+        int muted = nightMode ? DARK_MUTED : MUTED;
+        int rowHeight = dp(Theme.SHEET_ROW_DETAIL_DP + fontScaleExtra(18));
+        for (int i = 0; i < suggestions.size(); i++) {
+            final AddressSuggestion suggestion = suggestions.get(i);
+            String host = hostOf(suggestion.url);
+            String title = suggestion.title == null || suggestion.title.length() == 0
+                    ? (host.length() == 0 ? suggestion.url : host) : suggestion.title;
+            LinearLayout row = new LinearLayout(this);
+            row.setTag(SHEET_TAG_ROW);
+            row.setOrientation(LinearLayout.VERTICAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(12), 0, dp(14), 0);
+            row.setBackgroundColor(nightMode ? DARK_SHEET : WHITE);
+            row.setForeground(null);
+            row.setStateListAnimator(null);
+            row.setClickable(true);
+            row.setFocusable(true);
+            // One readable label per row: the title alone hides which site the row goes to.
+            row.setContentDescription(host.length() == 0 ? title : title + "，" + host);
+            TextView label = new TextView(this);
+            label.setTag(SHEET_TAG_PRIMARY);
+            label.setText(title);
+            label.setTextColor(primary);
+            label.setTextSize(14.5f);
+            label.setSingleLine(true);
+            label.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            label.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(label, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            TextView detail = new TextView(this);
+            detail.setTag(SHEET_TAG_MUTED);
+            detail.setText(addressDisplay(suggestion.url));
+            detail.setTextColor(muted);
+            detail.setTextSize(12f);
+            detail.setSingleLine(true);
+            detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            detail.setPadding(0, dp(2), 0, 0);
+            detail.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            row.addView(detail, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+            row.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    hideAddressSuggestions();
+                    loadInput(suggestion.url);
+                    hideKeyboard();
+                    // Leaving edit mode lets the loaded page own the omnibox text again (A-05).
+                    addressBar.clearFocus();
+                }
+            });
+            addressSuggestionList.addView(row, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, rowHeight));
+        }
+        if (addressSuggestionHost.getVisibility() != View.VISIBLE) {
+            addressSuggestionHost.setVisibility(View.VISIBLE);
+            Motion.showPage(addressSuggestionHost, addressSuggestionList, reduceMotion());
+        }
+    }
+
+    private void hideAddressSuggestions() {
+        if (addressSuggestionHost == null || addressSuggestionList == null) return;
+        if (addressSuggestionHost.getVisibility() != View.VISIBLE) return;
+        // Dropped immediately rather than faded out: a closing list must not leave tappable rows
+        // over a page that has already navigated.
+        addressSuggestionHost.setVisibility(View.GONE);
+        addressSuggestionList.removeAllViews();
+    }
+
+    /**
+     * Merges the two local sources for A-12: history (prefix/contains) and bookmarks (title/URL),
+     * at most three each, de-duplicated by URL after ranking and cut to the visible row count.
+     * No online suggest endpoint is involved.
+     */
+    private List<AddressSuggestion> addressSuggestions(String query) {
+        String needle = query.toLowerCase(Locale.US);
+        ArrayList<AddressSuggestion> pool = new ArrayList<AddressSuggestion>();
+        List<BrowserDataStore.HistoryItem> history = dataStore.recentHistory(50, needle);
+        int taken = 0;
+        for (int i = 0; i < history.size() && taken < ADDRESS_SUGGESTION_SOURCE_LIMIT; i++) {
+            BrowserDataStore.HistoryItem item = history.get(i);
+            pool.add(new AddressSuggestion(item.title, item.url,
+                    suggestionStartsWith(item.title, item.url, needle), item.visits, item.visitedAt));
+            taken++;
+        }
+        List<BrowserDataStore.Bookmark> bookmarks = dataStore.bookmarks();
+        taken = 0;
+        for (int i = 0; i < bookmarks.size() && taken < ADDRESS_SUGGESTION_SOURCE_LIMIT; i++) {
+            BrowserDataStore.Bookmark bookmark = bookmarks.get(i);
+            if (!suggestionContains(bookmark.title, bookmark.url, needle)) continue;
+            // A bookmark has no visit statistics, so it only ever wins on the prefix rule.
+            pool.add(new AddressSuggestion(bookmark.title, bookmark.url,
+                    suggestionStartsWith(bookmark.title, bookmark.url, needle), 0, bookmark.createdAt));
+            taken++;
+        }
+        Collections.sort(pool, ADDRESS_SUGGESTION_ORDER);
+        ArrayList<AddressSuggestion> merged = new ArrayList<AddressSuggestion>();
+        HashSet<String> seen = new HashSet<String>();
+        for (int i = 0; i < pool.size() && merged.size() < ADDRESS_SUGGESTION_LIMIT; i++) {
+            AddressSuggestion candidate = pool.get(i);
+            if (!seen.add(candidate.url)) continue;
+            merged.add(candidate);
+        }
+        return merged;
+    }
+
+    private static boolean suggestionContains(String title, String url, String needle) {
+        if (needle.length() == 0) return true;
+        return (title != null && title.toLowerCase(Locale.US).contains(needle)) ||
+                (url != null && url.toLowerCase(Locale.US).contains(needle));
+    }
+
+    /** The ranking's first key: the query is a prefix of the title or of the address itself. */
+    private static boolean suggestionStartsWith(String title, String url, String needle) {
+        if (needle.length() == 0) return false;
+        if (title != null && title.toLowerCase(Locale.US).startsWith(needle)) return true;
+        if (url == null) return false;
+        String lower = url.toLowerCase(Locale.US);
+        if (lower.startsWith(needle)) return true;
+        int scheme = lower.indexOf("://");
+        return scheme > 0 && lower.startsWith(needle, scheme + 3);
     }
 
     private void updateAddressBar() {
@@ -13397,9 +14191,15 @@ public final class MainActivity extends Activity implements Runnable {
         } else if (addressBar != null && addressBar.hasFocus()) {
             // Editing the address bar is a mode: back leaves it instead of navigating the page.
             // Without this branch a half-typed URL plus back closes the tab or the browser.
-            addressBar.clearFocus();
-            hideKeyboard();
-            updateAddressBar();
+            // A visible suggestion strip is the inner step of that mode (A-12): the first back
+            // only closes the list, so the user stays in edit mode (A-03).
+            if (addressSuggestionHost != null && addressSuggestionHost.getVisibility() == View.VISIBLE) {
+                hideAddressSuggestions();
+            } else {
+                addressBar.clearFocus();
+                hideKeyboard();
+                updateAddressBar();
+            }
         } else if (customView != null) {
             exitFullscreen();
         } else if (webView != null && adPickerSessions.containsKey(webView)) {

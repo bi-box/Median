@@ -72,14 +72,20 @@ final class HomePage {
 
     // 引擎 id 由 JSONObject.quote 生成合法 JS 字符串字面量后前置到本脚本，因此这里以 ; 起句。
     private static final String PAGE_SCRIPT =
-            ";var d=document,t=d.querySelector('[name=median-home-token]').content;" +
+            ";var d=document,lp=0,t=d.querySelector('[name=median-home-token]').content;" +
             "function m(u){prompt(t,u);return false}" +
             "function draw(){var a=d.querySelectorAll('.chip'),i,x,on;for(i=0;i<a.length;i++){x=a[i];on=x.getAttribute('data-e')===e;x.classList.toggle('active',on);x.setAttribute&&x.setAttribute('aria-pressed',on?'true':'false')}}" +
             "var a=d.querySelectorAll('.chip'),i;for(i=0;i<a.length;i++)a[i].onclick=function(v){v.preventDefault();e=this.getAttribute('data-e');draw();m('median://engine?name='+encodeURIComponent(e))};" +
-            "a=d.querySelectorAll('a[href^=\"median:\"]');for(i=0;i<a.length;i++)a[i].onclick=function(v){v.preventDefault();m(this.getAttribute('href'))};" +
+            "a=d.querySelectorAll('a[href^=\"median:\"]');for(i=0;i<a.length;i++)a[i].onclick=function(v){v.preventDefault();if(lp){lp=0;return false}m(this.getAttribute('href'))};" +
             "var f=d.getElementById('form');if(f)f.onsubmit=function(v){v.preventDefault();var q=d.getElementById('q').value.trim();if(q)m('median://search?engine='+encodeURIComponent(e)+'&q='+encodeURIComponent(q))};" +
             "var c=d.getElementById('clock');if(c){function tick(){var x=new Date();c.textContent=x.getHours()+':'+('0'+x.getMinutes()).slice(-2);try{d.getElementById('date').textContent=x.toLocaleDateString(undefined,{month:'long',day:'numeric',weekday:'short'})}catch(y){d.getElementById('date').textContent=x.toLocaleDateString()}}tick();setInterval(tick,30000)}" +
-            "var b=d.querySelector('.brand'),hold;if(b){b.style.userSelect='none';b.onpointerdown=function(){hold=setTimeout(function(){m('median://folders')},520)};b.onpointerup=b.onpointercancel=b.onpointerleave=function(){clearTimeout(hold)};b.oncontextmenu=function(v){v.preventDefault();m('median://folders')}}draw()";
+            "var b=d.querySelector('.brand'),hold;if(b){b.style.userSelect='none';b.onpointerdown=function(){hold=setTimeout(function(){m('median://folders')},520)};b.onpointerup=b.onpointercancel=b.onpointerleave=function(){clearTimeout(hold)};b.oncontextmenu=function(v){v.preventDefault();m('median://folders')}}" +
+            // 快捷项长按 = 排序菜单（D-10），与 brand 同一个 520ms 手势语言；data-actions 由宿主
+            // 生成，没有该属性的格子（「全部书签」/空态按钮）不参与。长按命中后置 lp，让紧随的
+            // click 不把 median://open 再走一遍（brand 是 div 无 href，链接格子必须自己拦）。
+            "d.addEventListener('pointerdown',function(){lp=0},true);" +
+            "var sa=d.querySelectorAll('[data-actions]'),si,sh;for(si=0;si<sa.length;si++){(function(x){x.style.userSelect='none';x.onpointerdown=function(){sh=setTimeout(function(){lp=1;m(x.getAttribute('data-actions'))},520)};x.onpointerup=x.onpointercancel=x.onpointerleave=function(){clearTimeout(sh)};x.oncontextmenu=function(v){v.preventDefault();lp=1;m(x.getAttribute('data-actions'))}})(sa[si])}" +
+            "draw()";
 
     static String html(String selectedEngine, List<BrowserDataStore.Bookmark> bookmarks, boolean dark, String trustToken) {
         return html(selectedEngine, bookmarks, dark, trustToken, HomePageConfig.defaults(),
@@ -123,18 +129,26 @@ final class HomePage {
                 Shortcut item = homeShortcuts.get(i);
                 String rawTitle = item.title.trim().length() == 0 ? (item.folder ? "文件夹" : host(item.url)) : item.title.trim();
                 String title = UiText.ellipsize(rawTitle, 18);
-                // 图标格里的 favicon 是 alt='' 的装饰图，读屏需要链接自带名称（用完整标题，不用被省略号截断的）
-                String label = escape(rawTitle);
+                // 图标格里的 favicon 是 alt='' 的装饰图，读屏需要链接自带名称（用完整标题，不用被省略号截断的）。
+                // 前缀「快捷方式：」标明这是主页快捷格而不是普通链接：长按菜单对读屏用户不可达，
+                // 名称里必须先说清这一格是什么（D-10）。
+                String label = escape("快捷方式：" + rawTitle);
+                // 长按 = 快捷项菜单（D-10）。命令仍走 prompt 的 token 通道，宿主只接受已存在的快捷项。
+                String actions = item.folder
+                        ? "median://shortcut-actions?folder=" + percentEncode(item.id)
+                        : "median://shortcut-actions?url=" + percentEncode(item.url);
                 if (item.folder) {
                     shortcuts.append("<a class='shortcut' href='median://folder?id=")
-                            .append(percentEncode(item.id)).append("' aria-label='").append(label)
+                            .append(percentEncode(item.id)).append("' data-actions='").append(escape(actions))
+                            .append("' aria-label='").append(label)
                             .append("'><span class='tile'><span class='folder-mark'></span></span><span class='label'>")
                             .append(escape(title)).append("</span></a>");
                 } else {
                     String letter = UiText.firstCodePoint(title, "•").toUpperCase(java.util.Locale.getDefault());
                     String shortcutHost = faviconHostForUrl(item.url);
                     shortcuts.append("<a class='shortcut' href='median://open?url=")
-                            .append(percentEncode(item.url)).append("' aria-label='").append(label)
+                            .append(percentEncode(item.url)).append("' data-actions='").append(escape(actions))
+                            .append("' aria-label='").append(label)
                             .append("'><span class='tile'><img class='favicon' src='/favicon?host=")
                             .append(percentEncode(shortcutHost)).append("' data-favicon-host='")
                             .append(escape(shortcutHost)).append("' alt='' onload=\"this.nextElementSibling.hidden=true\" onerror=\"this.hidden=true;this.nextElementSibling.hidden=false\">")
