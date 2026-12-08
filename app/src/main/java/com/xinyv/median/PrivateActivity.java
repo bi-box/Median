@@ -104,8 +104,9 @@ public final class PrivateActivity extends Activity {
             finish();
             return;
         }
-        getWindow().setStatusBarColor(Color.rgb(30, 32, 36));
-        getWindow().setNavigationBarColor(Color.rgb(30, 32, 36));
+        // 系统栏底色与隐私窗口深色底一致（E-18）：引用 Theme 的 dark token，不再私养一套色值。
+        getWindow().setStatusBarColor(Theme.BACKGROUND_DARK);
+        getWindow().setNavigationBarColor(Theme.BACKGROUND_DARK);
         getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         if (android.os.Build.VERSION.SDK_INT >= 30) getWindow().setDecorFitsSystemWindows(false);
         edgeNavigationEnabled = getSharedPreferences("median_browser_v2", MODE_PRIVATE)

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  G-16：Median 是浏览器，用户主动导航到 http:// 站点必须仍然能打开，所以 base-config
+  保留 cleartextTrafficPermitted="true"；否则整个应用会把 http 站当作加载失败。
+
+  但"应用自己的网络请求"不应被明文降级。仓库里唯一可枚举的自有 endpoint 是内置过滤器
+  订阅源（FilterSubscriptionStore 里的 easylist.to / adblockplus.org 默认列表），
+  它们没有理由走明文：这里显式 cleartextTrafficPermitted="false"，把降级路径从默认订阅
+  更新上切掉。
+
+  用户自定义订阅、用户脚本更新和下载使用用户自己填写的 URL，无法在编译期枚举，仍受
+  base-config 的明文允许约束——这是浏览器语义与安全立场的取舍，见 SECURITY.md。
+  副作用：用户若直接在地址栏访问 http://easylist.to 或 http://adblockplus.org 会被系统拒绝；
+  这两个域名只用于拉取列表，官方入口本来就是 https。
+-->
+<network-security-config>
+    <base-config cleartextTrafficPermitted="true" />
+    <domain-config cleartextTrafficPermitted="false">
+        <domain includeSubdomains="true">easylist.to</domain>
+        <domain includeSubdomains="true">adblockplus.org</domain>
+    </domain-config>
+</network-security-config>

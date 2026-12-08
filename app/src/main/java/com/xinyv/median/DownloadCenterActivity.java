@@ -220,7 +220,8 @@ public final class DownloadCenterActivity extends Activity {
     private View buildHeader() {
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
-        bar.setPadding(dp(8), 0, dp(10), 0);
+        // 头部左右内边距不对称，用 setPaddingRelative 保证 RTL 下正确镜像（E-15）。
+        bar.setPaddingRelative(dp(8), 0, dp(10), 0);
         bar.setBackgroundColor(CARD);
         bar.setElevation(dp(2));
 
@@ -268,9 +269,9 @@ public final class DownloadCenterActivity extends Activity {
         summary.setGravity(Gravity.CENTER_VERTICAL);
         summary.setPadding(dp(16), dp(5), dp(16), dp(5));
         summary.setBackgroundColor(CARD);
-        summaryTitle = text("进行中 0 · 已完成 0 · 异常 0", 14, TEXT, Gravity.LEFT);
+        summaryTitle = text("进行中 0 · 已完成 0 · 异常 0", 14, TEXT, Gravity.START);
         summaryTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
-        summaryDetail = text("可用空间计算中", 12, MUTED, Gravity.LEFT);
+        summaryDetail = text("可用空间计算中", 12, MUTED, Gravity.START);
         summaryDetail.setPadding(0, dp(3), 0, 0);
         summary.addView(summaryTitle);
         summary.addView(summaryDetail);
@@ -295,7 +296,7 @@ public final class DownloadCenterActivity extends Activity {
             });
             filterButtons[i] = button;
             LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dp(38), 1f);
-            if (i > 0) params.leftMargin = dp(7);
+            if (i > 0) params.setMarginStart(dp(7));
             row.addView(button, params);
         }
         return row;
@@ -448,7 +449,7 @@ public final class DownloadCenterActivity extends Activity {
             LinearLayout top = new LinearLayout(DownloadCenterActivity.this);
             top.setOrientation(LinearLayout.HORIZONTAL);
             top.setGravity(Gravity.TOP);
-            title = text("", 15, TEXT, Gravity.LEFT);
+            title = text("", 15, TEXT, Gravity.START);
             title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             title.setMaxLines(2);
             title.setEllipsize(TextUtils.TruncateAt.END);
@@ -457,7 +458,7 @@ public final class DownloadCenterActivity extends Activity {
             badge.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
             badge.setPadding(dp(9), 0, dp(9), 0);
             LinearLayout.LayoutParams badgeParams = new LinearLayout.LayoutParams(-2, dp(25));
-            badgeParams.leftMargin = dp(9);
+            badgeParams.setMarginStart(dp(9));
             top.addView(badge, badgeParams);
             root.addView(top);
 
@@ -468,11 +469,11 @@ public final class DownloadCenterActivity extends Activity {
             progressParams.topMargin = dp(9);
             root.addView(progress, progressParams);
 
-            telemetry = text("", 12, MUTED, Gravity.LEFT);
+            telemetry = text("", 12, MUTED, Gravity.START);
             telemetry.setPadding(0, dp(7), 0, 0);
             root.addView(telemetry);
 
-            reason = text("", 12, RED, Gravity.LEFT);
+            reason = text("", 12, RED, Gravity.START);
             reason.setPadding(0, dp(4), 0, 0);
             reason.setMaxLines(2);
             reason.setEllipsize(TextUtils.TruncateAt.END);
@@ -480,13 +481,13 @@ public final class DownloadCenterActivity extends Activity {
 
             actions = new LinearLayout(DownloadCenterActivity.this);
             actions.setOrientation(LinearLayout.HORIZONTAL);
-            actions.setGravity(Gravity.LEFT);
+            actions.setGravity(Gravity.START);
             for (int i = 0; i < actionButtons.length; i++) {
                 Button action = button("", false, false);
                 action.setVisibility(View.GONE);
                 actionButtons[i] = action;
                 LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(-2, dp(35));
-                if (i > 0) params.leftMargin = dp(7);
+                if (i > 0) params.setMarginStart(dp(7));
                 actions.addView(action, params);
             }
             LinearLayout.LayoutParams actionParams = new LinearLayout.LayoutParams(-1, -2);
