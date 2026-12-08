@@ -11062,10 +11062,21 @@ public final class MainActivity extends Activity implements Runnable {
             renderedTabCount = Integer.valueOf(tabCount);
             tabButton.setCount(tabCount);
         }
-        boolean shieldActive = isAdBlockActiveForHost(currentPageHost);
-        if (renderedShieldActive == null || renderedShieldActive.booleanValue() != shieldActive) {
-            renderedShieldActive = Boolean.valueOf(shieldActive);
-            shieldButton.setActive(shieldActive);
+        // The pill's left slot is the page's connection state. Advertising it through the same
+        // shield glyph as "ad blocking is on" made users read it as a padlock.
+        boolean adBlockActive = isAdBlockActiveForHost(currentPageHost);
+        boolean securePage = isNetworkPage(currentPageUrl) && isHttpsUrl(currentPageUrl);
+        int desiredShieldIcon = !isNetworkPage(currentPageUrl) ? BrowserIconView.SHIELD
+                : (securePage ? BrowserIconView.LOCK : BrowserIconView.WARN);
+        String desiredShieldDescription = !isNetworkPage(currentPageUrl) ? "保护与脚本"
+                : (securePage ? "连接安全，保护与脚本" : "连接未加密，保护与脚本");
+        if (renderedShieldActive == null || renderedShieldActive.booleanValue() != adBlockActive ||
+                shieldButton.getContentDescription() == null ||
+                !desiredShieldDescription.contentEquals(shieldButton.getContentDescription())) {
+            renderedShieldActive = Boolean.valueOf(adBlockActive);
+            shieldButton.setIcon(desiredShieldIcon);
+            shieldButton.setActive(adBlockActive);
+            shieldButton.setContentDescription(desiredShieldDescription);
         }
     }
 
@@ -11187,6 +11198,10 @@ public final class MainActivity extends Activity implements Runnable {
         boolean loading = pageLoading();
         refreshButton.setIcon(loading ? BrowserIconView.CLOSE : BrowserIconView.RELOAD);
         refreshButton.setContentDescription(loading ? "停止加载" : "刷新");
+    }
+
+    private static boolean isHttpsUrl(String url) {
+        return url != null && url.regionMatches(true, 0, "https://", 0, 8);
     }
 
     private String currentHost() {
