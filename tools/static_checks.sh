@@ -257,7 +257,7 @@ rg -Fq 'showHomeCustomization()' app/src/main/java/com/xinyv/median/MainActivity
 rg -Fq 'private void showBrowsingSettings()' app/src/main/java/com/xinyv/median/MainActivity.java
 rg -Fq 'private void showExtensionSettings()' app/src/main/java/com/xinyv/median/MainActivity.java
 rg -Fq 'private void showPrivacyDataSettings()' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq '"深色模式\n浏览器界面与网页"' app/src/main/java/com/xinyv/median/MainActivity.java
+rg -Fq '"深色模式\n" + (nightMode ? "已开启" : "已关闭")' app/src/main/java/com/xinyv/median/MainActivity.java
 rg -Fq 'private void toggleNightMode()' app/src/main/java/com/xinyv/median/MainActivity.java
 rg -Fq 'private void startAdPicker()' app/src/main/java/com/xinyv/median/MainActivity.java
 rg -Fq "listen('touchstart',touchStart)" app/src/main/java/com/xinyv/median/AdPickerScript.java
@@ -682,7 +682,7 @@ javac -encoding UTF-8 --release 17 -d "$TMP" \
   tools/tests/LogoMarkupSelfTest.java
 java -cp "$TMP" com.xinyv.median.HomePageConfigSelfTest
 java -cp "$TMP" com.xinyv.median.LogoMarkupSelfTest
-tools/tests/userscript_js_syntax_test.sh
+bash tools/tests/userscript_js_syntax_test.sh
 
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   git diff --check
