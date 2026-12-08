@@ -1852,7 +1852,9 @@ public final class MainActivity extends Activity implements Runnable {
             String detailText = detailBreak < 0 ? "" : item.substring(detailBreak + 1).trim();
             final int rowKind = rowKinds != null && i < rowKinds.length ? rowKinds[i] : SHEET_ROW_NAVIGATE;
             final boolean toggleRow = rowKind == SHEET_ROW_TOGGLE_OFF || rowKind == SHEET_ROW_TOGGLE_ON;
-            int rowHeight = detailText.length() == 0 ? 48 : 60;
+            // Fixed 48/60dp rows overlapped each other at font_scale 2.0; grow the row with the
+            // text instead of clipping it (the label is still single-line).
+            int rowHeight = (detailText.length() == 0 ? 48 : 60) + fontScaleExtra(detailText.length() == 0 ? 12 : 18);
             rowsHeight += rowHeight;
             LinearLayout row = new LinearLayout(this);
             row.setTag(SHEET_TAG_ROW);
@@ -2186,7 +2188,7 @@ public final class MainActivity extends Activity implements Runnable {
         settings.setMediaPlaybackRequiresUserGesture(true);
         // target=_blank and user-gesture popups are promoted to real browser tabs.
         settings.setSupportMultipleWindows(true);
-        settings.setTextZoom(100);
+        settings.setTextZoom(systemTextZoom());
         String initialUserAgent = settings.getUserAgentString();
         String mobileUserAgent = WebViewPolicy.mobileUserAgent(initialUserAgent);
         mobileUserAgents.put(target, mobileUserAgent);
@@ -3851,7 +3853,7 @@ public final class MainActivity extends Activity implements Runnable {
         settings.setLoadsImagesAutomatically(true);
         settings.setBlockNetworkImage(false);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
-        settings.setTextZoom(100);
+        settings.setTextZoom(systemTextZoom());
     }
 
     /** MHTML can read only its own provider content and cannot execute archived JavaScript. */
@@ -5073,7 +5075,7 @@ public final class MainActivity extends Activity implements Runnable {
         scroll.addView(content);
 
         final float extraFontScale = Math.max(0f, getResources().getConfiguration().fontScale - 1f);
-        final int tileHeightDp = Math.round((columns == 2 ? 82 : 98) + extraFontScale * 44);
+        final int tileHeightDp = Math.round((columns == 2 ? 82 : 98) + extraFontScale * 56);
         final int sectionHeightDp = Math.round(27 + extraFontScale * 16);
         int contentHeightDp = 0;
         LinearLayout row = null;
@@ -11269,6 +11271,23 @@ public final class MainActivity extends Activity implements Runnable {
         fileChooserView = null;
         fileChooserDocumentUrl = "";
         if (callback != null) try { callback.onReceiveValue(result); } catch (RuntimeException ignored) {}
+    }
+
+    /** System font scale as a WebView text-zoom percentage (100 = default). */
+    private int systemTextZoom() {
+        try {
+            float scale = getResources().getConfiguration().fontScale;
+            if (scale <= 0f) return 100;
+            return Math.max(80, Math.min(200, Math.round(scale * 100f)));
+        } catch (RuntimeException ignored) {
+            return 100;
+        }
+    }
+
+    /** Extra dp a text row needs when the user has enlarged the system font. */
+    private int fontScaleExtra(int baseDp) {
+        float scale = getResources().getConfiguration().fontScale;
+        return Math.max(0, Math.round(baseDp * (Math.max(1f, scale) - 1f)));
     }
 
     private int dp(int value) {

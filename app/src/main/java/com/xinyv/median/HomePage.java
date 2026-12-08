@@ -41,7 +41,7 @@ final class HomePage {
             ".logo{object-fit:contain;margin:0 auto;filter:drop-shadow(0 2px 12px rgba(0,0,0,.32))}" +
             ".subtitle{min-height:20px;margin:0 0 18px;color:var(--secondary);font-size:14px;text-shadow:var(--shadow)}" +
             ".clock{margin:0 0 16px;text-shadow:0 2px 12px rgba(0,0,0,.35)}.time{font-size:35px;font-weight:650;letter-spacing:-1px}.date{font-size:12px;color:var(--secondary);margin-top:2px}" +
-            ".search{height:54px;transform:translateZ(0);border:1px solid var(--border);border-radius:28px;display:flex;align-items:center;padding:0 18px;background:var(--search-bg);box-shadow:0 2px 10px rgba(0,0,0,.16);transition:box-shadow .18s,transform .16s;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}" +
+            ".search{min-height:54px;transform:translateZ(0);border:1px solid var(--border);border-radius:28px;display:flex;align-items:center;padding:0 18px;background:var(--search-bg);box-shadow:0 2px 10px rgba(0,0,0,.16);transition:box-shadow .18s,transform .16s;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}" +
             ".search:focus-within{transform:scale(1.009);box-shadow:0 4px 16px rgba(0,0,0,.22)}" +
             ".mag{width:15px;height:15px;border:2px solid var(--search-muted);border-radius:50%;position:relative;flex:none;margin:0 15px 0 2px}.mag:after{content:'';position:absolute;width:7px;height:2px;background:var(--search-muted);right:-6px;bottom:-3px;transform:rotate(45deg);border-radius:2px}" +
             ".search input{border:0;outline:0;font-size:17px;flex:1;min-width:0;background:transparent;color:var(--search-text)}.search input::placeholder{color:var(--search-muted)}" +
@@ -135,7 +135,7 @@ final class HomePage {
         }
 
         StringBuilder page = new StringBuilder(8200 + shortcuts.length());
-        page.append("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1,maximum-scale=1'>")
+        page.append("<!doctype html><html><head><meta charset='utf-8'><meta name='viewport' content='width=device-width,initial-scale=1'>")
                 .append("<meta http-equiv='Content-Security-Policy' content=\"default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:; frame-src 'self'; connect-src 'none'; form-action 'none'; base-uri 'none'\">")
                 .append("<meta name='median-home-token' content='").append(escape(trustToken)).append("'><meta name='color-scheme' content='")
                 .append(dark ? "dark" : "light").append("'><style>:root{--bg:")
