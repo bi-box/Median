@@ -24,6 +24,7 @@ import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
+import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.net.http.SslError;
@@ -925,7 +926,7 @@ public final class MainActivity extends Activity implements Runnable {
         addressPill.setElevation(0.5f * getResources().getDisplayMetrics().density);
 
         shieldButton = iconButton(BrowserIconView.SHIELD, "保护与脚本");
-        addressPill.addView(shieldButton, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        addressPill.addView(shieldButton, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
 
         addressBar = new EditText(this);
         addressBar.setSingleLine(true);
@@ -938,14 +939,14 @@ public final class MainActivity extends Activity implements Runnable {
         addressBar.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         addressBar.setBackgroundColor(Color.TRANSPARENT);
         addressBar.setPadding(dp(8), 0, dp(8), 0);
-        addressPill.addView(addressBar, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        addressPill.addView(addressBar, new LinearLayout.LayoutParams(0, dp(Theme.ADDRESS_PILL_DP), 1f));
 
         refreshButton = iconButton(BrowserIconView.RELOAD, "刷新");
-        addressPill.addView(refreshButton, new LinearLayout.LayoutParams(dp(42), dp(42)));
-        topBar.addView(addressPill, new LinearLayout.LayoutParams(0, dp(46), 1f));
+        addressPill.addView(refreshButton, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
+        topBar.addView(addressPill, new LinearLayout.LayoutParams(0, dp(Theme.ADDRESS_PILL_DP), 1f));
 
         topBar.setElevation(dp(8));
-        browserChrome.addView(topBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(62), Gravity.TOP));
+        browserChrome.addView(topBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(Theme.CHROME_BAR_DP), Gravity.TOP));
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setMax(100);
@@ -953,7 +954,7 @@ public final class MainActivity extends Activity implements Runnable {
         progressBar.setVisibility(View.GONE);
         progressBar.setElevation(dp(9));
         FrameLayout.LayoutParams progressParams = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2), Gravity.TOP);
-        progressParams.topMargin = dp(62);
+        progressParams.topMargin = dp(Theme.CHROME_BAR_DP);
         browserChrome.addView(progressBar, progressParams);
 
         webContainer = new FrameLayout(this);
@@ -992,8 +993,8 @@ public final class MainActivity extends Activity implements Runnable {
 
         FrameLayout.LayoutParams pageParams = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT);
-        pageParams.topMargin = dp(62);
-        pageParams.bottomMargin = dp(62);
+        pageParams.topMargin = dp(Theme.CHROME_BAR_DP);
+        pageParams.bottomMargin = dp(Theme.CHROME_BAR_DP);
         browserChrome.addView(webContainer, 0, pageParams);
 
         bottomBar = new LinearLayout(this);
@@ -1010,7 +1011,7 @@ public final class MainActivity extends Activity implements Runnable {
         BrowserIconView menu = iconButton(BrowserIconView.MENU, "菜单");
         BrowserIconView[] bottomButtons = new BrowserIconView[] { backButton, forwardButton, home, tabButton, menu };
         for (BrowserIconView button : bottomButtons) bottomBar.addView(button, new LinearLayout.LayoutParams(0, dp(54), 1f));
-        browserChrome.addView(bottomBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(62), Gravity.BOTTOM));
+        browserChrome.addView(bottomBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(Theme.CHROME_BAR_DP), Gravity.BOTTOM));
 
         statusBarBackground = new View(this);
         navigationBarBackground = new View(this);
@@ -1207,8 +1208,8 @@ public final class MainActivity extends Activity implements Runnable {
             bottomParams.bottomMargin = bottom;
             bottomBar.setLayoutParams(bottomParams);
         }
-        if (progressParams.topMargin != top + dp(62)) {
-            progressParams.topMargin = top + dp(62);
+        if (progressParams.topMargin != top + dp(Theme.CHROME_BAR_DP)) {
+            progressParams.topMargin = top + dp(Theme.CHROME_BAR_DP);
             progressBar.setLayoutParams(progressParams);
         }
         updateSystemBarBackgrounds();
@@ -1241,8 +1242,8 @@ public final class MainActivity extends Activity implements Runnable {
         if (immersiveGestureActive && immersivePageLayout && !keyboardVisible &&
                 customView == null && !isInPictureInPictureMode()) return;
         boolean fullscreen = isInPictureInPictureMode() || (immersivePageLayout && chromeHiddenByScroll);
-        int top = fullscreen ? 0 : dp(62) + (immersivePageLayout ? systemInsetTop : 0);
-        int bottom = fullscreen ? 0 : dp(62) +
+        int top = fullscreen ? 0 : dp(Theme.CHROME_BAR_DP) + (immersivePageLayout ? systemInsetTop : 0);
+        int bottom = fullscreen ? 0 : dp(Theme.CHROME_BAR_DP) +
                 (immersivePageLayout && !keyboardVisible ? systemInsetBottom : 0);
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) webContainer.getLayoutParams();
         if (params.topMargin == top && params.bottomMargin == bottom) return;
@@ -1388,7 +1389,7 @@ public final class MainActivity extends Activity implements Runnable {
                 deltaY = Math.signum(dy) * (Math.abs(dy) - slop);
             }
             if (immersiveGestureVertical) {
-                float travel = Math.max(dp(62), Math.max(topBar.getHeight(), bottomBar.getHeight()));
+                float travel = Math.max(dp(Theme.CHROME_BAR_DP), Math.max(topBar.getHeight(), bottomBar.getHeight()));
                 // Clamp each increment: overscroll must not create a dead zone on reversal.
                 immersiveGestureOffset = clamp01(immersiveGestureOffset - deltaY / travel);
                 applyChromeGestureOffset(immersiveGestureOffset);
@@ -1767,7 +1768,7 @@ public final class MainActivity extends Activity implements Runnable {
         if (backAction != null) {
             BrowserIconView back = iconButton(BrowserIconView.BACK, "返回上一级");
             back.setTintColor(sheetText);
-            header.addView(back, new LinearLayout.LayoutParams(dp(42), dp(42)));
+            header.addView(back, new LinearLayout.LayoutParams(dp(Theme.SHEET_HEADER_BUTTON_DP), dp(Theme.SHEET_HEADER_BUTTON_DP)));
             back.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { navigateOverlayBack(); }
             });
@@ -1793,7 +1794,7 @@ public final class MainActivity extends Activity implements Runnable {
         header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         BrowserIconView close = iconButton(BrowserIconView.CLOSE, "关闭");
         close.setTintColor(sheetText);
-        header.addView(close, new LinearLayout.LayoutParams(dp(42), dp(42)));
+        header.addView(close, new LinearLayout.LayoutParams(dp(Theme.SHEET_HEADER_BUTTON_DP), dp(Theme.SHEET_HEADER_BUTTON_DP)));
         panel.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         // The title strip is a generous drag target. Child buttons still receive their own taps,
         // while a swipe that starts beside them behaves like the native bottom-sheet gesture.
@@ -1832,7 +1833,7 @@ public final class MainActivity extends Activity implements Runnable {
                 TextView sectionLabel = new TextView(this);
                 sectionLabel.setTag(SHEET_TAG_ACCENT);
                 sectionLabel.setText(section.trim());
-                sectionLabel.setTextColor(nightMode ? DARK_ACCENT : BLUE);
+                sectionLabel.setTextColor(Theme.accentText(nightMode));
                 sectionLabel.setTextSize(11.5f);
                 sectionLabel.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
                 sectionLabel.setGravity(Gravity.BOTTOM | Gravity.START);
@@ -5096,7 +5097,7 @@ public final class MainActivity extends Activity implements Runnable {
                 TextView label = new TextView(this);
                 label.setTag(SHEET_TAG_ACCENT);
                 label.setText(section);
-                label.setTextColor(nightMode ? DARK_ACCENT : BLUE);
+                label.setTextColor(Theme.accentText(nightMode));
                 label.setTextSize(12f);
                 label.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
                 label.setGravity(Gravity.CENTER_VERTICAL);
@@ -5218,8 +5219,10 @@ public final class MainActivity extends Activity implements Runnable {
                         nightMode ? DARK_ACCENT : BLUE,
                         nightMode ? 0xffbdc1c6 : 0xff757575
                 }));
+                // Opaque track: the previous 46% alpha blue only reached ~1.8:1 against the tile,
+                // so an "on" switch read as a stray dot.
                 stateSwitch.setTrackTintList(new ColorStateList(states, new int[] {
-                        nightMode ? 0x796b9bea : 0x761a73e8,
+                        nightMode ? 0xff2c4a77 : 0xffa9c6f2,
                         nightMode ? 0xff505459 : 0xffbdc1c6
                 }));
                 tile.addView(stateSwitch, new LinearLayout.LayoutParams(dp(54), dp(48)));
@@ -5347,7 +5350,7 @@ public final class MainActivity extends Activity implements Runnable {
                 BrowserIconView.PLUS, BrowserIconView.TABS, BrowserIconView.HISTORY,
                 BrowserIconView.DOWNLOAD, BrowserIconView.BOOKMARK, BrowserIconView.SHIELD,
                 BrowserIconView.DESKTOP, BrowserIconView.APPEARANCE, BrowserIconView.SHIELD,
-                BrowserIconView.MENU, BrowserIconView.QR, BrowserIconView.SHIELD
+                BrowserIconView.PAGE_TOOLS, BrowserIconView.QR, BrowserIconView.PRIVATE
         };
         // 收藏当前页面 / 页面工具 需要一张真实网页；在主页或内部页上直接置灰，
         // 而不是让用户点了以后收到「当前页面不能收藏」这类事后报错。
@@ -5766,7 +5769,7 @@ public final class MainActivity extends Activity implements Runnable {
         header.setGravity(Gravity.CENTER_VERTICAL);
         BrowserIconView back = iconButton(BrowserIconView.BACK, "返回书签与历史");
         back.setTintColor(pageText);
-        header.addView(back, new LinearLayout.LayoutParams(dp(46), dp(48)));
+        header.addView(back, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
         final TextView title = new TextView(this);
         title.setTextSize(22f);
         title.setTextColor(pageText);
@@ -5776,8 +5779,8 @@ public final class MainActivity extends Activity implements Runnable {
         BrowserIconView close = iconButton(BrowserIconView.CLOSE, "返回网页");
         clear.setTintColor(pageText);
         close.setTintColor(pageText);
-        header.addView(clear, new LinearLayout.LayoutParams(dp(46), dp(48)));
-        header.addView(close, new LinearLayout.LayoutParams(dp(46), dp(48)));
+        header.addView(clear, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
+        header.addView(close, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
         page.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(58)));
 
         LinearLayout searchPill = new LinearLayout(this);
@@ -5848,7 +5851,7 @@ public final class MainActivity extends Activity implements Runnable {
                 more = iconButton(BrowserIconView.MENU, "历史记录操作");
                 more.setTintColor(pageText);
                 more.setFocusable(false);
-                root.addView(more, new LinearLayout.LayoutParams(dp(46), dp(46)));
+                root.addView(more, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
             }
 
             void bind(final BrowserDataStore.HistoryItem item) {
@@ -8018,7 +8021,14 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private boolean reduceMotion() {
-        return MODE_POWER_SAVE.equals(performanceMode);
+        if (MODE_POWER_SAVE.equals(performanceMode)) return true;
+        // The platform's "remove animations" switch (also what TalkBack users enable) must win over
+        // the app's own motion layer; before this the setting only shortened durations.
+        try {
+            return Settings.Global.getFloat(getContentResolver(), Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
 
     private int scriptThreadPriority() {
@@ -8653,6 +8663,30 @@ public final class MainActivity extends Activity implements Runnable {
         return count;
     }
 
+    /** Small favicon cache for tab rows; the decoded bitmaps are tiny (<= 64px). */
+    private final android.util.LruCache<String, Bitmap> tabFaviconCache =
+            new android.util.LruCache<String, Bitmap>(48) {
+                @Override protected int sizeOf(String key, Bitmap value) { return 1; }
+            };
+
+    private Bitmap tabFaviconBitmap(String host) {
+        if (host == null || host.length() == 0 || favicons == null) return null;
+        Bitmap cached = tabFaviconCache.get(host);
+        if (cached != null) return cached;
+        InputStream input = null;
+        try {
+            input = favicons.open(host);
+            if (input == null) return null;
+            Bitmap bitmap = android.graphics.BitmapFactory.decodeStream(input);
+            if (bitmap != null) tabFaviconCache.put(host, bitmap);
+            return bitmap;
+        } catch (Exception ignored) {
+            return null;
+        } finally {
+            if (input != null) try { input.close(); } catch (IOException ignored) { }
+        }
+    }
+
     private void showTabs() {
         if (!requireStartupReady()) return;
         saveCurrentTab();
@@ -8694,6 +8728,9 @@ public final class MainActivity extends Activity implements Runnable {
         final BaseAdapter[] tabAdapterHolder = new BaseAdapter[1];
         final class TabRow {
             final LinearLayout root;
+            final FrameLayout badge;
+            final ImageView badgeIcon;
+            final TextView badgeLetter;
             final TextView title;
             final TextView url;
             final BrowserIconView close;
@@ -8710,9 +8747,26 @@ public final class MainActivity extends Activity implements Runnable {
                 root.setClickable(true);
                 root.setLongClickable(true);
                 root.setFocusable(false);
+                // A tab is recognised by its site, not by a truncated title. The favicon (or a
+                // deterministic letter tile when the site has none) is what makes 8 open tabs
+                // scannable; the store already keeps one PNG per host.
+                badge = new FrameLayout(MainActivity.this);
+                badgeIcon = new ImageView(MainActivity.this);
+                badgeIcon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                badgeIcon.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                badgeLetter = new TextView(MainActivity.this);
+                badgeLetter.setGravity(Gravity.CENTER);
+                badgeLetter.setTextSize(13f);
+                badgeLetter.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+                badgeLetter.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+                badge.addView(badgeIcon, new FrameLayout.LayoutParams(dp(22), dp(22), Gravity.CENTER));
+                badge.addView(badgeLetter, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+                root.addView(badge, new LinearLayout.LayoutParams(dp(36), dp(36)));
                 LinearLayout text = new LinearLayout(MainActivity.this);
                 text.setOrientation(LinearLayout.VERTICAL);
                 text.setGravity(Gravity.CENTER_VERTICAL);
+                text.setPadding(dp(10), 0, 0, 0);
                 title = new TextView(MainActivity.this);
                 title.setTextColor(pageText);
                 title.setTextSize(15.5f);
@@ -8731,7 +8785,20 @@ public final class MainActivity extends Activity implements Runnable {
                 // Keep the close affordance touchable without allowing it to steal row focus.
                 close.setFocusable(false);
                 close.setFocusableInTouchMode(false);
-                root.addView(close, new LinearLayout.LayoutParams(dp(46), dp(46)));
+                root.addView(close, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
+            }
+
+            /** Rows are recycled, so both layers are reset on every bind. */
+            void bindBadge(String host) {
+                Bitmap bitmap = tabFaviconBitmap(host);
+                badgeIcon.setImageBitmap(bitmap);
+                badgeIcon.setVisibility(bitmap == null ? View.GONE : View.VISIBLE);
+                badgeLetter.setVisibility(bitmap == null ? View.VISIBLE : View.GONE);
+                badge.setBackground(roundRect(nightMode ? DARK_CARD : SURFACE, 12));
+                if (bitmap != null) return;
+                String label = host.length() == 0 ? "M" : host;
+                badgeLetter.setText(label.substring(0, 1).toUpperCase(Locale.US));
+                badgeLetter.setTextColor(nightMode ? DARK_TEXT : TEXT);
             }
 
             void bind(final int position) {
@@ -8739,6 +8806,7 @@ public final class MainActivity extends Activity implements Runnable {
                 title.setText((boundTab.pinned ? "固定 · " : "") + safeTitle(boundTab.title, boundTab.url));
                 String host = hostOf(boundTab.url);
                 url.setText(host.length() == 0 ? "主页" : host);
+                bindBadge(host);
                 root.setBackground(roundRect(position == currentTabIndex ? activeCard : cardBackground, 18));
                 root.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View view) {
