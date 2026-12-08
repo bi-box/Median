@@ -577,6 +577,8 @@ if rg -n 'STOREPASS.*android|KEYPASS.*android|median-debug\.p12|keytool.*-storep
   fail "GUARD-37" 'Weak or auto-generated release signing material found.'
 fi
 bash -n build.sh tools/build_500kb_apk.sh tools/verify.sh tools/verify_release_tag.sh tools/tests/userscript_js_syntax_test.sh
+# HomePage 的内联脚本此前没有任何语法门（V1b P1）：主页脚本写坏 → 启动页在真机上静默失效。
+bash tools/tests/home_page_script_syntax_test.sh
 node --check tools/tests/homepage_behavior_test.js
 sh -n gradlew
 
