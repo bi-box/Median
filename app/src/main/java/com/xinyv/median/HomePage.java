@@ -3,9 +3,12 @@
 
 package com.xinyv.median;
 
+import org.json.JSONObject;
+
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
+import java.util.regex.Pattern;
 
 /** Fully local start page: zero startup network requests and a token-authenticated command channel. */
 final class HomePage {
@@ -28,9 +31,18 @@ final class HomePage {
     /** 一个屏幕（4 列 × 3 行）不滑动就能放下的格数；书签超过它才需要「全部书签」出口。 */
     private static final int MAX_SHORTCUTS = 12;
 
+    /**
+     * 引擎 id 会拼进主页脚本；导入的备份能把任意字符串塞进 id（SearchEngineStore.replaceFromJson
+     * 直接读 optString("id")），所以只放行内置/生成规则用到的字符集，其余回落到内置引擎。
+     * 这是 JSONObject.quote 之外的第二道防线：即便将来又有人直接拼字符串，非法 id 也进不来。
+     */
+    private static final Pattern SAFE_ENGINE_ID = Pattern.compile("[A-Za-z0-9:_-]{1,64}");
+
     private static final String BASE_CSS =
             "*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}" +
-            "html,body{margin:0;min-height:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg);color:var(--fg)}" +
+            // 关键字号一律 rem（1rem = 16px）：WebView 的 textZoom 只按根字号缩放相对单位，
+            // 原来写 px 时系统/站点字体放大对主页完全无效（D-08）。显式声明根字号让 rem 可预期。
+            "html,body{margin:0;min-height:100%;font-size:16px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Arial,sans-serif;background:var(--bg);color:var(--fg)}" +
             "body{display:flex;justify-content:center;overflow-x:hidden}" +
             ".wall,.shade{position:fixed;z-index:0;top:0;right:0;bottom:0;left:0;pointer-events:none}" +
             ".wall{background-position:center;background-repeat:no-repeat;background-size:var(--fit);transform:scale(var(--scale));filter:blur(var(--blur))}" +
@@ -39,26 +51,28 @@ final class HomePage {
             ".wrap.compact{padding-top:4.5vh}.logo-gradient{display:inline-block;background:var(--logo-gradient);-webkit-background-clip:text;background-clip:text;color:transparent;-webkit-text-fill-color:transparent}" +
             ".logo-space{display:inline-block;height:1px;letter-spacing:0}" +
             ".logo{object-fit:contain;margin:0 auto;filter:drop-shadow(0 2px 12px rgba(0,0,0,.32))}" +
-            ".subtitle{min-height:20px;margin:0 0 18px;color:var(--secondary);font-size:14px;text-shadow:var(--shadow)}" +
-            ".clock{margin:0 0 16px;text-shadow:0 2px 12px rgba(0,0,0,.35)}.time{font-size:35px;font-weight:650;letter-spacing:-1px}.date{font-size:12px;color:var(--secondary);margin-top:2px}" +
+            ".subtitle{min-height:1.25rem;margin:0 0 18px;color:var(--secondary);font-size:.875rem;text-shadow:var(--shadow)}" +
+            ".clock{margin:0 0 16px;text-shadow:0 2px 12px rgba(0,0,0,.35)}.time{font-size:2.1875rem;font-weight:650;letter-spacing:-1px}.date{font-size:.75rem;color:var(--secondary);margin-top:2px}" +
             ".search{min-height:54px;transform:translateZ(0);border:1px solid var(--border);border-radius:28px;display:flex;align-items:center;padding:0 18px;background:var(--search-bg);box-shadow:0 2px 10px rgba(0,0,0,.16);transition:box-shadow .18s,transform .16s;-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px)}" +
             ".search:focus-within{transform:scale(1.009);box-shadow:0 4px 16px rgba(0,0,0,.22)}" +
             ".mag{width:15px;height:15px;border:2px solid var(--search-muted);border-radius:50%;position:relative;flex:none;margin:0 15px 0 2px}.mag:after{content:'';position:absolute;width:7px;height:2px;background:var(--search-muted);right:-6px;bottom:-3px;transform:rotate(45deg);border-radius:2px}" +
-            ".search input{border:0;outline:0;font-size:17px;flex:1;min-width:0;background:transparent;color:var(--search-text)}.search input::placeholder{color:var(--search-muted)}" +
-            ".engines{display:flex;justify-content:center;margin-top:15px;flex-wrap:wrap}.chip{border:0;background:transparent;border-radius:18px;padding:8px 14px;margin:3px;font-size:13px;color:var(--secondary)}.chip:active{transform:scale(.9)}.chip.active{background:var(--accent);font-weight:650;color:#fff}" +
+            ".search input{border:0;outline:0;font-size:1.0625rem;flex:1;min-width:0;background:transparent;color:var(--search-text)}.search input::placeholder{color:var(--search-muted)}" +
+            ".engines{display:flex;justify-content:center;margin-top:15px;flex-wrap:wrap}.chip{border:0;background:transparent;border-radius:18px;padding:8px 14px;margin:3px;font-size:.8125rem;color:var(--secondary)}.chip:active{transform:scale(.9)}.chip.active{background:var(--accent);font-weight:650;color:#fff}" +
             ".shortcuts{display:grid;gap:16px 8px;margin:28px auto 0;max-width:440px}.shortcut{text-decoration:none;color:var(--fg);min-width:0;display:flex;flex-direction:column;align-items:center}" +
-            ".tile{display:grid;place-items:center;width:50px;height:50px;border-radius:var(--tile-radius);background:var(--surface);font-size:19px;font-weight:650;box-shadow:0 1px 5px rgba(0,0,0,.13);transition:transform .14s;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}" +
-            ".tile{position:relative}.favicon,.fallback{grid-area:1/1}.favicon{width:30px;height:30px;object-fit:contain;border-radius:7px}.fallback{font-size:19px;line-height:1}.fallback[hidden]{display:none}.folder-mark{position:relative;width:29px;height:21px;border:2px solid var(--secondary);border-radius:4px}.folder-mark:before{content:'';position:absolute;left:2px;top:-7px;width:12px;height:7px;border:2px solid var(--secondary);border-bottom:0;border-radius:4px 4px 0 0}" +
-            ".shortcut:active .tile{transform:scale(.86)}.label{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:7px;font-size:12px;text-shadow:var(--label-shadow)}" +
-            ".empty{grid-column:1/-1;border:1px dashed var(--border);background:transparent;color:var(--secondary);border-radius:16px;padding:16px}.corner{position:fixed;z-index:2;top:16px;left:18px;font-size:13px;font-weight:650;color:var(--secondary);text-shadow:var(--corner-shadow)}" +
+            // 图标格用 min-height 而非固定 height：字号随 textZoom 放大时格子跟着长高，不会被压变形。
+            ".tile{display:grid;place-items:center;width:50px;min-height:50px;padding:6px 2px;border-radius:var(--tile-radius);background:var(--surface);font-size:1.1875rem;font-weight:650;box-shadow:0 1px 5px rgba(0,0,0,.13);transition:transform .14s;-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}" +
+            ".tile{position:relative}.favicon,.fallback{grid-area:1/1}.favicon{width:30px;height:30px;object-fit:contain;border-radius:7px}.fallback{font-size:1.1875rem;line-height:1}.fallback[hidden]{display:none}.folder-mark{position:relative;width:29px;height:21px;border:2px solid var(--secondary);border-radius:4px}.folder-mark:before{content:'';position:absolute;left:2px;top:-7px;width:12px;height:7px;border:2px solid var(--secondary);border-bottom:0;border-radius:4px 4px 0 0}" +
+            ".shortcut:active .tile{transform:scale(.86)}.label{width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;margin-top:7px;font-size:.75rem;text-shadow:var(--label-shadow)}" +
+            ".empty{grid-column:1/-1;border:1px dashed var(--border);background:transparent;color:var(--secondary);border-radius:16px;padding:16px;font-size:.8125rem}.corner{position:fixed;z-index:2;top:16px;left:18px;font-size:.8125rem;font-weight:650;color:var(--secondary);text-shadow:var(--corner-shadow)}" +
             ".more-mark{width:9px;height:9px;border-right:2px solid var(--secondary);border-bottom:2px solid var(--secondary);transform:rotate(-45deg)}" +
             // 视觉隐藏但读屏可读：主页输入框需要一个与顶栏地址栏不同的可读名称。
             ".sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}" +
             ".custom-home{position:fixed;z-index:1;inset:0;width:100%;height:100%;border:0;background:transparent}" +
             "@keyframes enter{to{opacity:1;transform:none}}@media(prefers-reduced-motion:reduce){.wrap{animation:none;opacity:1;transform:none}.search,.tile{transition:none}}@media(max-height:600px){.wrap{padding-top:5vh}.wrap.compact{padding-top:2vh}.shortcuts{margin-top:18px}}";
 
+    // 引擎 id 由 JSONObject.quote 生成合法 JS 字符串字面量后前置到本脚本，因此这里以 ; 起句。
     private static final String PAGE_SCRIPT =
-            "';var d=document,t=d.querySelector('[name=median-home-token]').content;" +
+            ";var d=document,t=d.querySelector('[name=median-home-token]').content;" +
             "function m(u){prompt(t,u);return false}" +
             "function draw(){var a=d.querySelectorAll('.chip'),i,x,on;for(i=0;i<a.length;i++){x=a[i];on=x.getAttribute('data-e')===e;x.classList.toggle('active',on);x.setAttribute&&x.setAttribute('aria-pressed',on?'true':'false')}}" +
             "var a=d.querySelectorAll('.chip'),i;for(i=0;i<a.length;i++)a[i].onclick=function(v){v.preventDefault();e=this.getAttribute('data-e');draw();m('median://engine?name='+encodeURIComponent(e))};" +
@@ -191,7 +205,7 @@ final class HomePage {
             }
         }
         if (options.showShortcuts) page.append("<div class='shortcuts'>").append(shortcuts).append("</div>");
-        page.append("</main><script>var e='").append(engine).append(PAGE_SCRIPT)
+        page.append("</main><script>var e=").append(jsStringLiteral(engine)).append(PAGE_SCRIPT)
                 .append("</script></body></html>");
         return page.toString();
     }
@@ -244,8 +258,41 @@ final class HomePage {
 
     private static String selectedEngineId(String selected, List<SearchEngineStore.Engine> custom) {
         if (SearchEngineStore.isBuiltIn(selected)) return selected;
-        if (custom != null) for (SearchEngineStore.Engine item : custom) if (item.id.equals(selected)) return selected;
+        if (custom != null) for (SearchEngineStore.Engine item : custom)
+            if (item.id.equals(selected) && safeEngineId(item.id)) return selected;
         return "google";
+    }
+
+    private static boolean safeEngineId(String id) {
+        return id != null && SAFE_ENGINE_ID.matcher(id).matches();
+    }
+
+    /**
+     * 引擎 id 要成为主页脚本里的字符串字面量。JSONObject.quote 是平台自带的正确实现，
+     * 但 tools/ 下的本地 javac 自测跑在 android.jar stub 上（org.json 会抛 Stub!），
+     * 那种环境下回落到等价的本地实现，保证同一份 HTML 生成逻辑在自测里也能跑。
+     */
+    static String jsStringLiteral(String value) {
+        String text = value == null ? "" : value;
+        try {
+            return JSONObject.quote(text);
+        } catch (RuntimeException | LinkageError stubEnvironment) {
+            return quoteJsLocally(text);
+        }
+    }
+
+    private static String quoteJsLocally(String text) {
+        StringBuilder out = new StringBuilder(text.length() + 2).append('"');
+        for (int i = 0; i < text.length(); i++) {
+            char c = text.charAt(i);
+            if (c == '"' || c == '\\') out.append('\\').append(c);
+            // '<' 单独转义：即便将来有人放宽 id 校验，也不会拼出提前闭合的 </script>。
+            else if (c == '<') out.append("\\u003c");
+            else if (c < 0x20 || c == 0x7f) out.append("\\u00")
+                    .append(Character.forDigit((c >> 4) & 0xf, 16)).append(Character.forDigit(c & 0xf, 16));
+            else out.append(c);
+        }
+        return out.append('"').toString();
     }
 
     private static String escape(String value) {

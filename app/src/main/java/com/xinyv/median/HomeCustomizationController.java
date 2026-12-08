@@ -37,6 +37,27 @@ final class HomeCustomizationController {
     private static final int DARK_TEXT = 0xFFF0F1F3;
     private static final int DARK_MUTED = 0xFF9CA3AF;
 
+    /** 撤销快照的偏好键：只保留「上一次外观改动之前」的一份配置，用完即清（一级撤销）。 */
+    private static final String SNAPSHOT_KEY = "home_appearance_undo";
+    private static final String SNAPSHOT_VERSION = "v1";
+    private static final char SNAPSHOT_FIELD = '\u0001';
+    /**
+     * 快照键表：类型前缀（s 文本 / i 整数 / b 布尔 / l 长整数）+ 偏好键名。
+     * 下标与 appearanceValues() 严格对应，两张表必须同时修改；长度不一致时不写快照。
+     */
+    private static final String[] SNAPSHOT_KEYS = new String[] {
+            "s:home_title", "s:home_subtitle", "s:home_logo_style", "s:home_logo_code",
+            "s:home_logo_mode", "s:home_accent", "s:home_wallpaper_fit", "s:home_search_style",
+            "s:home_layout", "s:home_tile_shape", "s:home_custom_css",
+            "i:home_logo_letter_spacing", "i:home_logo_gradient_angle", "i:home_logo_font_size",
+            "i:home_logo_font_weight", "i:home_logo_image_width", "i:home_logo_image_height",
+            "i:home_logo_image_radius", "i:home_wallpaper_dim", "i:home_wallpaper_blur",
+            "i:home_shortcut_columns",
+            "b:home_show_search", "b:home_show_engines", "b:home_show_shortcuts",
+            "b:home_show_corner", "b:home_show_clock", "b:home_custom_html_enabled",
+            "l:home_custom_html_version"
+    };
+
     interface SheetHandler { void onItem(int index); }
 
     interface TaskQueue {
@@ -122,6 +143,7 @@ final class HomeCustomizationController {
         final HomePageConfig value = homePageConfig();
         boolean hasCustomHtml = CustomHomeHtml.valid(prefs.getString("home_custom_html", ""));
         boolean hasCustomCss = CustomHomeCss.clean(prefs.getString("home_custom_css", "")).length() > 0;
+        boolean hasSnapshot = prefs.getString(SNAPSHOT_KEY, "").length() > 0;
         String[] items = new String[] {
                 "页面布局\n调整整体排版、副标题、时钟与强调色",
                 "每次打开\n当前：" + homeOpenBehaviorLabel(),
@@ -130,12 +152,24 @@ final class HomeCustomizationController {
                 "背景\n当前：" + (value.hasWallpaper ? "自定义壁纸" : "默认纯色"),
                 "快捷网站\n当前：" + (value.showShortcuts ? value.shortcutColumns + " 列" : "隐藏"),
                 "自定义主页\n当前：" + (value.customHtmlEnabled ? "完整 HTML" :
-                        (hasCustomCss ? "自定义 CSS" : (hasCustomHtml ? "HTML 已保存、未启用" : "未设置")))
+                        (hasCustomCss ? "自定义 CSS" : (hasCustomHtml ? "HTML 已保存、未启用" : "未设置"))),
+                // D-13：布局 / Logo / 壁纸的取值提到一级（原来是 4 层），点一行即生效；
+                // 上面三个子面板保留高级项（副标题、字重、遮罩等），避免把不常用的选项也摊平。
+                valueRow("页面排列：居中", "center".equals(value.layout)),
+                valueRow("页面排列：紧凑", "compact".equals(value.layout)),
+                valueRow("Logo 类型：文字", "text".equals(value.logoMode)),
+                valueRow("Logo 类型：图片", "image".equals(value.logoMode)),
+                valueRow("Logo 类型：无", "none".equals(value.logoMode)),
+                valueRow("壁纸：默认纯色", !value.hasWallpaper),
+                valueRow("壁纸：自定义图片", value.hasWallpaper),
+                hasSnapshot ? "撤销上一次外观改动\n恢复到上一次改动之前" : "撤销上一次外观改动\n暂无可撤销的改动"
         };
         int[] icons = new int[] {
                 BrowserIconView.TABS, BrowserIconView.HOME, BrowserIconView.INFO,
                 BrowserIconView.SEARCH, BrowserIconView.DESKTOP, BrowserIconView.TABS,
-                BrowserIconView.SCRIPT
+                BrowserIconView.SCRIPT, BrowserIconView.TABS, BrowserIconView.TABS,
+                BrowserIconView.INFO, BrowserIconView.INFO, BrowserIconView.INFO,
+                BrowserIconView.DESKTOP, BrowserIconView.DESKTOP, BrowserIconView.BACK
         };
         showActionSheet("主页与外观", "修改立即保存", items, icons,
                 null, null, homeCustomizationBackAction, new SheetHandler() {
@@ -146,9 +180,38 @@ final class HomeCustomizationController {
                 else if (which == 3) showSearchCustomization();
                 else if (which == 4) showBackgroundCustomization();
                 else if (which == 5) showShortcutCustomization();
-                else showCustomCodeCustomization();
+                else if (which == 6) showCustomCodeCustomization();
+                else if (which == 7 || which == 8) {
+                    appearanceEdit().putString("home_layout", which == 7 ? "center" : "compact").apply();
+                    homeCustomizationChanged(null, HOME_SECTION_MAIN);
+                } else if (which == 9 || which == 10 || which == 11) {
+                    chooseHomeLogoMode(which == 9 ? "text" : (which == 10 ? "image" : "none"), value);
+                } else if (which == 12) {
+                    if (!value.hasWallpaper) { toast("当前已经是默认纯色背景"); return; }
+                    if (homeImages != null) homeImages.remove(HomeImageStore.Kind.WALLPAPER);
+                    homeCustomizationChanged("已恢复默认背景", HOME_SECTION_MAIN);
+                } else if (which == 13) {
+                    showHomeAssetActions(HomeImageStore.Kind.WALLPAPER);
+                } else restoreAppearanceSnapshot();
             }
         });
+    }
+
+    /** 一级面板里的「值直选」行：沿用设置页「✓ 当前选择」的约定，点一行即生效。 */
+    private static String valueRow(String label, boolean current) {
+        return (current ? "✓ " : "") + label + (current ? "\n当前选择" : "");
+    }
+
+    /** Logo 类型的值直选与 Logo 子面板共用同一套副作用：没选图时先进入选图。 */
+    private void chooseHomeLogoMode(String mode, HomePageConfig value) {
+        if ("image".equals(mode) && !value.hasLogo) {
+            appearanceEdit().putString("home_logo_mode", mode).apply();
+            host.refreshHomeIfVisible();
+            chooseHomeImage(HomeImageStore.Kind.LOGO, HOME_SECTION_MAIN);
+            return;
+        }
+        appearanceEdit().putString("home_logo_mode", mode).apply();
+        homeCustomizationChanged("none".equals(mode) ? "主页 Logo 已隐藏" : null, HOME_SECTION_MAIN);
     }
 
     private void showHomeLayoutCustomization() {
@@ -266,7 +329,7 @@ final class HomeCustomizationController {
                 new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         dialog.dismiss();
-                        SharedPreferences.Editor editor = prefs.edit();
+                        SharedPreferences.Editor editor = appearanceEdit();
                         if (which == 0) {
                             editor.putString("home_logo_mode", "text").putString("home_title", "Median")
                                     .putString("home_logo_style", "median").remove("home_logo_code")
@@ -293,9 +356,13 @@ final class HomeCustomizationController {
 
     private void showSearchCustomization() {
         final HomePageConfig value = homePageConfig();
+        // D-12：引擎 chips 嵌在主页的 showSearch 分支里，搜索框隐藏时这个开关没有可见效果。
+        // 行禁用需要宿主侧能力（Host 只透传 title/items/icons），这里用副标题点明前提，
+        // 并在隐藏状态下补一句提示，避免用户以为开关坏了。
         String[] items = new String[] {
                 "搜索框：" + (!value.showSearch ? "隐藏" : ("glass".equals(value.searchStyle) ? "磨砂" : "纯色")),
-                "搜索引擎按钮：" + (value.showEngines ? "显示" : "隐藏"),
+                "搜索引擎按钮：" + (value.showEngines ? "显示" : "隐藏") +
+                        (value.showSearch ? "" : "\n需先显示搜索框"),
                 "默认搜索引擎：" + searchEngineLabel()
         };
         showActionSheet("搜索框", null, items,
@@ -303,8 +370,10 @@ final class HomeCustomizationController {
                 null, null, new HomeDialogReturn(HOME_SECTION_MAIN), new SheetHandler() {
                     @Override public void onItem(int which) {
                         if (which == 0) showHomeSearchChoice(value, HOME_SECTION_SEARCH);
-                        else if (which == 1) toggleHomeBooleanInSection("home_show_engines", value.showEngines, HOME_SECTION_SEARCH);
-                        else showSearchEngineDialog(new HomeDialogReturn(HOME_SECTION_SEARCH));
+                        else if (which == 1) {
+                            toggleHomeBooleanInSection("home_show_engines", value.showEngines, HOME_SECTION_SEARCH);
+                            if (!value.showSearch) toast("搜索引擎按钮需先显示搜索框才有可见效果");
+                        } else showSearchEngineDialog(new HomeDialogReturn(HOME_SECTION_SEARCH));
                     }
                 });
     }
@@ -381,7 +450,7 @@ final class HomeCustomizationController {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         if (which == 0) showCustomCssEditor();
                         else {
-                            prefs.edit().remove("home_custom_css").apply();
+                            appearanceEdit().remove("home_custom_css").apply();
                             homeCustomizationChanged("自定义 CSS 已清除", HOME_SECTION_CODE);
                         }
                     }
@@ -410,7 +479,7 @@ final class HomeCustomizationController {
                         if (raw.length() == 0) { toast("CSS 不能为空，可使用“清除 CSS”移除"); return; }
                         String error = CustomHomeCss.error(raw);
                         if (error.length() > 0) { toast(error); return; }
-                        prefs.edit().putString("home_custom_css", raw)
+                        appearanceEdit().putString("home_custom_css", raw)
                                 .putBoolean("home_custom_html_enabled", false).apply();
                         dialog.dismiss();
                         homeCustomizationChanged("自定义 CSS 已启用", HOME_SECTION_CODE);
@@ -454,7 +523,7 @@ final class HomeCustomizationController {
                             @Override public void onClick(DialogInterface dialog, int which) {
                                 if (which == 0) showCustomHomeEditor(returnSection);
                                 else if (which == 1) {
-                                    prefs.edit().putBoolean("home_custom_html_enabled", !enabled).apply();
+                                    appearanceEdit().putBoolean("home_custom_html_enabled", !enabled).apply();
                                     homeCustomizationChanged(enabled ? "已停用完整 HTML" : "已启用完整 HTML", returnSection);
                                 } else confirmDeleteCustomHome(returnSection);
                             }
@@ -489,7 +558,7 @@ final class HomeCustomizationController {
                         }
                         long previous = Math.max(0L, prefs.getLong("home_custom_html_version", 0L));
                         long next = previous == Long.MAX_VALUE ? 1L : previous + 1L;
-                        boolean saved = prefs.edit().putString("home_custom_html", raw)
+                        boolean saved = appearanceEdit().putString("home_custom_html", raw)
                                 .putBoolean("home_custom_html_enabled", true)
                                 .putLong("home_custom_html_version", next).commit();
                         if (!saved) { toast("自定义主页保存失败"); return; }
@@ -508,7 +577,7 @@ final class HomeCustomizationController {
                 .setMessage("HTML 代码将从本机永久删除，壁纸不会受影响。")
                 .setPositiveButton("删除", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
-                        prefs.edit().remove("home_custom_html").remove("home_custom_html_enabled")
+                        appearanceEdit().remove("home_custom_html").remove("home_custom_html_enabled")
                                 .remove("home_custom_html_version").apply();
                         homeCustomizationChanged("完整 HTML 已删除", returnSection);
                     }
@@ -526,7 +595,7 @@ final class HomeCustomizationController {
                         if (which == 0) chooseHomeImage(kind, returnSection);
                         else {
                             homeImages.remove(kind);
-                            if (kind == HomeImageStore.Kind.LOGO) prefs.edit().putString("home_logo_mode", "text").apply();
+                            if (kind == HomeImageStore.Kind.LOGO) appearanceEdit().putString("home_logo_mode", "text").apply();
                             homeCustomizationChanged(kind == HomeImageStore.Kind.WALLPAPER ?
                                     "已恢复默认背景" : "已恢复文字 Logo", returnSection);
                         }
@@ -574,7 +643,7 @@ final class HomeCustomizationController {
                                 return;
                             }
                             if (kind == HomeImageStore.Kind.LOGO)
-                                prefs.edit().putString("home_logo_mode", "image").apply();
+                                appearanceEdit().putString("home_logo_mode", "image").apply();
                             homeCustomizationChanged(kind == HomeImageStore.Kind.WALLPAPER ?
                                     "主页壁纸已更新" : "主页 Logo 已更新", pendingHomeImageReturnSection);
                         }
@@ -603,7 +672,7 @@ final class HomeCustomizationController {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         String value = title ? HomePageConfig.cleanTitle(input.getText().toString()) :
                                 HomePageConfig.cleanSubtitle(input.getText().toString());
-                        SharedPreferences.Editor editor = prefs.edit().putString(title ? "home_title" : "home_subtitle", value);
+                        SharedPreferences.Editor editor = appearanceEdit().putString(title ? "home_title" : "home_subtitle", value);
                         if (title) {
                             editor.putString("home_logo_mode", "text");
                             if ("custom".equals(homePageConfig().logoStyle))
@@ -631,7 +700,7 @@ final class HomeCustomizationController {
                     showLogoCodeEditor(returnSection);
                     return;
                 }
-                prefs.edit().putString("home_logo_style", style)
+                appearanceEdit().putString("home_logo_style", style)
                         .putString("home_logo_mode", "text").apply();
                 homeCustomizationChanged(null, returnSection);
             }
@@ -673,7 +742,7 @@ final class HomeCustomizationController {
                     @Override public void onClick(View view) {
                         LogoMarkup.Result parsed = LogoMarkup.parse(input.getText().toString(), homePageConfig().logoGradientAngle);
                         if (!parsed.valid()) { toast(parsed.error); return; }
-                        prefs.edit().putString("home_logo_mode", "text")
+                        appearanceEdit().putString("home_logo_mode", "text")
                                 .putString("home_logo_style", "custom")
                                 .putString("home_logo_code", LogoMarkup.clean(input.getText().toString()))
                                 .putString("home_title", HomePageConfig.cleanTitle(parsed.plainText)).apply();
@@ -698,7 +767,7 @@ final class HomeCustomizationController {
         for (int i = 0; i < values.length; i++) if (values[i].equals(current)) checked = i;
         new AlertDialog.Builder(activity).setTitle(title).setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface dialog, int which) {
-                prefs.edit().putString(key, values[which]).apply();
+                appearanceEdit().putString(key, values[which]).apply();
                 dialog.dismiss();
                 homeCustomizationChanged(null, returnSection);
             }
@@ -717,7 +786,7 @@ final class HomeCustomizationController {
         for (int i = 0; i < values.length; i++) if (values[i] == current) checked = i;
         new AlertDialog.Builder(activity).setTitle(title).setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
             @Override public void onClick(DialogInterface dialog, int which) {
-                prefs.edit().putInt(key, values[which]).apply();
+                appearanceEdit().putInt(key, values[which]).apply();
                 dialog.dismiss();
                 homeCustomizationChanged(null, returnSection);
             }
@@ -732,7 +801,7 @@ final class HomeCustomizationController {
         new AlertDialog.Builder(activity).setTitle("搜索框").setSingleChoiceItems(
                 new String[] { "显示 · 纯色", "显示 · 磨砂", "隐藏" }, checked, new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
-                        SharedPreferences.Editor editor = prefs.edit().putBoolean("home_show_search", which != 2);
+                        SharedPreferences.Editor editor = appearanceEdit().putBoolean("home_show_search", which != 2);
                         if (which != 2) editor.putString("home_search_style", which == 1 ? "glass" : "solid");
                         editor.apply();
                         dialog.dismiss();
@@ -746,7 +815,7 @@ final class HomeCustomizationController {
     }
 
     private void toggleHomeBooleanInSection(String key, boolean current, int returnSection) {
-        prefs.edit().putBoolean(key, !current).apply();
+        appearanceEdit().putBoolean(key, !current).apply();
         homeCustomizationChanged(null, returnSection);
     }
 
@@ -756,7 +825,7 @@ final class HomeCustomizationController {
                 .setMessage("将移除自定义壁纸、Logo、CSS 和 HTML，并恢复标题、颜色、布局及模块显示。书签和“每次打开”设置不会删除。")
                 .setPositiveButton("恢复", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
-                        SharedPreferences.Editor editor = prefs.edit();
+                        SharedPreferences.Editor editor = appearanceEdit();
                         String[] keys = new String[] { "home_title", "home_subtitle", "home_accent", "home_wallpaper_dim",
                                 "home_logo_style", "home_logo_code", "home_logo_letter_spacing", "home_logo_gradient_angle",
                                 "home_logo_mode", "home_logo_font_size", "home_logo_font_weight", "home_logo_image_width",
@@ -855,6 +924,86 @@ final class HomeCustomizationController {
     }
 
     private HomePageConfig homePageConfig() { return host.homePageConfig(); }
+
+    /**
+     * 外观改动统一从这里取 editor：把「改前」配置写进同一个事务，撤销才有上一份配置可用；
+     * 写入失败时改动与快照一起不生效，不会留下半份状态。
+     */
+    private SharedPreferences.Editor appearanceEdit() {
+        SharedPreferences.Editor editor = prefs.edit();
+        String snapshot = appearanceSnapshot();
+        if (snapshot.length() > 0) editor.putString(SNAPSHOT_KEY, snapshot);
+        return editor;
+    }
+
+    /** 只快照偏好项：壁纸/Logo 图片文件不参与（被删的图片文件无法用偏好还原）。 */
+    private String appearanceSnapshot() {
+        String[] values = appearanceValues(homePageConfig());
+        if (values == null || values.length != SNAPSHOT_KEYS.length) return "";
+        StringBuilder out = new StringBuilder(320).append(SNAPSHOT_VERSION);
+        for (String item : values) out.append(SNAPSHOT_FIELD).append(item == null ? "" : item);
+        return out.toString();
+    }
+
+    /** 顺序与 SNAPSHOT_KEYS 同一一下标对应（文本项在前，接着整数、布尔、长整数）。 */
+    private static String[] appearanceValues(HomePageConfig value) {
+        if (value == null) return null;
+        return new String[] {
+                value.title, value.subtitle, value.logoStyle, value.logoCode,
+                value.logoMode, value.accent, value.wallpaperFit, value.searchStyle,
+                value.layout, value.tileShape, value.customCss,
+                String.valueOf(value.logoLetterSpacing), String.valueOf(value.logoGradientAngle),
+                String.valueOf(value.logoFontSize), String.valueOf(value.logoFontWeight),
+                String.valueOf(value.logoImageWidth), String.valueOf(value.logoImageHeight),
+                String.valueOf(value.logoImageRadius), String.valueOf(value.wallpaperDim),
+                String.valueOf(value.wallpaperBlur), String.valueOf(value.shortcutColumns),
+                String.valueOf(value.showSearch), String.valueOf(value.showEngines),
+                String.valueOf(value.showShortcuts), String.valueOf(value.showCornerBrand),
+                String.valueOf(value.showClock), String.valueOf(value.customHtmlEnabled),
+                String.valueOf(value.customHtmlVersion)
+        };
+    }
+
+    /** 撤销上一次外观改动：撤销本身不产生新快照，否则反复点会在两种状态间来回翻转。 */
+    private void restoreAppearanceSnapshot() {
+        String snapshot = prefs.getString(SNAPSHOT_KEY, "");
+        String[] fields = snapshot.length() == 0 ? new String[0]
+                : snapshot.split(String.valueOf(SNAPSHOT_FIELD), -1);
+        if (fields.length != SNAPSHOT_KEYS.length + 1 || !SNAPSHOT_VERSION.equals(fields[0])) {
+            toast("没有可撤销的外观改动");
+            showHomeCustomizationPanel();
+            return;
+        }
+        SharedPreferences.Editor editor = prefs.edit();
+        for (int i = 0; i < SNAPSHOT_KEYS.length; i++) {
+            String entry = SNAPSHOT_KEYS[i];
+            String key = entry.substring(2);
+            String text = fields[i + 1];
+            char type = entry.charAt(0);
+            if (type == 'i') editor.putInt(key, parseInt(text));
+            else if (type == 'b') editor.putBoolean(key, Boolean.parseBoolean(text));
+            else if (type == 'l') editor.putLong(key, parseLong(text));
+            else editor.putString(key, text);
+        }
+        editor.remove(SNAPSHOT_KEY).apply();
+        homeCustomizationChanged("已撤销上一次外观改动", HOME_SECTION_MAIN);
+    }
+
+    private static int parseInt(String text) {
+        try {
+            return Integer.parseInt(text);
+        } catch (NumberFormatException ignored) {
+            return 0;
+        }
+    }
+
+    private static long parseLong(String text) {
+        try {
+            return Long.parseLong(text);
+        } catch (NumberFormatException ignored) {
+            return 0L;
+        }
+    }
 
     private String homeOpenBehaviorLabel() { return host.homeOpenBehaviorLabel(); }
 
