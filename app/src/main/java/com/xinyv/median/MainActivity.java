@@ -1040,6 +1040,14 @@ public final class MainActivity extends Activity implements Runnable {
         refreshButton.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (webView == null) return;
+                if (pageLoading()) {
+                    // Tapping the slot while a page is loading stops it; long press keeps reload.
+                    webView.stopLoading();
+                    renderedProgress = -1;
+                    syncRefreshButton();
+                    toast("已停止加载");
+                    return;
+                }
                 if (isHomeUrl(currentPageUrl)) {
                     renderedHomeKeys.remove(webView);
                     showHome();
@@ -5348,7 +5356,10 @@ public final class MainActivity extends Activity implements Runnable {
         int[] icons = new int[] { BrowserIconView.PLUS, BrowserIconView.HISTORY,
                 BrowserIconView.STORAGE, BrowserIconView.SHARE, BrowserIconView.STORAGE,
                 BrowserIconView.KEY, BrowserIconView.KEY };
-        showActionSheet("书签与历史", "本地保存 · 不上传云端", items, icons, new SheetHandler() {
+        showActionSheet("书签与历史", "本地保存 · 不上传云端", items, icons, null, null,
+                new Runnable() {
+                    @Override public void run() { showMainMenu(); }
+                }, new SheetHandler() {
             @Override public void onItem(int which) {
                 if (which == 0) openBookmarkManager(new Runnable() {
                     @Override public void run() { showBrowserLibrary(); }
@@ -5900,7 +5911,8 @@ public final class MainActivity extends Activity implements Runnable {
                             toast("网址已复制");
                             showHistoryList(query);
                         } else {
-                            dataStore.removeHistory(item.url);
+                            // Delete the row the user picked, not every visit of the same URL.
+                            dataStore.removeHistoryEntry(item.url, item.visitedAt);
                             toast("这条历史记录已删除");
                             showHistoryList(query);
                         }
@@ -5990,7 +6002,9 @@ public final class MainActivity extends Activity implements Runnable {
                 SHEET_ROW_ACTION, SHEET_ROW_ACTION
         };
         showActionSheet("网站设置", host + " · 仅影响当前网站", items, icons,
-                kinds, null, null, new SheetHandler() {
+                kinds, null, new Runnable() {
+                    @Override public void run() { showPrivacyDataSettings(); }
+                }, new SheetHandler() {
             @Override public void onItem(int which) {
                 if (!host.equalsIgnoreCase(currentHost())) {
                     dismissOverlayForNavigation();
@@ -6831,7 +6845,9 @@ public final class MainActivity extends Activity implements Runnable {
             @Override public void run() { showSearchSettings(); }
         };
         showActionSheet("搜索设置", "地址栏与主页共用", items, icons,
-                null, null, this, new SheetHandler() {
+                null, null, new Runnable() {
+                    @Override public void run() { showBrowsingSettings(); }
+                }, new SheetHandler() {
                     @Override public void onItem(int which) {
                         if (which == 0) showSearchEngineDialog(returnHere);
                         else showCustomSearchList(returnHere);
@@ -10713,9 +10729,16 @@ public final class MainActivity extends Activity implements Runnable {
         } else if (url != null && !isHomeUrl(url) && !"about:blank".equals(url)) {
             String host = currentPageHost;
             if (host != null && host.length() > 0) {
+                // Show the path as well: "https://host" alone cannot tell two pages of the same
+                // site apart, while the edit state still holds the full URL for copying.
                 Uri uri = currentUri();
-                String scheme = uri == null ? "" : uri.getScheme();
-                display = (scheme == null || scheme.length() == 0 ? "" : scheme.toLowerCase(Locale.US) + "://") + host;
+                String path = uri == null ? null : uri.getEncodedPath();
+                String query = uri == null ? null : uri.getEncodedQuery();
+                if (path == null) path = "";
+                if (query != null && query.length() > 0) path = path + "?" + query;
+                if ("/".equals(path)) path = "";
+                display = host + path;
+                if (display.length() > 120) display = display.substring(0, 119) + "…";
             } else {
                 display = url;
             }
@@ -10740,6 +10763,7 @@ public final class MainActivity extends Activity implements Runnable {
                     cancelViewAnimationIfRunning(progressBar);
                     if (renderedProgress != 100) Motion.animateProgress(progressBar, renderedProgress, 100, reduceMotion());
                     renderedProgress = 100;
+                    syncRefreshButton();
                     if (progressBar.getVisibility() != View.GONE) {
                         cancelViewAnimationIfRunning(progressBar);
                         progressBar.animate().alpha(0f).setDuration(reduceMotion() ? 70L : 130L).withEndAction(new Runnable() {
@@ -10751,6 +10775,7 @@ public final class MainActivity extends Activity implements Runnable {
                 if (renderedProgress >= 0 && renderedProgress < 100 && Math.abs(value - renderedProgress) < progressStep()) return;
                 int previous = renderedProgress;
                 renderedProgress = value;
+                syncRefreshButton();
                 if (immersiveGestureActive) {
                     cancelViewAnimationIfRunning(progressBar);
                     syncChromeProgress(immersiveGestureOffset);
@@ -10783,6 +10808,23 @@ public final class MainActivity extends Activity implements Runnable {
         } catch (RuntimeException e) {
             return null;
         }
+    }
+
+    /** True while the active tab is fetching a page (progress strictly between 0 and 100). */
+    private boolean pageLoading() {
+        return renderedProgress >= 0 && renderedProgress < 100;
+    }
+
+    /**
+     * Keeps the address-bar trailing slot honest: a stop button while loading, reload otherwise.
+     * Both actions already existed, but "stop" was only reachable through a long press, so the
+     * only visible affordance during a slow load was a reload button that restarted the request.
+     */
+    private void syncRefreshButton() {
+        if (refreshButton == null) return;
+        boolean loading = pageLoading();
+        refreshButton.setIcon(loading ? BrowserIconView.CLOSE : BrowserIconView.RELOAD);
+        refreshButton.setContentDescription(loading ? "停止加载" : "刷新");
     }
 
     private String currentHost() {
@@ -11469,6 +11511,12 @@ public final class MainActivity extends Activity implements Runnable {
             return;
         } else if (activeOverlay != null) {
             navigateOverlayBack();
+        } else if (addressBar != null && addressBar.hasFocus()) {
+            // Editing the address bar is a mode: back leaves it instead of navigating the page.
+            // Without this branch a half-typed URL plus back closes the tab or the browser.
+            addressBar.clearFocus();
+            hideKeyboard();
+            updateAddressBar();
         } else if (customView != null) {
             exitFullscreen();
         } else if (webView != null && adPickerSessions.containsKey(webView)) {

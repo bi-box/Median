@@ -232,6 +232,27 @@ final class BrowserDataStore {
         synchronized (lock) { return history.size(); }
     }
 
+    /**
+     * Removes exactly one visit. {@link #removeHistory(String)} drops every visit of the URL, which
+     * is right for "forget this site" but wrong for a per-row delete in the history list.
+     */
+    void removeHistoryEntry(String url, long visitedAt) {
+        String normalized = normalizeUrl(url);
+        if (!isWebUrl(normalized)) return;
+        boolean changed = false;
+        synchronized (lock) {
+            for (int i = history.size() - 1; i >= 0; i--) {
+                HistoryItem item = history.get(i);
+                if (item.visitedAt == visitedAt && sameNormalizedUrl(item.url, normalized)) {
+                    history.remove(i);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if (changed) scheduleWrite();
+    }
+
     void removeHistory(String url) {
         String normalized = normalizeUrl(url);
         if (!isWebUrl(normalized)) return;
