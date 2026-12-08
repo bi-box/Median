@@ -139,6 +139,7 @@ public final class MainActivity extends Activity implements Runnable {
     private static final String PREFS = "median_browser_v2";
     private static final String HOME_URL = "https://median.invalid/";
     private static final String QR_URL = "https://median.invalid/scan";
+    private static final String ERROR_URL = "https://median.invalid/error";
     private static final String STATE_WEBVIEW = "median.webview.state";
     private static final String STATE_TABS = "median.tabs.state";
     private static final String PREF_STARTUP_DIAGNOSTIC = "startup_diagnostic_v1";
@@ -170,6 +171,8 @@ public final class MainActivity extends Activity implements Runnable {
     private static final int SHEET_ROW_ACTION = 1;
     private static final int SHEET_ROW_TOGGLE_OFF = 2;
     private static final int SHEET_ROW_TOGGLE_ON = 3;
+    // Rendered but inert: the action needs a loaded page or a different context.
+    private static final int SHEET_ROW_DISABLED = 4;
     private static final int SHEET_TAG_SURFACE = 1;
     private static final int SHEET_TAG_HANDLE = 2;
     private static final int SHEET_TAG_PRIMARY = 3;
@@ -184,22 +187,23 @@ public final class MainActivity extends Activity implements Runnable {
             "项目更新、版本发布与问题反馈：\n" + GITHUB_URL +
             "\n\n官方测试频道与公告：\n" + TELEGRAM_URL;
 
-    // Modern color palette with refined tonal progression
-    private static final int WHITE = 0xFFFCFCFD;
-    private static final int TEXT = 0xFF0A0D12;
-    private static final int MUTED = 0xFF6B7280;
-    private static final int SURFACE = 0xFFF4F6F8;
-    private static final int BLUE = 0xFF3B82F6;
-    private static final int DARK_WEB = 0xFF05070C;
-    private static final int DARK_SHEET = 0xFF0F131C;
-    private static final int DARK_OVERLAY = 0xCC000000;
+    // Palette lives in Theme so the browser chrome, the download centre and the private window
+    // cannot drift apart again. These aliases keep the call sites readable.
+    private static final int WHITE = Theme.BACKGROUND_LIGHT;
+    private static final int TEXT = Theme.TEXT_LIGHT;
+    private static final int MUTED = Theme.MUTED_LIGHT;
+    private static final int SURFACE = Theme.SURFACE_LIGHT;
+    private static final int BLUE = Theme.ACCENT_LIGHT;
+    private static final int DARK_WEB = Theme.WEB_DARK;
+    private static final int DARK_SHEET = Theme.SHEET_DARK;
+    private static final int DARK_OVERLAY = Theme.SCRIM_PAGE;
     private static final int LIGHT_OVERLAY = 0x4D000000;
-    private static final int DARK_BACKGROUND = 0xFF0A0D12;
-    private static final int DARK_CARD = 0xFF161D2B;
-    private static final int DARK_SURFACE = 0xFF1E2636;
-    private static final int DARK_TEXT = 0xFFF0F1F3;
-    private static final int DARK_MUTED = 0xFF9CA3AF;
-    private static final int DARK_ACCENT = 0xFF60A5FA;
+    private static final int DARK_BACKGROUND = Theme.BACKGROUND_DARK;
+    private static final int DARK_CARD = Theme.CARD_DARK;
+    private static final int DARK_SURFACE = Theme.SURFACE_DARK;
+    private static final int DARK_TEXT = Theme.TEXT_DARK;
+    private static final int DARK_MUTED = Theme.MUTED_DARK;
+    private static final int DARK_ACCENT = Theme.ACCENT_DARK;
 
     private FrameLayout rootFrame;
     private FrameLayout browserChrome;
@@ -225,6 +229,7 @@ public final class MainActivity extends Activity implements Runnable {
     private String homeToken;
     private String adPickToken;
     private String qrToken;
+    private String errorToken;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private ExecutorService startupExecutor;
     private StartupDataLoader startupDataLoader;
@@ -381,6 +386,9 @@ public final class MainActivity extends Activity implements Runnable {
     }
     private final ConcurrentHashMap<WebView, AdPickerSession> adPickerSessions = new ConcurrentHashMap<WebView, AdPickerSession>();
     private final Set<WebView> qrScannerViews = ConcurrentHashMap.newKeySet();
+    // Views currently showing the local error page, with the URL that actually failed.
+    private final Set<WebView> errorViews = ConcurrentHashMap.newKeySet();
+    private final Map<WebView, String> errorUrls = new ConcurrentHashMap<>();
     private final Set<String> faviconFetchQueued = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<WebView, String> renderedHomeKeys = new ConcurrentHashMap<WebView, String>();
     private String cachedHomeKey = "";
@@ -868,6 +876,11 @@ public final class MainActivity extends Activity implements Runnable {
         return qrToken;
     }
 
+    private String errorToken() {
+        if (errorToken == null) errorToken = UrlCleaner.randomToken();
+        return errorToken;
+    }
+
     /**
      * 2.1.5 wrote its editor example into real preferences before the user
      * pressed Save. Repair only the exact inconsistent legacy state once.
@@ -892,7 +905,7 @@ public final class MainActivity extends Activity implements Runnable {
         int chromeBackground = nightMode ? DARK_BACKGROUND : WHITE;
         int chromeSurface = nightMode ? DARK_SURFACE : SURFACE;
         int chromeText = nightMode ? DARK_TEXT : TEXT;
-        int chromeHint = nightMode ? DARK_MUTED : 0xff80868b;
+        int chromeHint = nightMode ? DARK_MUTED : Theme.HINT_LIGHT;
 
         browserChrome = new FrameLayout(this);
         browserChrome.setBackgroundColor(chromeBackground);
@@ -908,7 +921,7 @@ public final class MainActivity extends Activity implements Runnable {
         addressPill.setOrientation(LinearLayout.HORIZONTAL);
         addressPill.setGravity(Gravity.CENTER_VERTICAL);
         addressPill.setPadding(dp(4), 0, dp(4), 0);
-        addressPill.setBackground(roundRect(chromeSurface, 999));
+        addressPill.setBackground(roundRect(Theme.field(nightMode), 999));
         addressPill.setElevation(0.5f * getResources().getDisplayMetrics().density);
 
         shieldButton = iconButton(BrowserIconView.SHIELD, "保护与脚本");
@@ -1046,6 +1059,13 @@ public final class MainActivity extends Activity implements Runnable {
                     renderedProgress = -1;
                     syncRefreshButton();
                     toast("已停止加载");
+                    return;
+                }
+                if (errorViews.contains(webView)) {
+                    String failed = errorUrls.get(webView);
+                    errorViews.remove(webView);
+                    errorUrls.remove(webView);
+                    if (failed != null) loadInput(failed);
                     return;
                 }
                 if (isHomeUrl(currentPageUrl)) {
@@ -1591,6 +1611,15 @@ public final class MainActivity extends Activity implements Runnable {
 
     /** Gives the handle and title strip a forgiving drag path without stealing list-row gestures. */
     private void installSheetDrag(final View target, final View panel) {
+        installSheetDrag(target, panel, null, null);
+    }
+
+    /**
+     * Bottom-sheet drag. {@code scroll} gates the gesture so a list can still scroll: a downward
+     * drag only owns the panel while the list is at the top. {@code overlay} fades with the finger
+     * so the dismissal reads as one movement instead of a jump at the end.
+     */
+    private void installSheetDrag(final View target, final View panel, final ScrollView scroll, final View overlay) {
         if (target == null || panel == null) return;
         final float touchSlop = Math.max(dp(8), ViewConfiguration.get(target.getContext()).getScaledTouchSlop());
         target.setOnTouchListener(new View.OnTouchListener() {
@@ -1618,6 +1647,10 @@ public final class MainActivity extends Activity implements Runnable {
                 if (action == MotionEvent.ACTION_MOVE) {
                     float dx = event.getRawX() - downRawX;
                     float dy = event.getRawY() - downRawY;
+                    if (!dragging && !cancelled && scroll != null && dy > 0 && scroll.canScrollVertically(-1)) {
+                        // The list is not at the top: let it scroll instead of dragging the sheet.
+                        cancelled = true;
+                    }
                     if (!dragging && !cancelled && (Math.abs(dx) > touchSlop || Math.abs(dy) > touchSlop)) {
                         // Lock after slop. Only a clearly downward gesture owns the panel; this
                         // keeps a title tap, horizontal control swipe, or upward scroll intact.
@@ -1628,8 +1661,12 @@ public final class MainActivity extends Activity implements Runnable {
                         // Keep the surface under the finger. The measured height works for short
                         // landscape panels and avoids a second hidden threshold.
                         float maximum = panel.getHeight() > 0 ? panel.getHeight() : dp(480);
-                        panel.setTranslationY(Math.max(0f, Math.min(maximum,
-                                downPanelTranslation + dy)));
+                        float translation = Math.max(0f, Math.min(maximum, downPanelTranslation + dy));
+                        panel.setTranslationY(translation);
+                        if (overlay != null && overlay == activeOverlay) {
+                            float progress = maximum <= 0f ? 0f : Math.min(1f, translation / maximum);
+                            overlay.setAlpha(Math.max(.35f, 1f - .65f * progress));
+                        }
                     }
                     return true;
                 }
@@ -1642,13 +1679,20 @@ public final class MainActivity extends Activity implements Runnable {
                     boolean close = dragging && (dy >= dismissDistance || quickDismiss) &&
                             dy > Math.abs(dx) * 1.05f;
                     if (close && panel == activeOverlayPanel) dismissOverlay();
-                    else if (dragging)
+                    else if (dragging) {
+                        if (overlay != null && overlay == activeOverlay) {
+                            overlay.animate().alpha(1f).setDuration(reduceMotion() ? 70L : 130L).start();
+                        }
                         panel.animate().translationY(0f).setDuration(reduceMotion() ? 80L : 150L).start();
+                    }
                     dragging = false;
                     cancelled = false;
                     return true;
                 }
                 if (action == MotionEvent.ACTION_CANCEL) {
+                    if (dragging && overlay != null && overlay == activeOverlay) {
+                        overlay.animate().alpha(1f).setDuration(reduceMotion() ? 60L : 110L).start();
+                    }
                     if (dragging)
                         panel.animate().translationY(0f).setDuration(reduceMotion() ? 80L : 120L).start();
                     dragging = false;
@@ -1692,7 +1736,7 @@ public final class MainActivity extends Activity implements Runnable {
         final int sheetText = nightMode ? DARK_TEXT : TEXT;
         final int sheetMuted = nightMode ? DARK_MUTED : MUTED;
         final FrameLayout overlay = new FrameLayout(this);
-        overlay.setBackgroundColor(Color.argb(104, 0, 0, 0));
+        overlay.setBackgroundColor(Theme.SCRIM_SHEET);
         overlay.setClickable(true);
         overlay.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dismissOverlay(); }
@@ -1755,7 +1799,21 @@ public final class MainActivity extends Activity implements Runnable {
         // while a swipe that starts beside them behaves like the native bottom-sheet gesture.
         installSheetDrag(header, panel);
 
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = new SheetScrollView(this, panel, new SheetScrollView.Host() {
+            @Override public void onSheetDragMove(float fraction) {
+                if (overlay == activeOverlay) overlay.setAlpha(Math.max(.35f, 1f - .65f * fraction));
+            }
+
+            @Override public void onSheetDragSettle(boolean dismiss) {
+                if (overlay == activeOverlay) {
+                    overlay.animate().alpha(1f).setDuration(reduceMotion() ? 70L : 130L).start();
+                }
+                if (dismiss) dismissOverlay();
+                else if (panel == activeOverlayPanel) {
+                    panel.animate().translationY(0f).setDuration(reduceMotion() ? 80L : 150L).start();
+                }
+            }
+        }, reduceMotion());
         scroll.setTag(SHEET_TAG_PLAIN_SURFACE);
         scroll.setFillViewport(false);
         scroll.setVerticalScrollBarEnabled(false);
@@ -2494,6 +2552,15 @@ public final class MainActivity extends Activity implements Runnable {
                             hostOf(failed).equalsIgnoreCase(currentPageHost)) {
                         maybeOfferCompatibilityMode(failed, "主页面证书或 HTTPS 加载失败");
                     }
+                    final String sslFailed = failed;
+                    if (sslFailed != null && !isInternalBrowserUrl(sslFailed) && isNetworkPage(sslFailed)) {
+                        view.post(new Runnable() {
+                            @Override public void run() {
+                                if (activityDestroyed || view != webView) return;
+                                showErrorPage(view, sslFailed, 0, "", true);
+                            }
+                        });
+                    }
                 }
             }
 
@@ -2502,13 +2569,24 @@ public final class MainActivity extends Activity implements Runnable {
                 super.onReceivedError(view, request, error);
                 if (request != null && request.isForMainFrame() && request.getUrl() != null)
                     retireMainFrameNavigation(view, request.getUrl().toString());
-                if (view == webView && request != null && request.isForMainFrame() &&
-                        error != null && compatibilityRelevantError(error.getErrorCode())) {
-                    String failed = request.getUrl() == null ? currentPageUrl : request.getUrl().toString();
-                    String current = view.getUrl();
-                    if (current != null && sameCredentialDocument(failed, current))
-                        maybeOfferCompatibilityMode(failed, "主页面加载失败（" + error.getErrorCode() + "）");
+                if (view != webView || request == null || !request.isForMainFrame() || error == null) return;
+                final String failed = request.getUrl() == null ? currentPageUrl : request.getUrl().toString();
+                final int code = error.getErrorCode();
+                // ERROR_UNKNOWN is what a cancelled navigation reports, so it must not paint an
+                // error page over a page the user stopped on purpose.
+                if (code == WebViewClient.ERROR_UNKNOWN) {
+                    if (failed != null && compatibilityRelevantError(code))
+                        maybeOfferCompatibilityMode(failed, "主页面加载失败（" + code + "）");
+                    return;
                 }
+                if (failed == null || isInternalBrowserUrl(failed) || !isNetworkPage(failed)) return;
+                final CharSequence detail = error.getDescription();
+                view.post(new Runnable() {
+                    @Override public void run() {
+                        if (activityDestroyed || view != webView) return;
+                        showErrorPage(view, failed, code, detail == null ? "" : detail.toString(), false);
+                    }
+                });
             }
 
             @Override
@@ -2578,6 +2656,7 @@ public final class MainActivity extends Activity implements Runnable {
             @Override
             public boolean onJsPrompt(final WebView view, String url, String message,
                                       final String defaultValue, JsPromptResult result) {
+                if (handleErrorPagePrompt(view, message, defaultValue, result)) return true;
                 if (handleQrScannerPrompt(view, message, defaultValue, result)) return true;
                 if (handleAdPickerPrompt(view, message, defaultValue, result)) return true;
                 if (message != null && (message.startsWith("__MEDIAN_CREDENTIAL__") ||
@@ -4900,7 +4979,7 @@ public final class MainActivity extends Activity implements Runnable {
         final int sheetMuted = nightMode ? DARK_MUTED : MUTED;
         final int tileSurface = nightMode ? DARK_CARD : SURFACE;
         final FrameLayout overlay = new FrameLayout(this);
-        overlay.setBackgroundColor(Color.argb(104, 0, 0, 0));
+        overlay.setBackgroundColor(Theme.SCRIM_SHEET);
         overlay.setClickable(true);
         overlay.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { dismissOverlay(); }
@@ -4962,7 +5041,21 @@ public final class MainActivity extends Activity implements Runnable {
                 ViewGroup.LayoutParams.WRAP_CONTENT));
         installSheetDrag(header, panel);
 
-        ScrollView scroll = new ScrollView(this);
+        ScrollView scroll = new SheetScrollView(this, panel, new SheetScrollView.Host() {
+            @Override public void onSheetDragMove(float fraction) {
+                if (overlay == activeOverlay) overlay.setAlpha(Math.max(.35f, 1f - .65f * fraction));
+            }
+
+            @Override public void onSheetDragSettle(boolean dismiss) {
+                if (overlay == activeOverlay) {
+                    overlay.animate().alpha(1f).setDuration(reduceMotion() ? 70L : 130L).start();
+                }
+                if (dismiss) dismissOverlay();
+                else if (panel == activeOverlayPanel) {
+                    panel.animate().translationY(0f).setDuration(reduceMotion() ? 80L : 150L).start();
+                }
+            }
+        }, reduceMotion());
         scroll.setTag(SHEET_TAG_PLAIN_SURFACE);
         scroll.setFillViewport(false);
         scroll.setVerticalScrollBarEnabled(true);
@@ -5025,6 +5118,7 @@ public final class MainActivity extends Activity implements Runnable {
             int kind = rowKinds != null && i < rowKinds.length ? rowKinds[i] : SHEET_ROW_NAVIGATE;
             boolean toggle = kind == SHEET_ROW_TOGGLE_ON || kind == SHEET_ROW_TOGGLE_OFF;
             boolean checked = kind == SHEET_ROW_TOGGLE_ON;
+            boolean disabled = kind == SHEET_ROW_DISABLED;
 
             LinearLayout tile = new LinearLayout(this);
             tile.setOrientation(columns == 2 ? LinearLayout.HORIZONTAL : LinearLayout.VERTICAL);
@@ -5035,13 +5129,21 @@ public final class MainActivity extends Activity implements Runnable {
             tile.setForeground(new android.graphics.drawable.RippleDrawable(
                     ColorStateList.valueOf(nightMode ? 0x356b9bea : 0x2e1a73e8),
                     null, roundRect(Color.WHITE, 15)));
-            tile.setClickable(true);
-            tile.setFocusable(true);
+            // A tile that cannot do anything on this screen is dimmed and inert instead of
+            // accepting the tap and answering with a toast.
+            tile.setClickable(!disabled);
+            tile.setFocusable(!disabled);
+            tile.setEnabled(!disabled);
+            if (disabled) {
+                tile.setAlpha(.45f);
+                tile.setForeground(null);
+            }
             tile.setMinimumWidth(dp(48));
             tile.setMinimumHeight(dp(48));
             boolean detailShowsState = detail.contains("已开启") || detail.contains("已关闭");
             tile.setContentDescription(primary + (detail.length() == 0 ? "" : "，" + detail) +
-                    (toggle && !detailShowsState ? (checked ? "，已开启" : "，已关闭") : ""));
+                    (toggle && !detailShowsState ? (checked ? "，已开启" : "，已关闭") : "") +
+                    (disabled ? "，当前不可用" : ""));
 
             BrowserIconView icon = iconButton(icons != null && i < icons.length
                     ? icons[i] : BrowserIconView.MENU, primary);
@@ -5049,6 +5151,7 @@ public final class MainActivity extends Activity implements Runnable {
             icon.setFocusable(false);
             if (toggle && checked) icon.setTag(SHEET_TAG_ACCENT);
             icon.setTintColor(toggle && checked ? (nightMode ? DARK_ACCENT : BLUE) : sheetText);
+            if (disabled) icon.setTintColor(sheetMuted);
             LinearLayout.LayoutParams iconParams = columns == 2
                     ? new LinearLayout.LayoutParams(dp(32), dp(32))
                     : new LinearLayout.LayoutParams(dp(29), dp(29));
@@ -5121,12 +5224,16 @@ public final class MainActivity extends Activity implements Runnable {
                 }));
                 tile.addView(stateSwitch, new LinearLayout.LayoutParams(dp(54), dp(48)));
             }
-            tile.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View view) {
-                    dismissOverlayForNavigation();
-                    handler.onItem(index);
-                }
-            });
+            if (disabled) {
+                tile.setOnClickListener(null);
+            } else {
+                tile.setOnClickListener(new View.OnClickListener() {
+                    @Override public void onClick(View view) {
+                        dismissOverlayForNavigation();
+                        handler.onItem(index);
+                    }
+                });
+            }
 
             LinearLayout.LayoutParams tileParams = new LinearLayout.LayoutParams(0, dp(tileHeightDp - 6), 1f);
             int horizontalGap = dp(columns == 2 ? 5 : 4);
@@ -5242,13 +5349,17 @@ public final class MainActivity extends Activity implements Runnable {
                 BrowserIconView.DESKTOP, BrowserIconView.APPEARANCE, BrowserIconView.SHIELD,
                 BrowserIconView.MENU, BrowserIconView.QR, BrowserIconView.SHIELD
         };
+        // 收藏当前页面 / 页面工具 需要一张真实网页；在主页或内部页上直接置灰，
+        // 而不是让用户点了以后收到「当前页面不能收藏」这类事后报错。
+        final boolean pageActionsAvailable = isNetworkPage(currentPageUrl);
         int[] kinds = new int[] {
                 SHEET_ROW_ACTION, SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE,
-                SHEET_ROW_ACTION, SHEET_ROW_NAVIGATE,
+                pageActionsAvailable ? SHEET_ROW_ACTION : SHEET_ROW_DISABLED, SHEET_ROW_NAVIGATE,
                 desktopMode ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
                 nightMode ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
                 adBlockEnabled ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
-                SHEET_ROW_NAVIGATE, SHEET_ROW_ACTION, SHEET_ROW_ACTION
+                pageActionsAvailable ? SHEET_ROW_NAVIGATE : SHEET_ROW_DISABLED,
+                SHEET_ROW_ACTION, SHEET_ROW_ACTION
         };
         showDashboardSheet("Median", subtitle, items, icons, kinds, 3,
                 new int[] { 0, 6, 9 }, new String[] { "常用", "快捷开关", "工具" },
@@ -6302,6 +6413,85 @@ public final class MainActivity extends Activity implements Runnable {
         if (!requireStartupReady()) return;
         dismissOverlayForNavigation();
         showQrScannerPage();
+    }
+
+    /**
+     * Renders the local error page for a failed main-frame navigation. The WebView keeps the
+     * failed URL for retry, while the address bar still shows what the user tried to open.
+     */
+    private void showErrorPage(WebView source, String failedUrl, int errorCode, String description,
+                               boolean sslFailure) {
+        if (source == null || failedUrl == null || failedUrl.length() == 0) return;
+        if (isErrorUrl(failedUrl) || isInternalBrowserUrl(failedUrl)) return;
+        errorViews.add(source);
+        errorUrls.put(source, failedUrl);
+        prepareHomeDestination(source);
+        currentPageUrl = ERROR_URL;
+        currentPageHost = hostOf(failedUrl);
+        pageHosts.put(source, currentPageHost);
+        trustedHomeViews.remove(source);
+        customHomeViews.remove(source);
+        qrScannerViews.remove(source);
+        renderedHomeKeys.remove(source);
+        source.loadDataWithBaseURL(ERROR_URL,
+                ErrorPage.html(errorToken(), nightMode, failedUrl, errorCode, description, sslFailure),
+                "text/html", "UTF-8", ERROR_URL);
+        // The failed request never reports 100%, so the progress state has to be settled here,
+        // otherwise the chrome keeps offering "stop" for a page that is already finished.
+        renderedProgress = 100;
+        syncRefreshButton();
+        updateCurrentTab(ERROR_URL, sslFailure ? "连接不安全" : "无法打开网页");
+        requestChromeUpdate();
+        updateAddressBar();
+    }
+
+    private boolean handleErrorPagePrompt(final WebView source, String message, String value,
+                                          JsPromptResult result) {
+        if (!errorToken().equals(message)) return false;
+        boolean accepted = result != null && source != null && source == webView &&
+                errorViews.contains(source) && isErrorUrl(source.getUrl());
+        if (result != null) result.confirm("");
+        if (!accepted) return true;
+        final String action = value == null ? "" : value.trim();
+        final String failed = errorUrls.get(source);
+        source.post(new Runnable() {
+            @Override public void run() {
+                if (activityDestroyed || source != webView) return;
+                if (ErrorPage.ACTION_RETRY.equals(action) && failed != null) {
+                    errorViews.remove(source);
+                    errorUrls.remove(source);
+                    loadInput(failed);
+                } else if (ErrorPage.ACTION_BACK.equals(action)) {
+                    errorViews.remove(source);
+                    errorUrls.remove(source);
+                    if (source.canGoBack()) {
+                        goBackWebView(source);
+                        scheduleRestoredHomeRepair(source);
+                    } else {
+                        showHome();
+                    }
+                } else if (ErrorPage.ACTION_HOME.equals(action)) {
+                    errorViews.remove(source);
+                    errorUrls.remove(source);
+                    showHome();
+                } else if (ErrorPage.ACTION_COPY.equals(action) && failed != null) {
+                    ClipboardManager manager = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+                    if (manager != null) manager.setPrimaryClip(ClipData.newPlainText("网址", failed));
+                    toast("网址已复制");
+                }
+            }
+        });
+        return true;
+    }
+
+    private boolean isErrorUrl(String url) {
+        if (!UrlCleaner.isHttpsOrigin(url, "median.invalid")) return false;
+        try {
+            Uri uri = Uri.parse(url);
+            return "/error".equals(uri.getPath()) && uri.getQuery() == null;
+        } catch (RuntimeException ignored) {
+            return false;
+        }
     }
 
     private void showQrScannerPage() {
@@ -10309,7 +10499,7 @@ public final class MainActivity extends Activity implements Runnable {
         int background = nightMode ? DARK_BACKGROUND : WHITE;
         int surface = nightMode ? DARK_SURFACE : SURFACE;
         int foreground = nightMode ? DARK_TEXT : TEXT;
-        int hint = nightMode ? DARK_MUTED : 0xff80868b;
+        int hint = nightMode ? Theme.HINT_DARK : Theme.HINT_LIGHT;
         if (rootFrame != null) rootFrame.setBackgroundColor(background);
         browserChrome.setBackgroundColor(background);
         topBar.setBackgroundColor(background);
@@ -10720,28 +10910,41 @@ public final class MainActivity extends Activity implements Runnable {
         }
     }
 
+    /**
+     * Compact form for the address bar: host plus path and query, scheme dropped.
+     * The edit state still gets the full URL from {@code currentPageUrl} when focused.
+     */
+    private String addressDisplay(String url) {
+        if (url == null || url.length() == 0) return "";
+        String host = hostOf(url);
+        if (host == null || host.length() == 0) return url;
+        String path = "";
+        try {
+            Uri uri = Uri.parse(url);
+            String encoded = uri.getEncodedPath();
+            String query = uri.getEncodedQuery();
+            if (encoded != null) path = encoded;
+            if (query != null && query.length() > 0) path = path + "?" + query;
+            if ("/".equals(path)) path = "";
+        } catch (RuntimeException ignored) {
+            return url;
+        }
+        String display = host + path;
+        return display.length() > 120 ? display.substring(0, 119) + "…" : display;
+    }
+
     private void updateAddressBar() {
         if (addressBar == null || addressBar.hasFocus()) return;
         String url = currentPageUrl;
         String display = "";
         if (isQrScannerUrl(url)) {
             display = "扫描二维码";
+        } else if (isErrorUrl(url)) {
+            // Keep the address the user actually tried; the error page itself is an internal URL.
+            String failed = webView == null ? null : errorUrls.get(webView);
+            display = failed == null ? "" : addressDisplay(failed);
         } else if (url != null && !isHomeUrl(url) && !"about:blank".equals(url)) {
-            String host = currentPageHost;
-            if (host != null && host.length() > 0) {
-                // Show the path as well: "https://host" alone cannot tell two pages of the same
-                // site apart, while the edit state still holds the full URL for copying.
-                Uri uri = currentUri();
-                String path = uri == null ? null : uri.getEncodedPath();
-                String query = uri == null ? null : uri.getEncodedQuery();
-                if (path == null) path = "";
-                if (query != null && query.length() > 0) path = path + "?" + query;
-                if ("/".equals(path)) path = "";
-                display = host + path;
-                if (display.length() > 120) display = display.substring(0, 119) + "…";
-            } else {
-                display = url;
-            }
+            display = addressDisplay(url);
         }
         if (!display.equals(renderedAddress) || !display.contentEquals(addressBar.getText())) {
             renderedAddress = display;
