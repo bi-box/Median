@@ -243,7 +243,8 @@ rg -Fq 'LinkedHashMap<String, JSONObject> cache' app/src/main/java/com/xinyv/med
 rg -Fq 'OmniboxInput.looksLikeWebAddress(text)' app/src/main/java/com/xinyv/median/MainActivity.java
 rg -Fq 'OmniboxInput.looksLikeWebAddress(value)' app/src/main/java/com/xinyv/median/PrivateActivity.java
 rg -Fq 'row.setForeground(null)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'int rowHeight = detailText.length() == 0 ? 48 : 60;' app/src/main/java/com/xinyv/median/MainActivity.java
+# 行高基数 48/60dp 仍在（现在会按 fontScale 增长，故只 pin 基数表达式）
+rg -Fq 'detailText.length() == 0 ? 48 : 60' app/src/main/java/com/xinyv/median/MainActivity.java
 if rg -n 'sheetCard|row\.setBackground\(roundRect' app/src/main/java/com/xinyv/median/MainActivity.java; then
   echo 'Action-sheet rows must stay flat, compact and theme-safe.' >&2
   exit 1
