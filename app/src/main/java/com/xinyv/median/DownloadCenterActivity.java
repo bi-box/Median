@@ -10,6 +10,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ClipData;
+import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.res.ColorStateList;
@@ -52,15 +53,18 @@ import java.util.Locale;
 
 /** Compact, state-driven download center. No task action is shown unless it is valid for that state. */
 public final class DownloadCenterActivity extends Activity {
-    private static final int BG = Color.rgb(246, 248, 251);
-    private static final int CARD = Color.WHITE;
-    private static final int TEXT = Color.rgb(28, 32, 38);
-    private static final int MUTED = Color.rgb(103, 112, 124);
-    private static final int PRIMARY = Color.rgb(26, 115, 232);
-    private static final int GREEN = Color.rgb(25, 128, 61);
-    private static final int RED = Color.rgb(190, 48, 42);
-    private static final int AMBER = Color.rgb(174, 101, 0);
-    private static final int LINE = Color.rgb(222, 227, 234);
+    // Palette comes from Theme so this screen follows the same light/dark values as the browser
+    // chrome instead of keeping a second, light-only copy of the colours.
+    private boolean dark;
+    private int BG;
+    private int CARD;
+    private int TEXT;
+    private int MUTED;
+    private int PRIMARY;
+    private int GREEN;
+    private int RED;
+    private int AMBER;
+    private int LINE;
 
     private static final int FILTER_ALL = 0;
     private static final int FILTER_ACTIVE = 1;
@@ -99,12 +103,30 @@ public final class DownloadCenterActivity extends Activity {
 
     @Override protected void onCreate(Bundle state) {
         super.onCreate(state);
+        applyPalette();
         Window window = getWindow();
-        window.setStatusBarColor(Color.WHITE);
-        window.setNavigationBarColor(Color.WHITE);
-        if (Build.VERSION.SDK_INT >= 23) window.getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        window.setStatusBarColor(BG);
+        window.setNavigationBarColor(BG);
+        // The browser activity stores the user's theme in the shared preference file; reading it
+        // here keeps the two screens from disagreeing after the user toggles dark mode.
+        int flags = dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR;
+        if (Build.VERSION.SDK_INT >= 26) flags |= dark ? 0 : View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+        window.getDecorView().setSystemUiVisibility(flags);
         store = new DownloadStore(this);
         setContentView(buildUi());
+    }
+
+    private void applyPalette() {
+        dark = getSharedPreferences("median_browser_v2", Context.MODE_PRIVATE).getBoolean("night_mode", false);
+        BG = Theme.background(dark);
+        CARD = Theme.card(dark);
+        TEXT = Theme.text(dark);
+        MUTED = Theme.muted(dark);
+        PRIMARY = Theme.accent(dark);
+        GREEN = Theme.success(dark);
+        RED = Theme.danger(dark);
+        AMBER = Theme.warning(dark);
+        LINE = Theme.divider(dark);
     }
 
     @Override protected void onResume() {
@@ -147,6 +169,26 @@ public final class DownloadCenterActivity extends Activity {
         body.addView(empty, emptyParams);
         list.setEmptyView(empty);
         root.addView(body, new LinearLayout.LayoutParams(-1, 0, 1f));
+        // Without this the header draws under the status bar and the list under the navigation
+        // bar: invisible on a white status bar, obvious the moment the screen turns dark.
+        final int basePadding = 0;
+        root.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+            @Override public android.view.WindowInsets onApplyWindowInsets(View view, android.view.WindowInsets insets) {
+                int top;
+                int bottom;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    android.graphics.Insets bars = insets.getInsets(android.view.WindowInsets.Type.systemBars() | android.view.WindowInsets.Type.displayCutout());
+                    top = bars.top;
+                    bottom = bars.bottom;
+                } else {
+                    top = insets.getSystemWindowInsetTop();
+                    bottom = insets.getSystemWindowInsetBottom();
+                }
+                view.setPadding(basePadding, top, basePadding, bottom);
+                return insets;
+            }
+        });
+        root.requestApplyInsets();
         return root;
     }
 
@@ -154,7 +196,7 @@ public final class DownloadCenterActivity extends Activity {
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         bar.setPadding(dp(8), 0, dp(10), 0);
-        bar.setBackgroundColor(Color.WHITE);
+        bar.setBackgroundColor(CARD);
         bar.setElevation(dp(2));
 
         Button back = button("‹", false, false);
@@ -200,7 +242,7 @@ public final class DownloadCenterActivity extends Activity {
         summary.setOrientation(LinearLayout.VERTICAL);
         summary.setGravity(Gravity.CENTER_VERTICAL);
         summary.setPadding(dp(16), dp(5), dp(16), dp(5));
-        summary.setBackgroundColor(Color.WHITE);
+        summary.setBackgroundColor(CARD);
         summaryTitle = text("进行中 0 · 已完成 0 · 异常 0", 14, TEXT, Gravity.LEFT);
         summaryTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
         summaryDetail = text("可用空间计算中", 12, MUTED, Gravity.LEFT);
@@ -848,7 +890,7 @@ public final class DownloadCenterActivity extends Activity {
         return "下载中";
     }
 
-    private static int statusColor(String status) {
+    private int statusColor(String status) {
         if (DownloadStore.STATUS_COMPLETED.equals(status)) return GREEN;
         if (DownloadStore.STATUS_FAILED.equals(status) || DownloadStore.STATUS_CANCELLED.equals(status)) return RED;
         if (DownloadStore.STATUS_PAUSED.equals(status) || DownloadStore.STATUS_WAITING.equals(status)) return AMBER;
@@ -876,6 +918,9 @@ public final class DownloadCenterActivity extends Activity {
 
     private Button button(String label, boolean compact, boolean selected) {
         Button button = new Button(this);
+        // The framework Button tints whatever background we install; clearing the tint keeps our
+        // rounded rect crisp instead of drawing the default ring on top of it.
+        button.setBackgroundTintList(null);
         button.setText(label);
         button.setTextSize(TypedValue.COMPLEX_UNIT_SP, compact ? 12 : 13);
         button.setTextColor(selected ? Color.WHITE : TEXT);
@@ -886,14 +931,15 @@ public final class DownloadCenterActivity extends Activity {
         button.setMinHeight(0);
         button.setMinimumHeight(0);
         button.setPadding(dp(compact ? 6 : 12), 0, dp(compact ? 6 : 12), 0);
-        button.setBackground(rounded(selected ? PRIMARY : Color.WHITE, dp(11), selected ? PRIMARY : LINE, 1));
+        button.setBackground(rounded(selected ? PRIMARY : CARD, dp(11), selected ? PRIMARY : LINE, 1));
         return button;
     }
 
     private void styleToggle(Button button, boolean selected) {
+        button.setBackgroundTintList(null);
         button.setTextColor(selected ? Color.WHITE : TEXT);
         button.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
-        button.setBackground(rounded(selected ? PRIMARY : Color.WHITE, dp(11), selected ? PRIMARY : LINE, 1));
+        button.setBackground(rounded(selected ? PRIMARY : CARD, dp(11), selected ? PRIMARY : LINE, 1));
     }
 
     private TextView text(String value, int sp, int color, int gravity) {

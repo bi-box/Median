@@ -682,6 +682,10 @@ javac -encoding UTF-8 --release 17 -d "$TMP" \
   tools/tests/LogoMarkupSelfTest.java
 java -cp "$TMP" com.xinyv.median.HomePageConfigSelfTest
 java -cp "$TMP" com.xinyv.median.LogoMarkupSelfTest
+javac -encoding UTF-8 --release 17 -d "$TMP" \
+  app/src/main/java/com/xinyv/median/Theme.java \
+  tools/tests/ThemeContrastSelfTest.java
+java -cp "$TMP" com.xinyv.median.ThemeContrastSelfTest
 bash tools/tests/userscript_js_syntax_test.sh
 
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
