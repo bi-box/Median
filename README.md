@@ -10,8 +10,8 @@
 广告过滤 · 本地密码库 · 用户脚本 · 离线阅读</p>
 
 <p>
-  <a href="https://github.com/bi-box/Median/releases/tag/v2.4.0">
-    <img src="https://img.shields.io/badge/Download-APK%202.4.0-2F6FEB?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="下载 Android APK 2.4.0">
+  <a href="https://github.com/bi-box/Median/releases/tag/v2.5.0">
+    <img src="https://img.shields.io/badge/Download-APK%202.5.0-2F6FEB?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="下载 Android APK 2.5.0">
   </a>
 </p>
 
@@ -141,17 +141,17 @@ Median 用设备自带的 **Android System WebView** 渲染网页，因此应用
 ## 立即安装
 
 <p>
-  <a href="https://github.com/bi-box/Median/releases/tag/v2.4.0"><strong>⬇ 下载 Median Browser 2.4.0（单 APK）</strong></a>
+  <a href="https://github.com/bi-box/Median/releases/tag/v2.5.0"><strong>⬇ 下载 Median Browser 2.5.0（单 APK）</strong></a>
 </p>
 
-1. 下载 `MedianBrowser-2.4.0.apk`。
+1. 下载 `MedianBrowser-2.5.0.apk`。
 2. 首次侧载时，按 Android 提示允许当前应用「安装未知应用」。
 3. 打开 APK，确认安装，完成后即可启动。
 
 | 项目 | 信息 |
 |---|---|
-| 版本 | 2.4.0（versionCode 103） |
-| 安装包 | `MedianBrowser-2.4.0.apk`，SHA-256 见[开发者](#开发者) |
+| 版本 | 2.5.0（versionCode 104） |
+| 安装包 | `MedianBrowser-2.5.0.apk`，SHA-256 见[开发者](#开发者) |
 | 包名 | `com.xinyv.median.compat` |
 | 最低系统 | Android 8.0（API 26）；隐私窗口需 Android 9.0（API 28） |
 | 网页引擎 | 设备提供的 Android System WebView |
@@ -298,10 +298,10 @@ bash ./gradlew lintRelease testReleaseUnitTest assembleRelease
 
 需要跑完整门禁时用 `bash tools/verify.sh`（内含静态检查 + debug/release 全量任务）。
 
-Release 附件只上传 `MedianBrowser-2.4.0.apk`，SHA-256：
+Release 附件只上传 `MedianBrowser-2.5.0.apk`，SHA-256：
 
 ```text
-833AD242C1F2EDA23475767CE9D8A81E51D186D1C9A37F6B3E9B529E07486D50
+见 Release 附件 SHA256SUMS.txt（发布后回填）
 ```
 
 ### 项目文档
