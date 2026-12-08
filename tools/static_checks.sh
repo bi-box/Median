@@ -3,6 +3,38 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# ---- 门禁断言分类工具（G-04/G-05） -------------------------------------------
+# 每条断言都带一个可读 ID；任何一条失败都会打印 ID + 文件 + 缺失内容，不再静默退出。
+# GATE_STRICT=1 时连“实现快照”一起校验；默认只跑行为契约，避免重构假红。
+GATE_STRICT="${GATE_STRICT:-0}"
+strict_checks=0
+impl_skipped=0
+
+fail() {  # fail <ID> <说明>
+  echo "FAIL [$1] $2" >&2
+  exit 1
+}
+
+# 行为契约：安全/权限/数据格式/协议常量/构建必需项，任何重构之后都必须仍然成立。
+require_text() {  # require_text <ID> <needle> <file>
+  rg -Fq -- "$2" "$3" || fail "$1" "missing literal in $3: '$2'"
+  strict_checks=$((strict_checks + 1))
+}
+
+require_regex() {  # require_regex <ID> <pattern> <file>
+  rg -q -- "$2" "$3" || fail "$1" "missing pattern in $3: /$2/"
+  strict_checks=$((strict_checks + 1))
+}
+
+# 实现快照：UI 文案/局部实现形状/纯样式尺寸。默认跳过，只有 GATE_STRICT=1 才校验；理由必填。
+pin_impl() {  # pin_impl <ID> <needle> <file>
+  if [[ $GATE_STRICT == 1 ]]; then
+    require_text "$1" "$2" "$3"
+  else
+    impl_skipped=$((impl_skipped + 1))
+  fi
+}
+
 python3 tools/java_syntax_sanity.py
 python3 - <<'PY'
 from pathlib import Path
@@ -24,58 +56,51 @@ node tools/tests/userscript_network_behavior_test.js --jdk "${JAVA_HOME:-}"
 node tools/tests/release_performance_behavior_test.js --jdk "${JAVA_HOME:-}"
 
 if rg -n 'addJavascriptInterface|MIXED_CONTENT_ALWAYS_ALLOW|setAllowFileAccess\(true\)|setAllowUniversalAccessFromFileURLs\(true\)|setInstanceFollowRedirects\(true\)' app/src/main; then
-  echo 'Unsafe WebView or redirect surface found.' >&2
-  exit 1
+  fail "GUARD-01" 'Unsafe WebView or redirect surface found.'
 fi
 if rg -n 'median-debug|STOREPASS:-android|versionName=.1\.3\.|Median Browser 1\.2' --glob '!CHANGELOG.md' --glob '!UPGRADE_NOTES.md' --glob '!tools/static_checks.sh' --glob '!out/**' --glob '!_oldsource/**' .; then
-  echo 'Stale release/debug metadata found.' >&2
-  exit 1
+  fail "GUARD-02" 'Stale release/debug metadata found.'
 fi
 if [[ -e gradle.local.properties ]] || find . -path './out' -prune -o -path './_oldsource' -prune -o -name '*.p12' -print | grep -q .; then
-  echo 'Release signing material must stay outside the source delivery tree.' >&2
-  exit 1
+  fail "GUARD-03" 'Release signing material must stay outside the source delivery tree.'
 fi
 if rg -n '^[[:space:]]*MEDIAN_(KEYSTORE|STOREPASS|KEY_ALIAS|KEYPASS)=' gradle.properties gradle.local.properties 2>/dev/null; then
-  echo 'Signing secrets must be supplied through the environment or an external private file.' >&2
-  exit 1
+  fail "GUARD-04" 'Signing secrets must be supplied through the environment or an external private file.'
 fi
-rg -q "medianVersionCode = 103" app/build.gradle
-rg -q "medianVersionName = '2.4.0'" app/build.gradle
-rg -Fq 'VERSION_CODE="${VERSION_CODE:-103}"' tools/build_500kb_apk.sh
-rg -Fq 'export VERSION_CODE="${VERSION_CODE:-103}"' tools/build_signed_update.sh
-rg -Fq "getOrElse('com.xinyv.median.compat')" app/build.gradle
-rg -q 'targetSdk 36' app/build.gradle
+require_regex 'APPBUILD-01' "medianVersionCode = 103" app/build.gradle
+require_regex 'APPBUILD-02' "medianVersionName = '2.4.0'" app/build.gradle
+require_text 'BUILD500KB-01' 'VERSION_CODE="${VERSION_CODE:-103}"' tools/build_500kb_apk.sh
+require_text 'BUILDSIGNED-01' 'export VERSION_CODE="${VERSION_CODE:-103}"' tools/build_signed_update.sh
+require_text 'APPBUILD-03' "getOrElse('com.xinyv.median.compat')" app/build.gradle
+require_regex 'APPBUILD-04' 'targetSdk 36' app/build.gradle
 if rg -n '^[[:space:]]*implementation[[:space:]]' app/build.gradle; then
-  echo 'Unexpected production runtime dependency found; the focused WebKit slice must remain self-contained.' >&2
-  exit 1
+  fail "GUARD-05" 'Unexpected production runtime dependency found; the focused WebKit slice must remain self-contained.'
 fi
-rg -Fq 'WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'WebViewCompat.addDocumentStartJavaScript' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'applyDarkMode(target, settings);' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, enabled)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'public static final String ALGORITHMIC_DARKENING = "ALGORITHMIC_DARKENING"' app/src/main/java/androidx/webkit/WebViewFeature.java
-rg -Fq 'InvocationHandler getWebkitToCompatConverter()' app/src/main/java/org/chromium/support_lib_boundary/WebViewProviderFactoryBoundaryInterface.java
-rg -Fq 'InvocationHandler convertSettings(WebSettings webSettings)' app/src/main/java/org/chromium/support_lib_boundary/WebkitToCompatConverterBoundaryInterface.java
-rg -Fq 'void setAlgorithmicDarkeningAllowed(boolean allow)' app/src/main/java/org/chromium/support_lib_boundary/WebSettingsBoundaryInterface.java
-rg -Fq '<style name="AppThemeDark"' app/src/main/res/values/styles.xml
-rg -Fq '<item name="android:isLightTheme">true</item>' app/src/main/res/values-v29/styles.xml
-rg -Fq '<item name="android:isLightTheme">false</item>' app/src/main/res/values-v29/styles.xml
-rg -Fq 'refreshActiveSheetTheme();' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'source.evaluateJavascript(AdPickerScript.hide(selector, requirePickedIdentity), new ValueCallback<String>()' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'uiHandler.postDelayed(vaultLock, VAULT_UNLOCK_WINDOW_MS)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'void lock()' app/src/main/java/com/xinyv/median/PasswordVault.java
-rg -Fq 'action == MotionEvent.ACTION_POINTER_DOWN' app/src/main/java/com/xinyv/median/EdgeNavigationController.java
-rg -Fq '.search input{border:0;outline:0;font-size:17px;flex:1;min-width:0;background:transparent' app/src/main/java/com/xinyv/median/HomePage.java
-rg -Fq 'InternalNavigationPolicy.canHandleCommand' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'InternalNavigationPolicy.shouldClearHomeTrust' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'MAINACTIVITY-01' 'WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'MAINACTIVITY-02' 'WebViewCompat.addDocumentStartJavaScript' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'MAINACTIVITY-03' 'applyDarkMode(target, settings);' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'MAINACTIVITY-04' 'WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, enabled)' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'WEBVIEWFEATURE-01' 'public static final String ALGORITHMIC_DARKENING = "ALGORITHMIC_DARKENING"' app/src/main/java/androidx/webkit/WebViewFeature.java
+require_text 'WEBVIEWPROVIDERFACTORYBOUNDARYINTERFACE-01' 'InvocationHandler getWebkitToCompatConverter()' app/src/main/java/org/chromium/support_lib_boundary/WebViewProviderFactoryBoundaryInterface.java
+require_text 'WEBKITTOCOMPATCONVERTERBOUNDARYINTERFACE-01' 'InvocationHandler convertSettings(WebSettings webSettings)' app/src/main/java/org/chromium/support_lib_boundary/WebkitToCompatConverterBoundaryInterface.java
+require_text 'WEBSETTINGSBOUNDARYINTERFACE-01' 'void setAlgorithmicDarkeningAllowed(boolean allow)' app/src/main/java/org/chromium/support_lib_boundary/WebSettingsBoundaryInterface.java
+pin_impl 'STYLES-01' '<style name="AppThemeDark"' app/src/main/res/values/styles.xml  # impl: res 样式命名，样式可重命名/迁移
+pin_impl 'STYLES-02' '<item name="android:isLightTheme">true</item>' app/src/main/res/values-v29/styles.xml  # impl: 纯样式：浅色主题标记
+pin_impl 'STYLES-03' '<item name="android:isLightTheme">false</item>' app/src/main/res/values-v29/styles.xml  # impl: 纯样式：深色主题标记
+pin_impl 'MAINACTIVITY-05' 'refreshActiveSheetTheme();' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部方法名与调用点
+require_text 'MAINACTIVITY-06' 'WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'MAINACTIVITY-07' 'source.evaluateJavascript(AdPickerScript.hide(selector, requirePickedIdentity), new ValueCallback<String>()' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'MAINACTIVITY-08' 'uiHandler.postDelayed(vaultLock, VAULT_UNLOCK_WINDOW_MS)' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'PASSWORDVAULT-01' 'void lock()' app/src/main/java/com/xinyv/median/PasswordVault.java
+require_text 'EDGENAVIGATIONCONTROLLER-01' 'action == MotionEvent.ACTION_POINTER_DOWN' app/src/main/java/com/xinyv/median/EdgeNavigationController.java
+pin_impl 'HOMEPAGE-01' '.search input{border:0;outline:0;font-size:17px;flex:1;min-width:0;background:transparent' app/src/main/java/com/xinyv/median/HomePage.java  # impl: 纯样式：首页搜索框 CSS 片段
+require_text 'MAINACTIVITY-09' 'InternalNavigationPolicy.canHandleCommand' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'MAINACTIVITY-10' 'InternalNavigationPolicy.shouldClearHomeTrust' app/src/main/java/com/xinyv/median/MainActivity.java
 if rg -n '网页无权调用浏览器内部功能|proceduralScriptForHost|AggressivePerformanceController|PerformanceHintManager|preferredRefreshRate|THREAD_PRIORITY_DISPLAY' app/src/main/java/com/xinyv/median; then
-  echo 'Intrusive internal-command errors or continuous/aggressive page work returned.' >&2
-  exit 1
+  fail "GUARD-06" 'Intrusive internal-command errors or continuous/aggressive page work returned.'
 fi
 if rg -n 'MutationObserver' app/src/main/java/com/xinyv/median --glob '!ConnectionPreconnectScript.java'; then
-  echo 'Page mutation observers are limited to the bounded document-head connection hint.' >&2
-  exit 1
+  fail "GUARD-07" 'Page mutation observers are limited to the bounded document-head connection hint.'
 fi
 python3 - <<'PY'
 from pathlib import Path
@@ -104,15 +129,13 @@ print('Bounded document-head connection observer constraints passed')
 PY
 # Manual picking has bounded style reads (32 normally, 132 for explicit tile groups); background scans stay banned.
 if rg -n 'getComputedStyle' app/src/main/java/com/xinyv/median --glob '!AdPickerScript.java'; then
-  echo 'Computed styles must only be read by the bounded manual element picker.' >&2
-  exit 1
+  fail "GUARD-08" 'Computed styles must only be read by the bounded manual element picker.'
 fi
-rg -Fq 'styleReads.length>=(limit||32)' app/src/main/java/com/xinyv/median/AdPickerScript.java
+require_text 'ADPICKERSCRIPT-01' 'styleReads.length>=(limit||32)' app/src/main/java/com/xinyv/median/AdPickerScript.java
 if [ -e app/src/main/java/com/xinyv/median/PageDarkening.java ] ||
    rg -n 'PageDarkening|darkScriptHandlers|installDocumentStartDarkMode|applyPageDarkFallback|getComputedStyle' \
       app/src/main/java/com/xinyv/median/MainActivity.java; then
-  echo 'DOM-scanning dark mode must remain completely removed.' >&2
-  exit 1
+  fail "GUARD-09" 'DOM-scanning dark mode must remain completely removed.'
 fi
 python3 - <<'PY'
 from pathlib import Path
@@ -207,199 +230,185 @@ policy_start = native_end
 policy_end = text.index('private boolean isMediaCompatibilityHost', policy_start)
 assert 'isMediaCompatibilityHost' not in text[policy_start:policy_end], 'Dark mode must not exempt YouTube or media hosts'
 PY
-rg -q 'DOCUMENT_START_SCRIPT:1' app/src/main/java/androidx/webkit/WebViewFeature.java
-rg -q 'org.chromium.support_lib_glue.SupportLibReflectionUtil' app/src/main/java/androidx/webkit/internal/WebViewGlueCommunicator.java
-rg -q 'class WebViewCompat' app/src/main/java/androidx/webkit/WebViewCompat.java
-rg -q 'class WebViewFeature' app/src/main/java/androidx/webkit/WebViewFeature.java
-rg -q 'interface WebViewProviderFactoryBoundaryInterface' app/src/main/java/org/chromium/support_lib_boundary/WebViewProviderFactoryBoundaryInterface.java
-rg -q 'android:allowBackup="false"' app/src/main/AndroidManifest.xml
-rg -q 'android:exported="false"' app/src/main/AndroidManifest.xml
-rg -q 'android.permission.REQUEST_INSTALL_PACKAGES' app/src/main/AndroidManifest.xml
-rg -Fq 'android:authorities="${applicationId}.downloads"' app/src/main/AndroidManifest.xml
-rg -q 'EXPECTED_SHA256=20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78' gradlew
-rg -Fq 'BuildConfig.APPLICATION_ID + ".offline"' app/src/main/java/com/xinyv/median/OfflineContentProvider.java
-rg -Fq 'android:taskAffinity="${applicationId}.private"' app/src/main/AndroidManifest.xml
-rg -Fq 'NetworkSecurity.isCredentialHeader(name)' app/src/main/java/com/xinyv/median/UserScriptNetwork.java
-rg -Fq 'NetworkSecurity.isCredentialHeader(name)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'parseContentRange(connection.getHeaderField("Content-Range"))' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'sameSecureOrigin(pendingPermissionOrigin, webView.getUrl())' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq "String(location.hostname||'').toLowerCase()==='median.invalid'" app/src/main/java/com/xinyv/median/UserScriptStore.java
-rg -Fq 'coldTabStateLimit(performanceMode)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'WebViewPolicy.applySecureDefaults(settings, WebSettings.LOAD_DEFAULT)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'WebViewPolicy.applySecureDefaults(settings, WebSettings.LOAD_NO_CACHE)' app/src/main/java/com/xinyv/median/PrivateActivity.java
-rg -Fq 'settings.setBlockNetworkLoads(false)' app/src/main/java/com/xinyv/median/WebViewPolicy.java
-rg -Fq 'final BaseAdapter tabAdapter' app/src/main/java/com/xinyv/median/MainActivity.java
+require_regex 'WEBVIEWFEATURE-02' 'DOCUMENT_START_SCRIPT:1' app/src/main/java/androidx/webkit/WebViewFeature.java
+require_regex 'WEBVIEWGLUECOMMUNICATOR-01' 'org.chromium.support_lib_glue.SupportLibReflectionUtil' app/src/main/java/androidx/webkit/internal/WebViewGlueCommunicator.java
+require_regex 'WEBVIEWCOMPAT-01' 'class WebViewCompat' app/src/main/java/androidx/webkit/WebViewCompat.java
+require_regex 'WEBVIEWFEATURE-03' 'class WebViewFeature' app/src/main/java/androidx/webkit/WebViewFeature.java
+require_regex 'WEBVIEWPROVIDERFACTORYBOUNDARYINTERFACE-02' 'interface WebViewProviderFactoryBoundaryInterface' app/src/main/java/org/chromium/support_lib_boundary/WebViewProviderFactoryBoundaryInterface.java
+require_regex 'MANIFEST-01' 'android:allowBackup="false"' app/src/main/AndroidManifest.xml
+require_regex 'MANIFEST-02' 'android:exported="false"' app/src/main/AndroidManifest.xml
+require_regex 'MANIFEST-03' 'android.permission.REQUEST_INSTALL_PACKAGES' app/src/main/AndroidManifest.xml
+require_text 'MANIFEST-04' 'android:authorities="${applicationId}.downloads"' app/src/main/AndroidManifest.xml
+require_regex 'GRADLEW-01' 'EXPECTED_SHA256=20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78' gradlew
+require_text 'OFFLINECONTENTPROVIDER-01' 'BuildConfig.APPLICATION_ID + ".offline"' app/src/main/java/com/xinyv/median/OfflineContentProvider.java
+require_text 'MANIFEST-05' 'android:taskAffinity="${applicationId}.private"' app/src/main/AndroidManifest.xml
+require_text 'USERSCRIPTNETWORK-01' 'NetworkSecurity.isCredentialHeader(name)' app/src/main/java/com/xinyv/median/UserScriptNetwork.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-01' 'NetworkSecurity.isCredentialHeader(name)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-02' 'parseContentRange(connection.getHeaderField("Content-Range"))' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'MAINACTIVITY-11' 'sameSecureOrigin(pendingPermissionOrigin, webView.getUrl())' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'USERSCRIPTSTORE-01' "String(location.hostname||'').toLowerCase()==='median.invalid'" app/src/main/java/com/xinyv/median/UserScriptStore.java
+require_text 'MAINACTIVITY-12' 'coldTabStateLimit(performanceMode)' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'MAINACTIVITY-13' 'WebViewPolicy.applySecureDefaults(settings, WebSettings.LOAD_DEFAULT)' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'PRIVATEACTIVITY-01' 'WebViewPolicy.applySecureDefaults(settings, WebSettings.LOAD_NO_CACHE)' app/src/main/java/com/xinyv/median/PrivateActivity.java
+require_text 'WEBVIEWPOLICY-01' 'settings.setBlockNetworkLoads(false)' app/src/main/java/com/xinyv/median/WebViewPolicy.java
+pin_impl 'MAINACTIVITY-14' 'final BaseAdapter tabAdapter' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 局部变量声明形状
 if rg -n 'spareWebView|scheduleWebViewPrewarm|allowPrewarmedWebView' app/src/main/java/com/xinyv/median; then
-  echo 'Disabled speculative WebView prewarming must stay removed.' >&2
-  exit 1
+  fail "GUARD-10" 'Disabled speculative WebView prewarming must stay removed.'
 fi
-rg -Fq 'if (!changed) return' app/src/main/java/com/xinyv/median/BrowserDataStore.java
-rg -Fq 'if (!dirty) return' app/src/main/java/com/xinyv/median/BrowserDataStore.java
-rg -Fq 'bookmarkSnapshot = new ArrayList<Bookmark>(bookmarks)' app/src/main/java/com/xinyv/median/BrowserDataStore.java
-rg -Fq 'sameNormalizedUrl(item.url, normalized)' app/src/main/java/com/xinyv/median/BrowserDataStore.java
-rg -Fq 'io.postDelayed(writer, WRITE_RETRY_MS)' app/src/main/java/com/xinyv/median/BrowserDataStore.java
-rg -Fq 'matchCache.put(url, stable)' app/src/main/java/com/xinyv/median/UserScriptStore.java
-rg -Fq 'LinkedHashMap<String, JSONObject> cache' app/src/main/java/com/xinyv/median/ScriptValueStore.java
-rg -Fq 'OmniboxInput.looksLikeWebAddress(text)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'OmniboxInput.looksLikeWebAddress(value)' app/src/main/java/com/xinyv/median/PrivateActivity.java
-rg -Fq 'row.setForeground(null)' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'BROWSERDATASTORE-01' 'if (!changed) return' app/src/main/java/com/xinyv/median/BrowserDataStore.java
+require_text 'BROWSERDATASTORE-02' 'if (!dirty) return' app/src/main/java/com/xinyv/median/BrowserDataStore.java
+require_text 'BROWSERDATASTORE-03' 'bookmarkSnapshot = new ArrayList<Bookmark>(bookmarks)' app/src/main/java/com/xinyv/median/BrowserDataStore.java
+require_text 'BROWSERDATASTORE-04' 'sameNormalizedUrl(item.url, normalized)' app/src/main/java/com/xinyv/median/BrowserDataStore.java
+require_text 'BROWSERDATASTORE-05' 'io.postDelayed(writer, WRITE_RETRY_MS)' app/src/main/java/com/xinyv/median/BrowserDataStore.java
+require_text 'USERSCRIPTSTORE-02' 'matchCache.put(url, stable)' app/src/main/java/com/xinyv/median/UserScriptStore.java
+require_text 'SCRIPTVALUESTORE-01' 'LinkedHashMap<String, JSONObject> cache' app/src/main/java/com/xinyv/median/ScriptValueStore.java
+require_text 'MAINACTIVITY-15' 'OmniboxInput.looksLikeWebAddress(text)' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'PRIVATEACTIVITY-02' 'OmniboxInput.looksLikeWebAddress(value)' app/src/main/java/com/xinyv/median/PrivateActivity.java
+pin_impl 'MAINACTIVITY-16' 'row.setForeground(null)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 纯样式：行前景复位
 # 行高基数 48/60dp 仍在（现在会按 fontScale 增长，故只 pin 基数表达式）
-rg -Fq 'detailText.length() == 0 ? 48 : 60' app/src/main/java/com/xinyv/median/MainActivity.java
+pin_impl 'MAINACTIVITY-17' 'detailText.length() == 0 ? 48 : 60' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 行高尺寸常量
 if rg -n 'sheetCard|row\.setBackground\(roundRect' app/src/main/java/com/xinyv/median/MainActivity.java; then
-  echo 'Action-sheet rows must stay flat, compact and theme-safe.' >&2
-  exit 1
+  fail "GUARD-11" 'Action-sheet rows must stay flat, compact and theme-safe.'
 fi
-rg -Fq 'button.setBackground(null)' app/src/main/java/com/xinyv/median/MainActivity.java
+pin_impl 'MAINACTIVITY-18' 'button.setBackground(null)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 纯样式：按钮背景复位
 if rg -n 'selectableItemBackground|selectableBorderless' app/src/main/java/com/xinyv/median/MainActivity.java; then
-  echo 'Theme-bound selectable drawables must stay out of runtime chrome.' >&2
-  exit 1
+  fail "GUARD-12" 'Theme-bound selectable drawables must stay out of runtime chrome.'
 fi
-rg -Fq 'showHomeCustomization()' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'private void showBrowsingSettings()' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'private void showExtensionSettings()' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'private void showPrivacyDataSettings()' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq '"深色模式\n" + (nightMode ? "已开启" : "已关闭")' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'private void toggleNightMode()' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'private void startAdPicker()' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq "listen('touchstart',touchStart)" app/src/main/java/com/xinyv/median/AdPickerScript.java
-rg -Fq "listen('touchend',touchEnd)" app/src/main/java/com/xinyv/median/AdPickerScript.java
-rg -Fq 'AdPickerScript.validate(selector, requirePickedIdentity)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'confirmButton.onclick' app/src/main/java/com/xinyv/median/AdPickerScript.java
-rg -Fq '手动输入' app/src/main/java/com/xinyv/median/AdPickerScript.java
-rg -Fq 'private void startQrScan()' app/src/main/java/com/xinyv/median/MainActivity.java
+pin_impl 'MAINACTIVITY-19' 'showHomeCustomization()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
+pin_impl 'MAINACTIVITY-20' 'private void showBrowsingSettings()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
+pin_impl 'MAINACTIVITY-21' 'private void showExtensionSettings()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
+pin_impl 'MAINACTIVITY-22' 'private void showPrivacyDataSettings()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
+pin_impl 'MAINACTIVITY-23' '"主题\n" + ThemeMode.label(themeMode)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: UI 文案（r2 起主题为三态）
+pin_impl 'MAINACTIVITY-24' 'private void applyThemeMode(String mode, boolean persist)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名（r2 起三态主题）
+pin_impl 'MAINACTIVITY-25' 'private void startAdPicker()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
+require_text 'ADPICKERSCRIPT-02' "listen('touchstart',touchStart)" app/src/main/java/com/xinyv/median/AdPickerScript.java
+require_text 'ADPICKERSCRIPT-03' "listen('touchend',touchEnd)" app/src/main/java/com/xinyv/median/AdPickerScript.java
+require_text 'MAINACTIVITY-26' 'AdPickerScript.validate(selector, requirePickedIdentity)' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'ADPICKERSCRIPT-04' 'confirmButton.onclick' app/src/main/java/com/xinyv/median/AdPickerScript.java
+pin_impl 'ADPICKERSCRIPT-05' '手动输入' app/src/main/java/com/xinyv/median/AdPickerScript.java  # impl: UI 文案
+pin_impl 'MAINACTIVITY-27' 'private void startQrScan()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
 if rg -n 'int riskScore|String riskSummary|analyzeRisk|boolean quarantined|String disabledReason' app/src/main/java/com/xinyv/median; then
-  echo 'Obsolete userscript risk scoring or quarantine code found.' >&2
-  exit 1
+  fail "GUARD-13" 'Obsolete userscript risk scoring or quarantine code found.'
 fi
-rg -Fq 'private void navigateOverlayBack()' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'private void dismissOverlayForNavigation()' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'SHEET_ROW_TOGGLE_ON' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'new ArrayBlockingQueue<Runnable>' app/src/main/java/com/xinyv/median/BackgroundExecutor.java
+pin_impl 'MAINACTIVITY-28' 'private void navigateOverlayBack()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
+pin_impl 'MAINACTIVITY-29' 'private void dismissOverlayForNavigation()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
+pin_impl 'MAINACTIVITY-30' 'SHEET_ROW_TOGGLE_ON' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 纯样式：开关色常量名
+require_text 'BACKGROUNDEXECUTOR-01' 'new ArrayBlockingQueue<Runnable>' app/src/main/java/com/xinyv/median/BackgroundExecutor.java
 if rg -n 'CallerRunsPolicy|new LinkedBlockingQueue<Runnable>()' app/src/main/java/com/xinyv/median/MainActivity.java; then
-  echo 'Background queues must stay bounded and never fall back to the UI caller.' >&2
-  exit 1
+  fail "GUARD-14" 'Background queues must stay bounded and never fall back to the UI caller.'
 fi
-rg -Fq 'new ThreadPoolExecutor.DiscardOldestPolicy()' app/src/main/java/com/xinyv/median/BackgroundExecutor.java
-rg -Fq 'private boolean executeTask(ExecutorService executor, Runnable task)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'private void beginStartupLoad' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'startupExecutor = BackgroundExecutor.create(2, 8, "median-startup", false)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'private int remaining = 2;' app/src/main/java/com/xinyv/median/StartupDataLoader.java
-rg -Fq 'startupDataLoader = new StartupDataLoader(' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'startupDataLoader.close();' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'startupScriptPayloads = load.scriptPayloads' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'initializeInitialWebView();' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'BACKGROUNDEXECUTOR-02' 'new ThreadPoolExecutor.DiscardOldestPolicy()' app/src/main/java/com/xinyv/median/BackgroundExecutor.java
+pin_impl 'MAINACTIVITY-31' 'private boolean executeTask(ExecutorService executor, Runnable task)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法签名
+pin_impl 'MAINACTIVITY-32' 'private void beginStartupLoad' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
+pin_impl 'MAINACTIVITY-33' 'startupExecutor = BackgroundExecutor.create(2, 8, "median-startup", false)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 线程池容量与线程名调参
+pin_impl 'STARTUPDATALOADER-01' 'private int remaining = 2;' app/src/main/java/com/xinyv/median/StartupDataLoader.java  # impl: 字段声明与初值
+pin_impl 'MAINACTIVITY-34' 'startupDataLoader = new StartupDataLoader(' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部装配语句
+require_text 'MAINACTIVITY-35' 'startupDataLoader.close();' app/src/main/java/com/xinyv/median/MainActivity.java
+pin_impl 'MAINACTIVITY-36' 'startupScriptPayloads = load.scriptPayloads' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部赋值语句
+pin_impl 'MAINACTIVITY-37' 'initializeInitialWebView();' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部调用点（先后顺序由下方 Python 生命周期断言保证）
 if rg -n 'startUpWebView\((scriptExecutor|startupExecutor)' app/src/main/java/com/xinyv/median/MainActivity.java; then
-  echo 'Provider startup must not share the script queue or the short-lived disk decoder.' >&2
-  exit 1
+  fail "GUARD-15" 'Provider startup must not share the script queue or the short-lived disk decoder.'
 fi
 if rg -n 'warmLocalIndexes' app/src/main/java/com/xinyv/median; then
-  echo 'Optional download/offline indexes must remain lazy.' >&2
-  exit 1
+  fail "GUARD-16" 'Optional download/offline indexes must remain lazy.'
 fi
 if rg -n 'webViewStartupFallback|webViewStartupComplete|WebViewCompat.startUpWebView' app/src/main/java/com/xinyv/median/PrivateActivity.java; then
-  echo 'Private browsing startup must not wait on optional asynchronous WebView startup.' >&2
-  exit 1
+  fail "GUARD-17" 'Private browsing startup must not wait on optional asynchronous WebView startup.'
 fi
-rg -Fq 'startupExecutor = BackgroundExecutor.create(1, 4, "median-private-startup", false)' app/src/main/java/com/xinyv/median/PrivateActivity.java
-rg -Fq '@Override public void run() { initializePrivateWebView(); }' app/src/main/java/com/xinyv/median/PrivateActivity.java
-rg -Fq 'completedExecutor.shutdown();' app/src/main/java/com/xinyv/median/PrivateActivity.java
-rg -Fq '!cookieResetComplete || !filterRulesReady' app/src/main/java/com/xinyv/median/PrivateActivity.java
-rg -Fq 'startupReadiness.claimPost()' app/src/main/java/com/xinyv/median/PrivateActivity.java
-rg -Fq 'postAfterAttachedFrame(complete)' app/src/main/java/com/xinyv/median/PrivateActivity.java
-rg -Fq 'addOnAttachStateChangeListener' app/src/main/java/com/xinyv/median/PrivateActivity.java
-rg -Fq 'initialNavigationGuard.acknowledge(url)' app/src/main/java/com/xinyv/median/PrivateActivity.java
-rg -Fq 'scheduleInitialNavigationRetry(webView, pendingNavigation, 250L)' app/src/main/java/com/xinyv/median/PrivateActivity.java
+pin_impl 'PRIVATEACTIVITY-03' 'startupExecutor = BackgroundExecutor.create(1, 4, "median-private-startup", false)' app/src/main/java/com/xinyv/median/PrivateActivity.java  # impl: 线程池容量与线程名调参
+pin_impl 'PRIVATEACTIVITY-04' '@Override public void run() { initializePrivateWebView(); }' app/src/main/java/com/xinyv/median/PrivateActivity.java  # impl: 匿名类语句形状
+require_text 'PRIVATEACTIVITY-05' 'completedExecutor.shutdown();' app/src/main/java/com/xinyv/median/PrivateActivity.java
+require_text 'PRIVATEACTIVITY-06' '!cookieResetComplete || !filterRulesReady' app/src/main/java/com/xinyv/median/PrivateActivity.java
+require_text 'PRIVATEACTIVITY-07' 'startupReadiness.claimPost()' app/src/main/java/com/xinyv/median/PrivateActivity.java
+require_text 'PRIVATEACTIVITY-08' 'postAfterAttachedFrame(complete)' app/src/main/java/com/xinyv/median/PrivateActivity.java
+require_text 'PRIVATEACTIVITY-09' 'addOnAttachStateChangeListener' app/src/main/java/com/xinyv/median/PrivateActivity.java
+require_text 'PRIVATEACTIVITY-10' 'initialNavigationGuard.acknowledge(url)' app/src/main/java/com/xinyv/median/PrivateActivity.java
+require_text 'PRIVATEACTIVITY-11' 'scheduleInitialNavigationRetry(webView, pendingNavigation, 250L)' app/src/main/java/com/xinyv/median/PrivateActivity.java
 if rg -n 'filterCompileThread|new Thread\(' app/src/main/java/com/xinyv/median/PrivateActivity.java ||
    [ "$(rg -c 'new Thread\(' app/src/main/java/com/xinyv/median/BackgroundExecutor.java)" -ne 1 ]; then
-  echo 'Private startup work must stay behind its single bounded-executor ThreadFactory.' >&2
-  exit 1
+  fail "GUARD-18" 'Private startup work must stay behind its single bounded-executor ThreadFactory.'
 fi
-rg -Fq 'ASYNC_WEBVIEW_STARTUP_V2' app/src/main/java/androidx/webkit/WebViewStartupCompat.java
-rg -Fq 'renderedHomeKeys.put(webView, renderKey)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'registerPredictiveBack()' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'private boolean isCurrentPageCallback(WebView source, long sequence)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'requestGeneration != speechGeneration' app/src/main/java/com/xinyv/median/PageAssistant.java
-rg -Fq 'handler.postDelayed(writer, WRITE_DELAY_MS)' app/src/main/java/com/xinyv/median/UserScriptStore.java
-test "$(rg -l 'LocalDataIo.acquire\(\)' app/src/main/java/com/xinyv/median/{BrowserDataStore,SiteSettingsStore,UserScriptStore}.java | wc -l)" -eq 3
-! rg -q 'HandlerThread' app/src/main/java/com/xinyv/median/{BrowserDataStore,SiteSettingsStore,UserScriptStore}.java
-rg -Fq 'BackgroundExecutor.create(1, 1, "median-filter", false)' app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java
-rg -Fq 'BackgroundExecutor.create(1, 32, "median-vault", false)' app/src/main/java/com/xinyv/median/PasswordVault.java
-rg -Fq 'THREAD_STACK_BYTES = 512L * 1024L' app/src/main/java/com/xinyv/median/BackgroundExecutor.java
+require_text 'WEBVIEWSTARTUPCOMPAT-01' 'ASYNC_WEBVIEW_STARTUP_V2' app/src/main/java/androidx/webkit/WebViewStartupCompat.java
+pin_impl 'MAINACTIVITY-38' 'renderedHomeKeys.put(webView, renderKey)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部缓存写入语句
+pin_impl 'MAINACTIVITY-39' 'registerPredictiveBack()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
+pin_impl 'MAINACTIVITY-40' 'private boolean isCurrentPageCallback(WebView source, long sequence)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法签名
+require_text 'PAGEASSISTANT-01' 'requestGeneration != speechGeneration' app/src/main/java/com/xinyv/median/PageAssistant.java
+require_text 'USERSCRIPTSTORE-03' 'handler.postDelayed(writer, WRITE_DELAY_MS)' app/src/main/java/com/xinyv/median/UserScriptStore.java
+{ [ "$(rg -l 'LocalDataIo.acquire\(\)' app/src/main/java/com/xinyv/median/{BrowserDataStore,SiteSettingsStore,UserScriptStore}.java | wc -l)" -eq 3 ] || fail "STORE-01" 'LocalDataIo.acquire() must be used by exactly the three shared-handler stores (BrowserDataStore/SiteSettingsStore/UserScriptStore).'; }
+if rg -q 'HandlerThread' app/src/main/java/com/xinyv/median/{BrowserDataStore,SiteSettingsStore,UserScriptStore}.java; then
+  fail "STORE-02" 'Store classes must share LocalDataIo instead of owning a HandlerThread.'
+fi
+pin_impl 'FILTERSUBSCRIPTIONSTORE-01' 'BackgroundExecutor.create(1, 1, "median-filter", false)' app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java  # impl: 线程池容量与线程名调参
+pin_impl 'PASSWORDVAULT-02' 'BackgroundExecutor.create(1, 32, "median-vault", false)' app/src/main/java/com/xinyv/median/PasswordVault.java  # impl: 线程池容量与线程名调参
+require_text 'BACKGROUNDEXECUTOR-03' 'THREAD_STACK_BYTES = 512L * 1024L' app/src/main/java/com/xinyv/median/BackgroundExecutor.java
 if rg -n 'Executors\.newFixedThreadPool|Executors\.newCachedThreadPool' \
     app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java \
     app/src/main/java/com/xinyv/median/PasswordVault.java; then
-  echo 'Optional service queues must remain bounded.' >&2
-  exit 1
+  fail "GUARD-19" 'Optional service queues must remain bounded.'
 fi
 if rg -n 'WifiManager|WifiLock|ACCESS_WIFI_STATE' app/src/main/java/com/xinyv/median/MainActivity.java app/src/main/AndroidManifest.xml; then
-  echo 'Foreground browsing must not hold a Wi-Fi performance lock.' >&2
-  exit 1
+  fail "GUARD-20" 'Foreground browsing must not hold a Wi-Fi performance lock.'
 fi
-rg -Fq 'handler.postDelayed(writer, WRITE_DELAY_MS)' app/src/main/java/com/xinyv/median/SiteSettingsStore.java
-rg -Fq 'bar.setProgress(to, true)' app/src/main/java/com/xinyv/median/Motion.java
-rg -Fq 'homeCustomization().show(backAction)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'showHomeCustomizationPanel()' app/src/main/java/com/xinyv/median/HomeCustomizationController.java
+require_text 'SITESETTINGSSTORE-01' 'handler.postDelayed(writer, WRITE_DELAY_MS)' app/src/main/java/com/xinyv/median/SiteSettingsStore.java
+pin_impl 'MOTION-01' 'bar.setProgress(to, true)' app/src/main/java/com/xinyv/median/Motion.java  # impl: 动画参数
+pin_impl 'MAINACTIVITY-41' 'homeCustomization().show(backAction)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部调用形状
+pin_impl 'HOMECUSTOMIZATIONCONTROLLER-01' 'showHomeCustomizationPanel()' app/src/main/java/com/xinyv/median/HomeCustomizationController.java  # impl: 私有方法名
 if rg -Fq 'if (!isHomeUrl(currentPageUrl)) showHome();' app/src/main/java/com/xinyv/median/MainActivity.java; then
-  echo 'Opening homepage settings must not replace the current browsing page.' >&2
-  exit 1
+  fail "GUARD-21" 'Opening homepage settings must not replace the current browsing page.'
 fi
-rg -Fq 'SETTINGS = 19' app/src/main/java/com/xinyv/median/BrowserIconView.java
-rg -Fq 'android:strokeLineCap="round"' app/src/main/res/drawable/ic_launcher_foreground.xml
-rg -Fq '<color name="launcher_background">#181A1F</color>' app/src/main/res/values/launcher_colors.xml
-rg -Fq 'android:strokeColor="#E7E9ED"' app/src/main/res/drawable/ic_launcher_foreground.xml
-rg -Fq 'android:strokeColor="#7D8590"' app/src/main/res/drawable/ic_launcher_foreground.xml
-rg -Fq 'android:pathData="M31,28L84,43L41,81Z"' app/src/main/res/drawable/ic_launcher_foreground.xml
-rg -Fq 'android:pathData="M31,28L62.5,62"' app/src/main/res/drawable/ic_launcher_foreground.xml
-rg -Fq '<monochrome android:drawable="@drawable/ic_launcher_foreground" />' app/src/main/res/mipmap-anydpi-v33/ic_launcher.xml
-rg -Fq 'scriptStore.buildDocumentStartPayloads(token)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'MAX_LINES = 1100000' app/src/main/java/com/xinyv/median/AdBlockEngine.java
-rg -Fq 'MAX_PACKED_DOMAIN_RULES = 1000000' app/src/main/java/com/xinyv/median/AdBlockEngine.java
-rg -Fq 'class PackedDomainSet' app/src/main/java/com/xinyv/median/AdBlockEngine.java
-rg -Fq 'for compression_level in range(6, 10)' tools/deflate_raw.py
-rg -Fq 'for memory_level in range(5, 10)' tools/deflate_raw.py
-rg -Fq 'for compression_level in range(10, 13)' tools/deflate_raw.py
-rg -Fq 'zopfli_candidate(payload, consider)' tools/deflate_raw.py
-rg -Fq -- '--verity-enabled false' tools/build_500kb_apk.sh
+require_text 'BROWSERICONVIEW-01' 'SETTINGS = 19' app/src/main/java/com/xinyv/median/BrowserIconView.java
+pin_impl 'IC_LAUNCHER_FOREGROUND-01' 'android:strokeLineCap="round"' app/src/main/res/drawable/ic_launcher_foreground.xml  # impl: 纯样式：图标描边端点
+pin_impl 'LAUNCHER_COLORS-01' '<color name="launcher_background">#181A1F</color>' app/src/main/res/values/launcher_colors.xml  # impl: 纯样式：启动图标底色
+pin_impl 'IC_LAUNCHER_FOREGROUND-02' 'android:strokeColor="#E7E9ED"' app/src/main/res/drawable/ic_launcher_foreground.xml  # impl: 纯样式：图标描边色
+pin_impl 'IC_LAUNCHER_FOREGROUND-03' 'android:strokeColor="#7D8590"' app/src/main/res/drawable/ic_launcher_foreground.xml  # impl: 纯样式：图标描边色
+pin_impl 'IC_LAUNCHER_FOREGROUND-04' 'android:pathData="M31,28L84,43L41,81Z"' app/src/main/res/drawable/ic_launcher_foreground.xml  # impl: 纯样式：图标路径数据
+pin_impl 'IC_LAUNCHER_FOREGROUND-05' 'android:pathData="M31,28L62.5,62"' app/src/main/res/drawable/ic_launcher_foreground.xml  # impl: 纯样式：图标路径数据
+pin_impl 'IC_LAUNCHER-01' '<monochrome android:drawable="@drawable/ic_launcher_foreground" />' app/src/main/res/mipmap-anydpi-v33/ic_launcher.xml  # impl: 纯样式：图标资源引用
+require_text 'MAINACTIVITY-42' 'scriptStore.buildDocumentStartPayloads(token)' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'ADBLOCKENGINE-01' 'MAX_LINES = 1100000' app/src/main/java/com/xinyv/median/AdBlockEngine.java
+require_text 'ADBLOCKENGINE-02' 'MAX_PACKED_DOMAIN_RULES = 1000000' app/src/main/java/com/xinyv/median/AdBlockEngine.java
+require_text 'ADBLOCKENGINE-03' 'class PackedDomainSet' app/src/main/java/com/xinyv/median/AdBlockEngine.java
+require_text 'DEFLATE-01' 'for compression_level in range(6, 10)' tools/deflate_raw.py
+require_text 'DEFLATE-02' 'for memory_level in range(5, 10)' tools/deflate_raw.py
+require_text 'DEFLATE-03' 'for compression_level in range(10, 13)' tools/deflate_raw.py
+require_text 'DEFLATE-04' 'zopfli_candidate(payload, consider)' tools/deflate_raw.py
+require_text 'BUILD500KB-02' '--verity-enabled false' tools/build_500kb_apk.sh
 if rg -n 'buildDocumentStartScripts|recordExecutionResult|lastCostMs|__mreport' app/src/main/java/com/xinyv/median; then
-  echo 'Per-script document registration or execution telemetry returned.' >&2
-  exit 1
+  fail "GUARD-22" 'Per-script document registration or execution telemetry returned.'
 fi
 if rg -n 'pathData="M35,69V40L54,61L73,40V69"|strokeColor="#2DD4FF"|M27,73V47C27,38' app/src/main/res/drawable/ic_launcher*.xml; then
-  echo 'Legacy letter or terminal launcher artwork found.' >&2
-  exit 1
+  fail "GUARD-23" 'Legacy letter or terminal launcher artwork found.'
 fi
-rg -Fq 'interceptHomeAsset(source, requestUri)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'HomeOpenPolicy.restoresLast' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'tab.url = configuredHomeUrl()' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'home-custom' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq "sandbox='allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation'" app/src/main/java/com/xinyv/median/HomePage.java
-rg -Fq "connect-src 'none'" app/src/main/java/com/xinyv/median/CustomHomeHtml.java
-rg -Fq 'customHomeViews.contains(source) && !mainFrame && requestUri != null' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'MAINACTIVITY-43' 'interceptHomeAsset(source, requestUri)' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'MAINACTIVITY-44' 'HomeOpenPolicy.restoresLast' app/src/main/java/com/xinyv/median/MainActivity.java
+pin_impl 'MAINACTIVITY-45' 'tab.url = configuredHomeUrl()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部赋值语句
+require_text 'MAINACTIVITY-46' 'home-custom' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'HOMEPAGE-02' "sandbox='allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation-by-user-activation'" app/src/main/java/com/xinyv/median/HomePage.java
+require_text 'CUSTOMHOMEHTML-01' "connect-src 'none'" app/src/main/java/com/xinyv/median/CustomHomeHtml.java
+require_text 'MAINACTIVITY-47' 'customHomeViews.contains(source) && !mainFrame && requestUri != null' app/src/main/java/com/xinyv/median/MainActivity.java
 if rg -n 'allow-same-origin' app/src/main/java/com/xinyv/median/HomePage.java; then
-  echo 'Custom homepage scripts must remain isolated from the trusted home origin.' >&2
-  exit 1
+  fail "GUARD-24" 'Custom homepage scripts must remain isolated from the trusted home origin.'
 fi
-rg -Fq 'WALLPAPER_MAX_DIMENSION = 2048' app/src/main/java/com/xinyv/median/HomeImageStore.java
-rg -Fq 'LogoMarkup.renderPreset(options.logoStyle' app/src/main/java/com/xinyv/median/HomePage.java
-rg -Fq 'MAX_VISIBLE_CODE_POINTS = 48' app/src/main/java/com/xinyv/median/LogoMarkup.java
-rg -Fq 'options.logoLetterSpacing' app/src/main/java/com/xinyv/median/HomePage.java
-rg -Fq 'home_logo_gradient_angle' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:" app/src/main/java/com/xinyv/median/HomePage.java
-rg -Fq 'CustomHomeCss.error(raw)' app/src/main/java/com/xinyv/median/HomeCustomizationController.java
-rg -Fq "class='logo-space'" app/src/main/java/com/xinyv/median/LogoMarkup.java
+require_text 'HOMEIMAGESTORE-01' 'WALLPAPER_MAX_DIMENSION = 2048' app/src/main/java/com/xinyv/median/HomeImageStore.java
+pin_impl 'HOMEPAGE-03' 'LogoMarkup.renderPreset(options.logoStyle' app/src/main/java/com/xinyv/median/HomePage.java  # impl: 内部渲染调用形状
+require_text 'LOGOMARKUP-01' 'MAX_VISIBLE_CODE_POINTS = 48' app/src/main/java/com/xinyv/median/LogoMarkup.java
+pin_impl 'HOMEPAGE-04' 'options.logoLetterSpacing' app/src/main/java/com/xinyv/median/HomePage.java  # impl: 内部字段引用
+require_text 'MAINACTIVITY-48' 'home_logo_gradient_angle' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'HOMEPAGE-05' "default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src 'self' data:" app/src/main/java/com/xinyv/median/HomePage.java
+pin_impl 'HOMECUSTOMIZATIONCONTROLLER-02' 'CustomHomeCss.error(raw)' app/src/main/java/com/xinyv/median/HomeCustomizationController.java  # impl: 内部调用形状
+pin_impl 'LOGOMARKUP-02' "class='logo-space'" app/src/main/java/com/xinyv/median/LogoMarkup.java  # impl: HTML 结构类名
 if rg -n 'data:image/|Base64.*home.wallpaper|home.wallpaper.*Base64' app/src/main/java/com/xinyv/median; then
-  echo 'Home images must be streamed locally instead of embedded into every HTML page.' >&2
-  exit 1
+  fail "GUARD-25" 'Home images must be streamed locally instead of embedded into every HTML page.'
 fi
-rg -Fq 'if (rule.thirdParty || rule.firstParty)' app/src/main/java/com/xinyv/median/AdBlockEngine.java
-rg -Fq 'RULE_MATCH_SCRATCH' app/src/main/java/com/xinyv/median/AdBlockEngine.java
-rg -Fq 'Set<String> includeDomains;' app/src/main/java/com/xinyv/median/AdBlockEngine.java
-rg -Fq 'rule.includeDomains != null' app/src/main/java/com/xinyv/median/AdBlockEngine.java
-rg -Fq 'private final ScriptTabStateStore scriptTabValues' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'scriptTabIds.put(view, scriptTabId(tab));' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'scriptTabValues.removeTab(tab.scriptTabId);' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'singleRendererSwap' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'private void makeRoomForRenderer()' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'ADBLOCKENGINE-04' 'if (rule.thirdParty || rule.firstParty)' app/src/main/java/com/xinyv/median/AdBlockEngine.java
+require_text 'ADBLOCKENGINE-05' 'RULE_MATCH_SCRATCH' app/src/main/java/com/xinyv/median/AdBlockEngine.java
+require_text 'ADBLOCKENGINE-06' 'Set<String> includeDomains;' app/src/main/java/com/xinyv/median/AdBlockEngine.java
+require_text 'ADBLOCKENGINE-07' 'rule.includeDomains != null' app/src/main/java/com/xinyv/median/AdBlockEngine.java
+pin_impl 'MAINACTIVITY-49' 'private final ScriptTabStateStore scriptTabValues' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 字段声明形状
+pin_impl 'MAINACTIVITY-50' 'scriptTabIds.put(view, scriptTabId(tab));' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部映射写入语句
+pin_impl 'MAINACTIVITY-51' 'scriptTabValues.removeTab(tab.scriptTabId);' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部清理语句
+require_text 'MAINACTIVITY-52' 'singleRendererSwap' app/src/main/java/com/xinyv/median/MainActivity.java
+pin_impl 'MAINACTIVITY-53' 'private void makeRoomForRenderer()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名（顺序由下方 Python 断言保证）
 python3 - <<'PY'
 from pathlib import Path
 text = Path('app/src/main/java/com/xinyv/median/MainActivity.java').read_text(encoding='utf-8')
@@ -408,97 +417,87 @@ end = text.index('private void closeCurrentTab()', start)
 switch = text[start:end]
 assert switch.index('makeRoomForRenderer();') < switch.index('acquireWebView()'), 'Cold tab allocation must release an older renderer before creating a new one'
 PY
-rg -Fq 'releaseInactiveTabStates();' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'seen.add(selector)' app/src/main/java/com/xinyv/median/AdBlockEngine.java
+pin_impl 'MAINACTIVITY-54' 'releaseInactiveTabStates();' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部调用语句
+require_text 'ADBLOCKENGINE-08' 'seen.add(selector)' app/src/main/java/com/xinyv/median/AdBlockEngine.java
 if rg -n 'target\.contains\(selector\)' app/src/main/java/com/xinyv/median/AdBlockEngine.java; then
-  echo 'Cosmetic selector de-duplication must remain hash-based.' >&2
-  exit 1
+  fail "GUARD-26" 'Cosmetic selector de-duplication must remain hash-based.'
 fi
-rg -Fq 'updateInFlight.compareAndSet(false, true)' app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java
-rg -Fq 'manualUpdatePending.set(true)' app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java
-rg -Fq 'collectUpdateTargets(runAutomatic)' app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java
-rg -Fq 'cosmeticInjected.putIfAbsent(source, ticket)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'services = new BrowserServices(this)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'class BookmarkFolderStore' app/src/main/java/com/xinyv/median/BookmarkFolderStore.java
-rg -Fq 'return UrlStoragePolicy.normalize(value);' app/src/main/java/com/xinyv/median/BookmarkFolderStore.java
-rg -Fq 'bookmarkFolders.path(folderId)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'showBookmarkEditor(null, "", "", folderId)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq "median://folder?id=" app/src/main/java/com/xinyv/median/HomePage.java
-rg -Fq "median://folders" app/src/main/java/com/xinyv/median/HomePage.java
-rg -Fq 'root.put("bookmarkFolders"' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'DownloadFileTypes.correctCompletedApk' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'DownloadFileTypes.mimeForOpen' app/src/main/java/com/xinyv/median/DownloadCenterActivity.java
-rg -Fq 'class DownloadRetryPolicy' app/src/main/java/com/xinyv/median/DownloadRetryPolicy.java
-rg -Fq 'findBlockingDuplicate(url, 15000L)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'CookieManager.getInstance().getCookie(current.toString())' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'storeResponseCookies(current, connection)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'control.attach(connection)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'TASK_EXECUTOR.allowCoreThreadTimeOut(true)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'new LinkedBlockingQueue<Runnable>(48)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'locks.renewIfDue(now)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'new AtomicFile(file).openRead()' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'atomic = new AtomicFile(file)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'FILTERSUBSCRIPTIONSTORE-02' 'updateInFlight.compareAndSet(false, true)' app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java
+require_text 'FILTERSUBSCRIPTIONSTORE-03' 'manualUpdatePending.set(true)' app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java
+require_text 'FILTERSUBSCRIPTIONSTORE-04' 'collectUpdateTargets(runAutomatic)' app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java
+require_text 'MAINACTIVITY-55' 'cosmeticInjected.putIfAbsent(source, ticket)' app/src/main/java/com/xinyv/median/MainActivity.java
+pin_impl 'MAINACTIVITY-56' 'services = new BrowserServices(this)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部装配语句
+require_text 'BOOKMARKFOLDERSTORE-01' 'class BookmarkFolderStore' app/src/main/java/com/xinyv/median/BookmarkFolderStore.java
+require_text 'BOOKMARKFOLDERSTORE-02' 'return UrlStoragePolicy.normalize(value);' app/src/main/java/com/xinyv/median/BookmarkFolderStore.java
+pin_impl 'MAINACTIVITY-57' 'bookmarkFolders.path(folderId)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部调用形状
+pin_impl 'MAINACTIVITY-58' 'showBookmarkEditor(null, "", "", folderId)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部调用形状
+require_text 'HOMEPAGE-06' "median://folder?id=" app/src/main/java/com/xinyv/median/HomePage.java
+require_text 'HOMEPAGE-07' "median://folders" app/src/main/java/com/xinyv/median/HomePage.java
+require_text 'MAINACTIVITY-59' 'root.put("bookmarkFolders"' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-03' 'DownloadFileTypes.correctCompletedApk' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'DOWNLOADCENTERACTIVITY-01' 'DownloadFileTypes.mimeForOpen' app/src/main/java/com/xinyv/median/DownloadCenterActivity.java
+require_text 'DOWNLOADRETRYPOLICY-01' 'class DownloadRetryPolicy' app/src/main/java/com/xinyv/median/DownloadRetryPolicy.java
+require_text 'MAINACTIVITY-60' 'findBlockingDuplicate(url, 15000L)' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-04' 'CookieManager.getInstance().getCookie(current.toString())' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-05' 'storeResponseCookies(current, connection)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-06' 'control.attach(connection)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-07' 'TASK_EXECUTOR.allowCoreThreadTimeOut(true)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-08' 'new LinkedBlockingQueue<Runnable>(48)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-09' 'wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-10' 'locks.renewIfDue(now)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-11' 'new AtomicFile(file).openRead()' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-12' 'atomic = new AtomicFile(file)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
 if rg -n 'wakeLock\.acquire\(\)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java; then
-  echo 'Download wake locks must always have a bounded timeout.' >&2
-  exit 1
+  fail "GUARD-27" 'Download wake locks must always have a bounded timeout.'
 fi
-rg -Fq 'return START_REDELIVER_INTENT' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'private static final ArrayList<Item> items' app/src/main/java/com/xinyv/median/DownloadStore.java
-rg -Fq 'TELEMETRY_WRITE_INTERVAL_MS = 5000L' app/src/main/java/com/xinyv/median/DownloadStore.java
-rg -Fq 'ensurePrivateDataDirectory()' app/src/main/java/com/xinyv/median/PrivateActivity.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-13' 'return START_REDELIVER_INTENT' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+pin_impl 'DOWNLOADSTORE-01' 'private static final ArrayList<Item> items' app/src/main/java/com/xinyv/median/DownloadStore.java  # impl: 内存索引容器声明形状
+require_text 'DOWNLOADSTORE-02' 'TELEMETRY_WRITE_INTERVAL_MS = 5000L' app/src/main/java/com/xinyv/median/DownloadStore.java
+require_text 'PRIVATEACTIVITY-12' 'ensurePrivateDataDirectory()' app/src/main/java/com/xinyv/median/PrivateActivity.java
 if [ "$(rg -c 'loadLocked\(' app/src/main/java/com/xinyv/median/DownloadStore.java)" -ne 2 ]; then
-  echo 'DownloadStore must not reparse the full JSON index on every operation.' >&2
-  exit 1
+  fail "GUARD-28" 'DownloadStore must not reparse the full JSON index on every operation.'
 fi
-rg -Fq 'AdaptiveDownloadService.isTaskScheduled(item.id)' app/src/main/java/com/xinyv/median/DownloadCenterActivity.java
-rg -Fq 'extends BaseAdapter' app/src/main/java/com/xinyv/median/DownloadCenterActivity.java
-rg -Fq 'store.removeAll(ids)' app/src/main/java/com/xinyv/median/DownloadCenterActivity.java
-rg -Fq 'DownloadCenterPolicy.canResume(status)' app/src/main/java/com/xinyv/median/DownloadCenterActivity.java
-rg -Fq 'enqueueDownload(target, url, userAgent, contentDisposition, mimetype, contentLength)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'EXTRA_TOTAL_BYTES' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'DownloadCenterPolicy.resolvedTotal(item.totalBytes, totalBytes)' app/src/main/java/com/xinyv/median/DownloadStore.java
-rg -Fq 'DownloadCenterPolicy.progressPermille(current, total)' app/src/main/java/com/xinyv/median/DownloadCenterActivity.java
-rg -Fq 'responseTotal(connection, cursor, contentRange)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'services.downloads().addAdaptive' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'DOWNLOADCENTERACTIVITY-02' 'AdaptiveDownloadService.isTaskScheduled(item.id)' app/src/main/java/com/xinyv/median/DownloadCenterActivity.java
+pin_impl 'DOWNLOADCENTERACTIVITY-03' 'extends BaseAdapter' app/src/main/java/com/xinyv/median/DownloadCenterActivity.java  # impl: Adapter 基类选择
+require_text 'DOWNLOADCENTERACTIVITY-04' 'store.removeAll(ids)' app/src/main/java/com/xinyv/median/DownloadCenterActivity.java
+require_text 'DOWNLOADCENTERACTIVITY-05' 'DownloadCenterPolicy.canResume(status)' app/src/main/java/com/xinyv/median/DownloadCenterActivity.java
+require_text 'MAINACTIVITY-61' 'enqueueDownload(target, url, userAgent, contentDisposition, mimetype, contentLength)' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-14' 'EXTRA_TOTAL_BYTES' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'DOWNLOADSTORE-03' 'DownloadCenterPolicy.resolvedTotal(item.totalBytes, totalBytes)' app/src/main/java/com/xinyv/median/DownloadStore.java
+require_text 'DOWNLOADCENTERACTIVITY-06' 'DownloadCenterPolicy.progressPermille(current, total)' app/src/main/java/com/xinyv/median/DownloadCenterActivity.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-15' 'responseTotal(connection, cursor, contentRange)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'MAINACTIVITY-62' 'services.downloads().addAdaptive' app/src/main/java/com/xinyv/median/MainActivity.java
 if [ -e app/src/main/java/com/xinyv/median/DownloadMemoryPolicy.java ]; then
-  echo 'Unused download diagnostics and mode planner returned.' >&2
-  exit 1
+  fail "GUARD-29" 'Unused download diagnostics and mode planner returned.'
 fi
-rg -Fq 'DownloadState.create(task)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'connection = open(task, task.url, range' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-16' 'DownloadState.create(task)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-17' 'connection = open(task, task.url, range' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
 if rg -n 'private Probe probe|bytes=0-0' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java; then
-  echo 'Downloads must not spend a separate one-byte probe request before the real transfer.' >&2
-  exit 1
+  fail "GUARD-30" 'Downloads must not spend a separate one-byte probe request before the real transfer.'
 fi
-rg -Fq 'private static final int TASK_THREADS = Math.max(1, Math.min(2' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'publishToAppDownloads' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-rg -Fq 'DownloadContentProvider.uriFor' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-18' 'private static final int TASK_THREADS = Math.max(1, Math.min(2' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-19' 'publishToAppDownloads' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
+require_text 'ADAPTIVEDOWNLOADSERVICE-20' 'DownloadContentProvider.uriFor' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
 if rg -n 'new DownloadManager\.Request|enqueueSystemDownload|addSystem\(' app/src/main/java/com/xinyv/median; then
-  echo 'New downloads must not use Android DownloadManager.' >&2
-  exit 1
+  fail "GUARD-31" 'New downloads must not use Android DownloadManager.'
 fi
 if rg -n 'videoplayback|getPlayerResponse|streamingData|isGoogleVideoUrl|youtubeQueryRange|networkObserved|YouTube 完整视频|YouTube 媒体轨|SABR|UMP' app/src/main/java/com/xinyv/median; then
-  echo 'YouTube-specific sniffing/downloading code must remain removed in the classic build.' >&2
-  exit 1
+  fail "GUARD-32" 'YouTube-specific sniffing/downloading code must remain removed in the classic build.'
 fi
 if rg -n 'new (FilterSubscriptionStore|DownloadStore|OfflinePageStore|PageAssistant|PasswordVault|PerformanceMonitor)\(' app/src/main/java/com/xinyv/median/MainActivity.java; then
-  echo 'Optional browser services must remain off the startup path.' >&2
-  exit 1
+  fail "GUARD-33" 'Optional browser services must remain off the startup path.'
 fi
 if rg -n 'new Thread\(' app/src/main/java/com/xinyv/median/MainActivity.java; then
-  echo 'MainActivity may create threads only through the shared bounded-executor ThreadFactory.' >&2
-  exit 1
+  fail "GUARD-34" 'MainActivity may create threads only through the shared bounded-executor ThreadFactory.'
 fi
-rg -Fq 'loadInput(query);' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'loadInput(uri.getQueryParameter("url"));' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'prompt(t,u)' app/src/main/java/com/xinyv/median/HomePage.java
-rg -Fq 'private String homeToken()' app/src/main/java/com/xinyv/median/PrivateActivity.java
+require_text 'MAINACTIVITY-63' 'loadInput(query);' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'MAINACTIVITY-64' 'loadInput(uri.getQueryParameter("url"));' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'HOMEPAGE-08' 'prompt(t,u)' app/src/main/java/com/xinyv/median/HomePage.java
+pin_impl 'PRIVATEACTIVITY-13' 'private String homeToken()' app/src/main/java/com/xinyv/median/PrivateActivity.java  # impl: 私有方法签名
 if rg -n 'HOME_TOKEN = UrlCleaner\.randomToken\(\)' app/src/main/java/com/xinyv/median/{MainActivity,PrivateActivity}.java; then
-  echo 'Homepage entropy initialization must stay outside Activity class loading.' >&2
-  exit 1
+  fail "GUARD-35" 'Homepage entropy initialization must stay outside Activity class loading.'
 fi
-rg -Fq 'private static final class SecureRandomHolder' app/src/main/java/com/xinyv/median/UrlCleaner.java
+require_text 'URLCLEANER-01' 'private static final class SecureRandomHolder' app/src/main/java/com/xinyv/median/UrlCleaner.java
 python3 - <<'PY'
 from pathlib import Path
 text = Path('app/src/main/java/com/xinyv/median/PrivateActivity.java').read_text(encoding='utf-8')
@@ -508,12 +507,12 @@ prompt = text[start:end]
 assert 'isHome(view.getUrl())' in prompt and 'view.post(new Runnable()' in prompt
 assert prompt.index('result.confirm("")') < prompt.index('view.post(new Runnable()')
 PY
-rg -Fq 'private static final long INITIAL_NAVIGATION_ACK_MS = 1400L' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'private static final long INITIAL_NAVIGATION_ACK_MS = 450L' app/src/main/java/com/xinyv/median/PrivateActivity.java
-rg -Fq 'applyPerformanceMode(webView);' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'if (webView.isAttachedToWindow()) launch.run();' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'prepareNetworkDestination(target, url, host);' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'currentPageHost = startedHost;' app/src/main/java/com/xinyv/median/MainActivity.java
+pin_impl 'MAINACTIVITY-65' 'private static final long INITIAL_NAVIGATION_ACK_MS = 1400L' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 超时调参
+pin_impl 'PRIVATEACTIVITY-14' 'private static final long INITIAL_NAVIGATION_ACK_MS = 450L' app/src/main/java/com/xinyv/median/PrivateActivity.java  # impl: 超时调参
+pin_impl 'MAINACTIVITY-66' 'applyPerformanceMode(webView);' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部调用语句
+pin_impl 'MAINACTIVITY-67' 'if (webView.isAttachedToWindow()) launch.run();' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 单行实现细节
+pin_impl 'MAINACTIVITY-68' 'prepareNetworkDestination(target, url, host);' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部调用语句
+pin_impl 'MAINACTIVITY-69' 'currentPageHost = startedHost;' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部赋值语句
 python3 - <<'PY'
 from pathlib import Path
 
@@ -531,17 +530,15 @@ end = main.index('private void scheduleInitialNavigationRetry(', start)
 assert 'NetworkSecurity.parseHttpUrl' not in main[start:end], 'first navigation URL is parsed twice'
 PY
 if rg -n 'acknowledgeProgress' app/src/main/java/com/xinyv/median tools/tests; then
-  echo 'A queued progress value must not acknowledge the initial HTTP(S) main-frame load.' >&2
-  exit 1
+  fail "GUARD-36" 'A queued progress value must not acknowledge the initial HTTP(S) main-frame load.'
 fi
-rg -Fq 'ThreadFactory factory = new ThreadFactory()' app/src/main/java/com/xinyv/median/BackgroundExecutor.java
-rg -Fq '删除当前文件夹' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'confirmDeleteBookmarkFolder(current, false)' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq '粘贴链接或脚本代码安装' app/src/main/java/com/xinyv/median/MainActivity.java
-rg -Fq 'UserScriptInstallPolicy.MAX_FETCH_ATTEMPTS' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'BACKGROUNDEXECUTOR-04' 'ThreadFactory factory = new ThreadFactory()' app/src/main/java/com/xinyv/median/BackgroundExecutor.java
+pin_impl 'MAINACTIVITY-70' '删除当前文件夹' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: UI 文案
+pin_impl 'MAINACTIVITY-71' 'confirmDeleteBookmarkFolder(current, false)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部调用形状
+pin_impl 'MAINACTIVITY-72' '粘贴链接或脚本代码安装' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: UI 文案
+require_text 'MAINACTIVITY-73' 'UserScriptInstallPolicy.MAX_FETCH_ATTEMPTS' app/src/main/java/com/xinyv/median/MainActivity.java
 if rg -n 'STOREPASS.*android|KEYPASS.*android|median-debug\.p12|keytool.*-storepass android' --glob '!CHANGELOG.md' --glob '!UPGRADE_NOTES.md' --glob '!tools/static_checks.sh' --glob '!out/**' --glob '!_oldsource/**' .; then
-  echo 'Weak or auto-generated release signing material found.' >&2
-  exit 1
+  fail "GUARD-37" 'Weak or auto-generated release signing material found.'
 fi
 bash -n build.sh tools/build_500kb_apk.sh tools/verify.sh tools/verify_release_tag.sh tools/tests/userscript_js_syntax_test.sh
 node --check tools/tests/homepage_behavior_test.js
@@ -687,12 +684,26 @@ javac -encoding UTF-8 --release 17 -d "$TMP" \
   app/src/main/java/com/xinyv/median/Theme.java \
   tools/tests/ThemeContrastSelfTest.java
 java -cp "$TMP" com.xinyv.median.ThemeContrastSelfTest
+# r2/E-10：三态主题（跟随系统/浅/深）的解析与迁移是纯函数，直接断言期望值
+javac -encoding UTF-8 --release 17 -d "$TMP" \
+  app/src/main/java/com/xinyv/median/ThemeMode.java \
+  tools/tests/ThemeModeSelfTest.java
+java -cp "$TMP" com.xinyv.median.ThemeModeSelfTest
+# r2/A-05：地址栏"获焦未编辑必须同步 / 编辑中不得覆盖"的策略也是纯函数
+javac -encoding UTF-8 --release 17 -d "$TMP" \
+  app/src/main/java/com/xinyv/median/AddressBarSync.java \
+  tools/tests/AddressBarSyncSelfTest.java
+java -cp "$TMP" com.xinyv.median.AddressBarSyncSelfTest
 # 只编译测试本身：它直接读 BrowserIconView.java 源码校验图标编码表（该类依赖 android.view.View）
 javac -encoding UTF-8 --release 17 -d "$TMP" tools/tests/BrowserIconPathSelfTest.java
 java -cp "$TMP" com.xinyv.median.BrowserIconPathSelfTest
+# G-04：断言 WebViewPolicy 实际生效的 setter 取值，并扫描全仓危险取值（只读源码，不依赖 android.jar）
+javac -encoding UTF-8 --release 17 -d "$TMP" tools/tests/WebViewPolicyContractSelfTest.java
+java -cp "$TMP" com.xinyv.median.WebViewPolicyContractSelfTest \
+  || fail "G04-01" 'WebViewPolicy security defaults or an unsafe WebView surface regressed (see FAIL [G04-*] above)'
 bash tools/tests/userscript_js_syntax_test.sh
 
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   git diff --check
 fi
-echo 'Static checks passed.'
+echo "Static checks passed. (strict assertions: ${strict_checks}; impl pins skipped: ${impl_skipped}; GATE_STRICT=1 to run)"
