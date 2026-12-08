@@ -393,6 +393,9 @@ public final class MainActivity extends Activity implements Runnable {
     // Views currently showing the local error page, with the URL that actually failed.
     private final Set<WebView> errorViews = ConcurrentHashMap.newKeySet();
     private final Map<WebView, String> errorUrls = new ConcurrentHashMap<>();
+    // Survives the map entry (retry/navigation) so the chrome never shows an empty address while
+    // the error page is on screen.
+    private String lastFailedUrl = "";
     private final Set<String> faviconFetchQueued = ConcurrentHashMap.newKeySet();
     private final ConcurrentHashMap<WebView, String> renderedHomeKeys = new ConcurrentHashMap<WebView, String>();
     private String cachedHomeKey = "";
@@ -6436,6 +6439,7 @@ public final class MainActivity extends Activity implements Runnable {
         if (isErrorUrl(failedUrl) || isInternalBrowserUrl(failedUrl)) return;
         errorViews.add(source);
         errorUrls.put(source, failedUrl);
+        lastFailedUrl = failedUrl;
         prepareHomeDestination(source);
         currentPageUrl = ERROR_URL;
         currentPageHost = hostOf(failedUrl);
@@ -11118,6 +11122,7 @@ public final class MainActivity extends Activity implements Runnable {
         } else if (isErrorUrl(url)) {
             // Keep the address the user actually tried; the error page itself is an internal URL.
             String failed = webView == null ? null : errorUrls.get(webView);
+            if (failed == null || failed.length() == 0) failed = lastFailedUrl;
             display = failed == null ? "" : addressDisplay(failed);
         } else if (url != null && !isHomeUrl(url) && !"about:blank".equals(url)) {
             display = addressDisplay(url);
