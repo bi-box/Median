@@ -1921,12 +1921,14 @@ public final class MainActivity extends Activity implements Runnable {
                         nightMode ? 0xff2c4a77 : 0xffa9c6f2, nightMode ? 0xff505459 : 0xffbdc1c6
                 }));
                 row.addView(toggle, new LinearLayout.LayoutParams(dp(54), dp(rowHeight)));
-                row.setContentDescription(primaryText + (toggle.isChecked() ? "，已开启" : "，已关闭"));
+                // No state suffix here: the row label already carries it when present ("全局广告
+                // 拦截：已开启"), and the switch itself exposes its checked state.
+                row.setContentDescription(primaryText);
                 row.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View v) {
                         boolean next = !toggle.isChecked();
                         toggle.setChecked(next);
-                        v.setContentDescription(primaryText + (next ? "，已开启" : "，已关闭"));
+                        v.setContentDescription(primaryText);
                         handler.onItem(index);
                     }
                 });
