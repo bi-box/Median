@@ -5633,6 +5633,12 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void showBrowserLibrary() {
+        showBrowserLibrary(new Runnable() {
+            @Override public void run() { showMainMenu(); }
+        });
+    }
+
+    private void showBrowserLibrary(final Runnable backAction) {
         String[] items = new String[] {
                 "收藏与文件夹（" + dataStore.bookmarks().size() + "）\n自定义网站、重命名与多级文件夹",
                 "历史记录（" + dataStore.historyCount() + "）\n日期分组、搜索与单条管理",
@@ -5646,9 +5652,7 @@ public final class MainActivity extends Activity implements Runnable {
                 BrowserIconView.STORAGE, BrowserIconView.SHARE, BrowserIconView.STORAGE,
                 BrowserIconView.KEY, BrowserIconView.KEY };
         showActionSheet("书签与历史", "本地保存 · 不上传云端", items, icons, null, null,
-                new Runnable() {
-                    @Override public void run() { showMainMenu(); }
-                }, new SheetHandler() {
+                backAction, new SheetHandler() {
             @Override public void onItem(int which) {
                 if (which == 0) openBookmarkManager(new Runnable() {
                     @Override public void run() { showBrowserLibrary(); }
@@ -6525,26 +6529,27 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showTextZoomDialog(final String host, final SiteSettingsStore.SiteSettings settings,
                                     final Runnable returnAction) {
-        SettingsDialogReturn back = new SettingsDialogReturn(returnAction);
         final int[] values = new int[] { 80, 90, 100, 110, 125, 150, 175, 200 };
         String[] labels = new String[values.length];
         int checked = 2;
         for (int i = 0; i < values.length; i++) { labels[i] = values[i] + "%"; if (values[i] == settings.textZoom()) checked = i; }
-        new AlertDialog.Builder(this).setTitle("文字缩放").setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
-            @Override public void onClick(DialogInterface dialog, int which) {
+        showChoiceSheet("文字缩放", host + " · 仅影响当前网站", labels, checked,
+                new Runnable() {
+                    @Override public void run() { continueSettingsPanel(returnAction); }
+                }, new ChoiceHandler() {
+            @Override public void onChoice(int which) {
                 if (!host.equalsIgnoreCase(currentHost())) {
-                    dialog.dismiss();
                     toast("页面已经变化，请重新打开网站设置");
+                    continueSettingsPanel(returnAction);
                     return;
                 }
                 settings.textZoom(values[which]);
                 siteSettingsStore.save(host, settings);
                 applySiteSettings(webView, host);
                 reloadWebView(webView);
-                dialog.dismiss();
                 continueSettingsPanel(returnAction);
             }
-        }).setNegativeButton("取消", back).setOnCancelListener(back).show();
+        });
     }
 
     private void confirmClearCurrentSiteData() {
@@ -6808,41 +6813,49 @@ public final class MainActivity extends Activity implements Runnable {
         if (isInternalBrowserUrl(currentPageUrl)) { toast("当前页面没有网页工具"); return; }
         int offlineCount = services.offlinePages().getAll().size();
         PageAssistant assistant = services.assistant();
+        // IA 决策（B-03）：页面工具只保留真·页面动作，按"读 / 分享 / 取证"三区排列；纯 chrome
+        // 动作（收起工具栏、系统浏览器打开）搬到 设置›浏览与搜索，那里才是它们的家。
         String[] items = new String[] {
-                "页面内查找", "切换沉浸阅读模式", assistant.isSpeaking() ? "停止朗读" : "朗读正文",
-                "页面结构与统计", "TLS 证书与 SHA-256", "保存完整离线页面", "离线页面库 · " + offlineCount + " 页",
-                "分享当前页面", "复制页面地址", "复制无跟踪参数地址", "翻译为简体中文",
-                "打印或另存为 PDF", "媒体中心 · 已发现 " + mediaSniffer.size() + " 项", "当前页脚本命令",
-                "使用系统浏览器打开\n可用于 Passkey 等系统凭据登录",
-                "收起工具栏\n全屏浏览，向下轻滑恢复"
+                "页面内查找",
+                "沉浸阅读模式",
+                assistant.isSpeaking() ? "停止朗读" : "朗读正文",
+                "页面结构与统计",
+                "分享当前页面",
+                "复制页面地址",
+                "复制无跟踪参数地址",
+                "翻译为简体中文",
+                "打印或另存为 PDF",
+                "保存完整离线页面",
+                "离线页面库 · " + offlineCount + " 页",
+                "TLS 证书与 SHA-256",
+                "媒体中心 · 已发现 " + mediaSniffer.size() + " 项",
+                "当前页脚本命令"
+        };
+        String[] sections = new String[] {
+                "阅读与查找", null, null, null,
+                "分享与导出", null, null, null, null,
+                "离线与证据", null, null, null, null
         };
         int[] icons = new int[] { BrowserIconView.SEARCH, BrowserIconView.INFO, BrowserIconView.SPEED, BrowserIconView.INFO,
-                BrowserIconView.SHIELD, BrowserIconView.STORAGE, BrowserIconView.STORAGE, BrowserIconView.SHARE, BrowserIconView.PLUS,
-                BrowserIconView.SHIELD, BrowserIconView.INFO, BrowserIconView.STORAGE,
-                BrowserIconView.SPEED, BrowserIconView.SCRIPT, BrowserIconView.PLUS, BrowserIconView.APPEARANCE };
-        showActionSheet("页面工具", currentHost(), items, icons, new SheetHandler() {
+                BrowserIconView.SHARE, BrowserIconView.PLUS, BrowserIconView.SHIELD, BrowserIconView.INFO,
+                BrowserIconView.STORAGE, BrowserIconView.STORAGE, BrowserIconView.STORAGE,
+                BrowserIconView.SHIELD, BrowserIconView.SPEED, BrowserIconView.SCRIPT };
+        showActionSheet("页面工具", currentHost(), items, icons, null, sections, null, new SheetHandler() {
             @Override public void onItem(int which) {
                 if (which == 0) showFindBar();
                 else if (which == 1) toggleReaderMode();
                 else if (which == 2) toggleReadAloud();
                 else if (which == 3) showPageInfo();
-                else if (which == 4) showTlsInfo();
-                else if (which == 5) saveOfflinePage();
-                else if (which == 6) showOfflinePages();
-                else if (which == 7) sharePage();
-                else if (which == 8) copyPageUrl();
-                else if (which == 9) copyCleanPageUrl();
-                else if (which == 10) translatePage();
-                else if (which == 11) printPage();
+                else if (which == 4) sharePage();
+                else if (which == 5) copyPageUrl();
+                else if (which == 6) copyCleanPageUrl();
+                else if (which == 7) translatePage();
+                else if (which == 8) printPage();
+                else if (which == 9) saveOfflinePage();
+                else if (which == 10) showOfflinePages();
+                else if (which == 11) showTlsInfo();
                 else if (which == 12) probeAndShowMediaCenter();
-                else if (which == 13) showPageScriptCommands();
-                else if (which == 14) openCurrentPageInSystemBrowser();
-                else {
-                    immersiveScrollChrome = true;
-                    prefs.edit().putBoolean("immersive_scroll_chrome", true).apply();
-                    updateImmersivePageLayout();
-                    hideBrowserChrome();
-                }
+                else showPageScriptCommands();
             }
         });
     }
@@ -7029,9 +7042,9 @@ public final class MainActivity extends Activity implements Runnable {
                 "侧滑导航\n" + (edgeNavigationEnabled ? "已开启" : "已关闭"),
                 "标记页面广告\n" + (isNetworkPage(currentPageUrl) ? "点选并隐藏网页元素" : "请先打开网页"),
                 "浏览与搜索\n连接、启动和地址栏",
-                "主页与外观\n主页、布局和主题",
+                "主页与外观\n主页布局、Logo 与快捷网站",
                 "脚本与拦截\n过滤器、规则和脚本",
-                "隐私与密码\n密码库、权限与数据",
+                "隐私与数据\n密码库、权限与数据",
                 "下载设置\n目录与下载策略",
                 "性能模式\n当前：" + modeLabel(),
                 "关于 Median\n版本信息与社区"
@@ -7100,16 +7113,20 @@ public final class MainActivity extends Activity implements Runnable {
                 "第三方 Cookie",
                 "启动时\n" + homeOpenBehaviorLabel(),
                 "默认搜索\n" + searchEngineLabel(),
-                "沉浸式滚动栏\n下滑隐藏顶栏和底栏，上滑显示"
+                "沉浸式滚动栏\n下滑隐藏顶栏和底栏，上滑显示",
+                "使用系统浏览器打开\n可用于 Passkey 等系统凭据登录",
+                "收起工具栏\n全屏浏览，向下轻滑恢复"
         };
         int[] icons = new int[] { BrowserIconView.SHIELD, BrowserIconView.CLEAN,
-                BrowserIconView.COOKIE, BrowserIconView.STARTUP, BrowserIconView.SEARCH, BrowserIconView.APPEARANCE };
+                BrowserIconView.COOKIE, BrowserIconView.STARTUP, BrowserIconView.SEARCH, BrowserIconView.APPEARANCE,
+                BrowserIconView.PLUS, BrowserIconView.APPEARANCE };
         int[] kinds = new int[] {
                 httpsOnly ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
                 cleanTrackingParameters ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
                 acceptThirdPartyCookies ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
                 SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE,
-                immersiveScrollChrome ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF
+                immersiveScrollChrome ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
+                SHEET_ROW_ACTION, SHEET_ROW_ACTION
         };
         showActionSheet("浏览与搜索", "连接、启动和地址栏", items, icons, kinds, null,
                 this, new SheetHandler() {
@@ -7128,12 +7145,20 @@ public final class MainActivity extends Activity implements Runnable {
                                     "第三方 Cookie 已默认阻止，可按网站放行");
                         } else if (which == 3) showHomeOpenBehaviorChoice(false);
                         else if (which == 4) showSearchSettings();
-                        else {
+                        else if (which == 5) {
                             immersiveScrollChrome = !immersiveScrollChrome;
                             prefs.edit().putBoolean("immersive_scroll_chrome", immersiveScrollChrome).apply();
                             updateImmersivePageLayout();
                             if (!immersiveScrollChrome) showBrowserChrome(false);
                             toast(immersiveScrollChrome ? "沉浸式滚动栏已开启" : "沉浸式滚动栏已关闭");
+                        } else if (which == 6) {
+                            if (!isNetworkPage(currentPageUrl)) { toast("请先打开网页"); return; }
+                            openCurrentPageInSystemBrowser();
+                        } else {
+                            immersiveScrollChrome = true;
+                            prefs.edit().putBoolean("immersive_scroll_chrome", true).apply();
+                            updateImmersivePageLayout();
+                            hideBrowserChrome();
                         }
                     }
                 });
@@ -7150,7 +7175,7 @@ public final class MainActivity extends Activity implements Runnable {
                 BrowserIconView.STORAGE, BrowserIconView.SCRIPT };
         int[] kinds = new int[] { adBlockEnabled ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
                 SHEET_ROW_ACTION, SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE };
-        showActionSheet("脚本与广告拦截", "规则与脚本均在本机处理", items, icons,
+        showActionSheet("脚本与拦截", "规则与脚本均在本机处理", items, icons,
                 kinds, null, this, new SheetHandler() {
                     @Override public void onItem(int which) {
                         if (which == 0) {
@@ -7180,7 +7205,7 @@ public final class MainActivity extends Activity implements Runnable {
         String[] items = new String[] {
                 "当前网站权限\n" + (host.length() == 0 ? "请先打开网页" : host),
                 "密码库",
-                "书签与历史",
+                "书签与历史\n快捷入口；完整功能在主菜单",
                 "存储与数据",
                 "新建隐私窗口",
                 "退出时清理浏览数据\n不删除书签、密码、下载与脚本"
@@ -7197,7 +7222,9 @@ public final class MainActivity extends Activity implements Runnable {
                         else if (which == 1) showPasswordMenu(new Runnable() {
                             @Override public void run() { showPrivacyDataSettings(); }
                         });
-                        else if (which == 2) showBrowserLibrary();
+                        else if (which == 2) showBrowserLibrary(new Runnable() {
+                            @Override public void run() { showPrivacyDataSettings(); }
+                        });
                         else if (which == 3) showStoragePanel(MainActivity.this);
                         else if (which == 4) openPrivateWindow();
                         else {
@@ -7296,21 +7323,22 @@ public final class MainActivity extends Activity implements Runnable {
         int checked = 0;
         String current = homeOpenMode();
         for (int i = 0; i < modes.length; i++) if (modes[i].equals(current)) checked = i;
-        new AlertDialog.Builder(this).setTitle("每次打开").setSingleChoiceItems(labels, checked,
-                new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        dialog.dismiss();
-                        if (HomeOpenPolicy.OPEN_CUSTOM_URL.equals(modes[which])) {
-                            showCustomHomeUrlEditor(returnToCustomization);
-                            return;
-                        }
-                        restoreTabs = HomeOpenPolicy.KEEP_LAST.equals(modes[which]);
-                        prefs.edit().putString("home_open_mode", modes[which])
-                                .putBoolean("restore_tabs", restoreTabs).apply();
-                        toast(restoreTabs ? "下次启动将恢复上次内容" : "已设为打开主页");
-                        continueHomeOpenSettings(returnToCustomization);
-                    }
-                }).setNegativeButton("取消", back).setOnCancelListener(back).show();
+        showChoiceSheet("每次打开", "冷启动与新标签页", labels, checked,
+                new Runnable() {
+                    @Override public void run() { continueHomeOpenSettings(returnToCustomization); }
+                }, new ChoiceHandler() {
+            @Override public void onChoice(int which) {
+                if (HomeOpenPolicy.OPEN_CUSTOM_URL.equals(modes[which])) {
+                    showCustomHomeUrlEditor(returnToCustomization);
+                    return;
+                }
+                restoreTabs = HomeOpenPolicy.KEEP_LAST.equals(modes[which]);
+                prefs.edit().putString("home_open_mode", modes[which])
+                        .putBoolean("restore_tabs", restoreTabs).apply();
+                toast(restoreTabs ? "下次启动将恢复上次内容" : "已设为打开主页");
+                continueHomeOpenSettings(returnToCustomization);
+            }
+        });
     }
 
     private void showCustomHomeUrlEditor(final boolean returnToCustomization) {
@@ -7409,19 +7437,20 @@ public final class MainActivity extends Activity implements Runnable {
         labels[labels.length - 1] = "＋ 添加自定义搜索引擎";
         int checked = -1;
         for (int i = 0; i < values.length - 1; i++) if (values[i].equals(searchEngine)) checked = i;
-        new AlertDialog.Builder(this).setTitle("默认搜索引擎").setSingleChoiceItems(labels, checked, new DialogInterface.OnClickListener() {
-            @Override public void onClick(DialogInterface dialog, int which) {
+        showChoiceSheet("默认搜索引擎", "地址栏与主页共用", labels, checked,
+                new Runnable() {
+                    @Override public void run() { continueSettingsPanel(returnAction); }
+                }, new ChoiceHandler() {
+            @Override public void onChoice(int which) {
                 if (which == values.length - 1) {
-                    dialog.dismiss();
                     showCustomSearchEditor(null, returnAction);
                     return;
                 }
                 setSearchEngine(values[which]);
-                dialog.dismiss();
                 if (isHomeUrl(currentPageUrl)) showHome();
                 continueSettingsPanel(returnAction);
             }
-        }).setNegativeButton("取消", back).setOnCancelListener(back).show();
+        });
     }
 
     private void showCustomSearchList(final Runnable returnAction) {
@@ -7584,7 +7613,8 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showDownloadSettings() {
         String[] items = new String[] { "修改下载文件夹\n当前：" + DownloadDirectory.label(this),
-                "下载策略\n" + downloadPolicySummary(), "下载中心" };
+                "下载策略\n" + downloadPolicySummary(),
+                "打开下载中心\n与主菜单入口相同" };
         final Runnable returnHere = new Runnable() { @Override public void run() { showDownloadSettings(); } };
         showActionSheet("下载设置", "内置下载器与文件保存", items,
                 new int[] { BrowserIconView.STORAGE, BrowserIconView.SETTINGS, BrowserIconView.STORAGE },
@@ -7604,22 +7634,23 @@ public final class MainActivity extends Activity implements Runnable {
                 prefs.getBoolean("download_allow_roaming", false),
                 prefs.getBoolean("download_charging_only", false)
         };
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle("下载策略")
-                .setMultiChoiceItems(labels, checked, new DialogInterface.OnMultiChoiceClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which, boolean isChecked) { checked[which] = isChecked; }
-                })
-                .setPositiveButton("保存", new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
+        // 多选设置也走 sheet（C-05）：一行一个开关，勾掉即保存，避免"保存/取消"与其它设置页
+        // 两套语义。`checked` 已由 prefs 初始化，逐项写回即可。
+        int[] kinds = new int[labels.length];
+        for (int i = 0; i < labels.length; i++) kinds[i] = checked[i] ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF;
+        showActionSheet("下载策略", "勾选即保存", new String[] { labels[0], labels[1], labels[2] },
+                new int[] { BrowserIconView.DOWNLOAD, BrowserIconView.DOWNLOAD, BrowserIconView.DOWNLOAD },
+                kinds, null, returnAction, new SheetHandler() {
+                    @Override public void onItem(int which) {
+                        checked[which] = !checked[which];
                         prefs.edit().putBoolean("download_wifi_only", checked[0])
                                 .putBoolean("download_allow_roaming", checked[1])
                                 .putBoolean("download_charging_only", checked[2]).apply();
-                        toast("下载策略已更新");
-                        continueSettingsPanel(returnAction);
+                        toast(checked[which] ? "已开启：" + labels[which] : "已关闭：" + labels[which]);
+                        // The switch already flips in place; rebuilding the sheet would only
+                        // restart the open animation and lose the scroll position.
                     }
-                }).setNegativeButton("取消", new SettingsDialogReturn(returnAction))
-                .setOnCancelListener(new SettingsDialogReturn(returnAction)).create();
-        secureDialog(dialog);
-        dialog.show();
+                });
     }
 
     private String downloadStatusSummary(long id) {
@@ -10932,6 +10963,29 @@ public final class MainActivity extends Activity implements Runnable {
             window.getDecorView().setSystemUiVisibility(flags);
         }
         setImmersiveSystemBars(chromeHiddenByScroll);
+    }
+
+    /** Outcome callback for {@link #showChoiceSheet}. */
+    private interface ChoiceHandler { void onChoice(int index); }
+
+    /**
+     * 单选类设置统一走 sheet（C-05）。平台 AlertDialog 没有下拉关闭手势，视觉也与其它设置页
+     * 分裂；这里用「✓ 当前选择」标出现值，点一行即生效并回到调用方。
+     */
+    private void showChoiceSheet(String title, String subtitle, String[] labels, int checked,
+                                 final Runnable backAction, final ChoiceHandler handler) {
+        String[] rows = new String[labels.length];
+        for (int i = 0; i < labels.length; i++) {
+            boolean current = i == checked;
+            rows[i] = (current ? "✓ " : "") + labels[i] + (current ? "\n当前选择" : "");
+        }
+        int[] kinds = new int[labels.length];
+        java.util.Arrays.fill(kinds, SHEET_ROW_ACTION);
+        int[] icons = new int[labels.length];
+        java.util.Arrays.fill(icons, BrowserIconView.SETTINGS);
+        showActionSheet(title, subtitle, rows, icons, kinds, null, backAction, new SheetHandler() {
+            @Override public void onItem(int which) { handler.onChoice(which); }
+        });
     }
 
     private void refreshActiveSheetTheme() {
