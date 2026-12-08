@@ -117,6 +117,9 @@ final class Theme {
 
     static int muted(boolean dark) { return dark ? MUTED_DARK : MUTED_LIGHT; }
 
+    /** Placeholder text; kept separate from {@link #muted(boolean)} so it can be tuned per surface. */
+    static int hint(boolean dark) { return dark ? HINT_DARK : HINT_LIGHT; }
+
     static int accent(boolean dark) { return dark ? ACCENT_DARK : ACCENT_LIGHT; }
 
     /** Accent for text: darker than {@link #accent(boolean)} in the light theme so it clears AA. */

@@ -231,6 +231,9 @@ public final class MainActivity extends Activity implements Runnable {
     private String adPickToken;
     private String qrToken;
     private String errorToken;
+    // Inline find bar: the platform's find dialog is a system-drawn strip with no match counter.
+    private View findBar;
+    private TextView findCounter;
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private ExecutorService startupExecutor;
     private StartupDataLoader startupDataLoader;
@@ -6641,7 +6644,7 @@ public final class MainActivity extends Activity implements Runnable {
                 BrowserIconView.SPEED, BrowserIconView.SCRIPT, BrowserIconView.PLUS, BrowserIconView.APPEARANCE };
         showActionSheet("页面工具", currentHost(), items, icons, new SheetHandler() {
             @Override public void onItem(int which) {
-                if (which == 0) showFindDialog();
+                if (which == 0) showFindBar();
                 else if (which == 1) toggleReaderMode();
                 else if (which == 2) toggleReadAloud();
                 else if (which == 3) showPageInfo();
@@ -10023,44 +10026,130 @@ public final class MainActivity extends Activity implements Runnable {
             dialog.getWindow().addFlags(WindowManager.LayoutParams.FLAG_SECURE);
     }
 
-    private void showFindDialog() {
+    /**
+     * Inline find bar in place of {@code WebView.showFindDialog}: the platform strip has no match
+     * counter and no previous/next controls, and it looks nothing like the rest of the chrome.
+     */
+    private void showFindBar() {
         final WebView target = webView;
-        if (target == null) return;
+        if (target == null || !isNetworkPage(currentPageUrl)) {
+            toast("当前页面不能查找");
+            return;
+        }
+        if (findBar != null) {
+            dismissFindBar();
+            return;
+        }
+        final int surface = Theme.sheet(nightMode);
+        final int textColor = Theme.text(nightMode);
+        final int mutedColor = Theme.muted(nightMode);
+
+        LinearLayout bar = new LinearLayout(this);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(dp(8), dp(4), dp(4), dp(4));
+        bar.setBackground(roundRect(surface, 18));
+        bar.setElevation(dp(6));
+
         final EditText input = new EditText(this);
         input.setSingleLine(true);
-        input.setHint("输入要查找的内容");
-        input.setContentDescription("页面内查找内容");
+        input.setHint("页面内查找");
+        input.setHintTextColor(Theme.hint(nightMode));
+        input.setTextColor(textColor);
+        input.setTextSize(Theme.TEXT_BODY_SP);
+        input.setBackgroundColor(android.graphics.Color.TRANSPARENT);
         input.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        input.setPadding(dp(18), dp(8), dp(18), dp(8));
-        final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("页面内查找")
-                .setView(input)
-                .setPositiveButton("查找", null)
-                .setNegativeButton("取消", null)
-                .create();
-        dialog.setOnShowListener(new DialogInterface.OnShowListener() {
-            @Override public void onShow(DialogInterface ignored) {
-                dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View ignored) {
-                        String query = input.getText().toString().trim();
-                        if (query.length() == 0) {
-                            input.setError("请输入要查找的内容");
-                            return;
-                        }
-                        if (target != webView) {
-                            toast("页面已经变化，请重新查找");
-                            dialog.dismiss();
-                            return;
-                        }
-                        dialog.dismiss();
-                        target.clearMatches();
-                        target.findAllAsync(query);
-                        target.showFindDialog(query, false);
-                    }
-                });
+        input.setInputType(InputType.TYPE_CLASS_TEXT);
+        input.setPadding(dp(10), 0, dp(10), 0);
+        bar.addView(input, new LinearLayout.LayoutParams(0, dp(Theme.ICON_TARGET_DP), 1f));
+
+        findCounter = new TextView(this);
+        findCounter.setTextColor(mutedColor);
+        findCounter.setTextSize(12f);
+        findCounter.setSingleLine(true);
+        findCounter.setPadding(dp(6), 0, dp(6), 0);
+        findCounter.setContentDescription("匹配数量");
+        bar.addView(findCounter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        BrowserIconView previous = iconButton(BrowserIconView.BACK, "上一个匹配");
+        previous.setTintColor(textColor);
+        bar.addView(previous, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
+        BrowserIconView next = iconButton(BrowserIconView.FORWARD, "下一个匹配");
+        next.setTintColor(textColor);
+        bar.addView(next, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
+        BrowserIconView close = iconButton(BrowserIconView.CLOSE, "关闭查找");
+        close.setTintColor(textColor);
+        bar.addView(close, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
+
+        target.setFindListener(new WebView.FindListener() {
+            @Override public void onFindResultReceived(int activeMatchOrdinal, int numberOfMatches,
+                                                      boolean isDoneCounting) {
+                if (findCounter == null) return;
+                if (numberOfMatches <= 0) {
+                    findCounter.setText(isDoneCounting ? "无匹配" : "");
+                } else {
+                    findCounter.setText(Math.max(1, activeMatchOrdinal) + "/" + numberOfMatches);
+                }
             }
         });
-        dialog.show();
+
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence value, int start, int count, int after) { }
+
+            @Override public void onTextChanged(CharSequence value, int start, int before, int count) { }
+
+            @Override public void afterTextChanged(android.text.Editable value) {
+                if (target != webView) return;
+                String query = value == null ? "" : value.toString().trim();
+                if (query.length() == 0) {
+                    target.clearMatches();
+                    if (findCounter != null) findCounter.setText("");
+                    return;
+                }
+                target.findAllAsync(query);
+            }
+        });
+        input.setOnEditorActionListener(new TextView.OnEditorActionListener() {
+            @Override public boolean onEditorAction(TextView v, int actionId, KeyEvent event) {
+                if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_DONE ||
+                        (event != null && event.getKeyCode() == KeyEvent.KEYCODE_ENTER)) {
+                    target.findNext(true);
+                    return true;
+                }
+                return false;
+            }
+        });
+        previous.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (target == webView) target.findNext(false); }
+        });
+        next.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { if (target == webView) target.findNext(true); }
+        });
+        close.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) { dismissFindBar(); }
+        });
+
+        FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP);
+        params.setMargins(dp(8), dp(8), dp(8), 0);
+        webContainer.addView(bar, params);
+        findBar = bar;
+        input.requestFocus();
+        showKeyboardFor(input);
+        toast("输入内容开始查找，回车跳到下一个");
+    }
+
+    private void dismissFindBar() {
+        if (findBar == null) return;
+        if (webView != null) {
+            webView.clearMatches();
+            try { webView.setFindListener(null); } catch (RuntimeException ignored) { }
+        }
+        webContainer.removeView(findBar);
+        findBar = null;
+        findCounter = null;
+        hideKeyboard();
     }
 
     private void sharePage() {
@@ -11164,7 +11253,14 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void hideKeyboard() {
         InputMethodManager manager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
-        if (manager != null) manager.hideSoftInputFromWindow(addressBar.getWindowToken(), 0);
+        View token = addressBar != null ? addressBar : rootFrame;
+        if (manager != null && token != null) manager.hideSoftInputFromWindow(token.getWindowToken(), 0);
+    }
+
+    private void showKeyboardFor(View view) {
+        if (view == null) return;
+        InputMethodManager manager = (InputMethodManager) getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (manager != null) manager.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT);
     }
 
     private void finishFileChooser(Uri[] result) {
@@ -11782,6 +11878,8 @@ public final class MainActivity extends Activity implements Runnable {
             return;
         } else if (activeOverlay != null) {
             navigateOverlayBack();
+        } else if (findBar != null) {
+            dismissFindBar();
         } else if (addressBar != null && addressBar.hasFocus()) {
             // Editing the address bar is a mode: back leaves it instead of navigating the page.
             // Without this branch a half-typed URL plus back closes the tab or the browser.
