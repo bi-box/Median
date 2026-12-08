@@ -686,6 +686,9 @@ javac -encoding UTF-8 --release 17 -d "$TMP" \
   app/src/main/java/com/xinyv/median/Theme.java \
   tools/tests/ThemeContrastSelfTest.java
 java -cp "$TMP" com.xinyv.median.ThemeContrastSelfTest
+# 只编译测试本身：它直接读 BrowserIconView.java 源码校验图标编码表（该类依赖 android.view.View）
+javac -encoding UTF-8 --release 17 -d "$TMP" tools/tests/BrowserIconPathSelfTest.java
+java -cp "$TMP" com.xinyv.median.BrowserIconPathSelfTest
 bash tools/tests/userscript_js_syntax_test.sh
 
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then

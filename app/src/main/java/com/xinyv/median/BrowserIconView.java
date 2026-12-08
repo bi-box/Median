@@ -5,7 +5,6 @@ package com.xinyv.median;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -20,18 +19,25 @@ final class BrowserIconView extends View {
             DOWNLOAD = 18, SETTINGS = 19, BOOKMARK = 20, HISTORY = 21,
             APPEARANCE = 22, COOKIE = 23, STARTUP = 24, DELETE = 25, CLEAN = 26,
             QR = 27;
+    // Appended so the indices above (referenced as literals nowhere, but fixed by
+    // MainActivity's icon mapping and by DATA) never shift.
+    static final int LOCK = 28, WARN = 29, PRIVATE = 30, PAGE_TOOLS = 31;
 
     private static final String ALPHABET =
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    /* M/L: one point, C: three points, Z: close. Coordinates use a signed 1/100 grid. */
+    /* M/L: one point, C: three points, Z: close. Coordinates use a signed 1/100 grid.
+       Index == icon constant, so entries must never be reordered and gaps stay as null.
+       HOME/RELOAD were redrawn: below 54dp the old strings lost the house's bottom edge (reading
+       as "back to top") and drew the reload arrow as an open ring with an inward hook (reading as
+       a stopwatch). LOCK/WARN/PRIVATE/PAGE_TOOLS are appended after QR so no index shifts. */
     private static final String[] DATA = {
         null,
         "MMgL0gMMgLeOMMgLey",
         "MMgL0gM0gLiOM0gLiy",
-        "MHeLgIL5eMOaLO2Ly2Lya",
+        "MHiLgKL5iMOiLO3Ly3LyiMa3LapLmpLm3",
         null,
         "MLRL1RMLgL1gMLvL1v",
-        "M0SCoFPKKeCFxb7txL0qM0SL0jLkd",
+        "MgNCpNwTybC1jxspwCi1Z0TtCMnLeQXMeILsNLeSZ",
         "MgFCsM1M3NL0lCx1k8g_Cc8P1MlLJNCUMYJgF",
         "McMCnMwVwgCwrn0c0CR0IrIgCIVRMcMMosL37",
         "MPPLxxMxPLPx",
@@ -52,7 +58,11 @@ final class BrowserIconView extends View {
         "M0SCoFPKKeCFxb7txC2r5g0SMgELgi",
         "MQTLwTLw5LQ5ZMKLL2LMZELnEMabLawMmbLmw",
         "MO0LtMMJrLY4MNkLf0M0LL1MM4YL5Z",
-        null
+        null,
+        "MXZCXUbQgQClQpUpYMPYLxYLxyLPyZMgiLgo",
+        "MgKL50LH0ZMgZLglMgsLgu",
+        "MHhL5hMTgCUSaLgLCmLsStgMciLkiMWnCZnbpbsCbwZyWyCSyQwQsCQpSnVnZMqnCunwpwsCwwuyqyCnylwlsClpnnqnZ",
+        "MPJLlJLxVLx3LP3ZMlJMlVLxVMWfLqfMgbLgjMWtLqtMlpLlx"
     };
     private static final Path[] PATHS = new Path[DATA.length];
     private static final Typeface BOLD = Typeface.create("sans", Typeface.BOLD);
@@ -65,7 +75,16 @@ final class BrowserIconView extends View {
     private int count = 1;
     private String countText = "1";
     private boolean active;
-    private int tintColor = Color.rgb(60, 64, 67);
+    /** Chrome foreground fallback; applyChromeTheme overrides it through {@link #setTintColor}. */
+    private static final int DEFAULT_TINT = 0xFF3C4043;
+    /** Selected/active accent, same value the old inline literal used. */
+    private static final int DEFAULT_ACTIVE_TINT = 0xFF1A73E8;
+    /** Pressed-halo alpha (12%). Derived per tint so a dark-theme foreground gets a light halo. */
+    private static final int PRESSED_ALPHA = 0x1F;
+    private int tintColor = DEFAULT_TINT;
+    private int activeColor = DEFAULT_ACTIVE_TINT;
+    private int pressedColor = pressedHalo(DEFAULT_TINT);
+    private int pressedActiveColor = pressedHalo(DEFAULT_ACTIVE_TINT);
 
     BrowserIconView(Context context, int icon) {
         super(context);
@@ -82,7 +101,14 @@ final class BrowserIconView extends View {
 
     void setIcon(int value) { if (icon != value) { icon = value; invalidate(); } }
     void setActive(boolean value) { if (active != value) { active = value; invalidate(); } }
-    void setTintColor(int value) { if (tintColor != value) { tintColor = value; invalidate(); } }
+    void setTintColor(int value) {
+        if (tintColor == value) return;
+        tintColor = value;
+        // The halo must follow the tint: a fixed #5F6368 halo is invisible over the dark chrome
+        // (#0A0D12) while a near-white foreground needs a light one.
+        pressedColor = pressedHalo(value);
+        invalidate();
+    }
 
     void setCount(int value) {
         if (count == value) return;
@@ -96,10 +122,10 @@ final class BrowserIconView extends View {
         float cx = width * .5f, cy = height * .5f;
         if (isPressed()) {
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(active ? 0x263b7bd5 : 0x1f5f6368);
+            paint.setColor(active ? pressedActiveColor : pressedColor);
             canvas.drawCircle(cx, cy, size * .38f, paint);
         }
-        paint.setColor(active ? Color.rgb(26, 115, 232) : tintColor);
+        paint.setColor(active ? activeColor : tintColor);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(Math.max(minimumStrokeWidth, size * .044f));
         if (icon == TABS) {
@@ -178,5 +204,8 @@ final class BrowserIconView extends View {
     }
 
     private static float value(char encoded) { return (ALPHABET.indexOf(encoded) - 32) * .01f; }
+
+    private static int pressedHalo(int color) { return (color & 0x00FFFFFF) | (PRESSED_ALPHA << 24); }
+
     private int dp(float value) { return Math.round(value * density); }
 }

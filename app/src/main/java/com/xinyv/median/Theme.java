@@ -17,9 +17,17 @@ package com.xinyv.median;
 final class Theme {
 
     // ---- Accent -------------------------------------------------------------------------
-    /** Interactive/filled accent. 4.52:1 on {@link #SURFACE_LIGHT}, 6.5:1 on {@link #BACKGROUND_DARK}. */
+    /**
+     * Filled/interactive accent: 3.59:1 on {@link #BACKGROUND_LIGHT}, which is enough for a filled
+     * button or a progress bar but not for text. Use {@link #ACCENT_TEXT_LIGHT} for accent-coloured
+     * labels.
+     */
     static final int ACCENT_LIGHT = 0xFF3B82F6;
     static final int ACCENT_DARK = 0xFF60A5FA;
+    /** Accent as small/bold text: 6.54:1 on light background, 5.85:1 on a selected tile. */
+    static final int ACCENT_TEXT_LIGHT = 0xFF1D4ED8;
+    /** 7.65:1 on {@link #BACKGROUND_DARK}. */
+    static final int ACCENT_TEXT_DARK = 0xFF60A5FA;
     /** Translucent accent used for a "selected" row background. */
     static final int ACCENT_SELECTED_LIGHT = 0x1F3B82F6;
     static final int ACCENT_SELECTED_DARK = 0x3360A5FA;
@@ -110,6 +118,9 @@ final class Theme {
     static int muted(boolean dark) { return dark ? MUTED_DARK : MUTED_LIGHT; }
 
     static int accent(boolean dark) { return dark ? ACCENT_DARK : ACCENT_LIGHT; }
+
+    /** Accent for text: darker than {@link #accent(boolean)} in the light theme so it clears AA. */
+    static int accentText(boolean dark) { return dark ? ACCENT_TEXT_DARK : ACCENT_TEXT_LIGHT; }
 
     static int accentSelected(boolean dark) { return dark ? ACCENT_SELECTED_DARK : ACCENT_SELECTED_LIGHT; }
 
