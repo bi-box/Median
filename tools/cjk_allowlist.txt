@@ -14,3 +14,13 @@ app/src/main/java/com/xinyv/median/LogoMarkup.java  # Logo 标记解析/渲染�
 app/src/main/java/com/xinyv/median/MediaResourceSniffer.java  # 媒体类型判定值 kind 同时是 MainActivity 列表显示文本；静态类无 Context，改资源需动 MainActivity
 app/src/main/java/com/xinyv/median/QrScannerPage.java  # 扫码页 HTML/JS（静态生成、无 Context），失败提示在 WebView 内渲染
 app/src/main/java/com/xinyv/median/TlsInspector.java  # TLS 诊断报告格式化器（静态、无 Context），文本由 MainActivity 的 sheet 展示
+# r6 批 2 / G-17（W3）：空 catch 里新增的 `if (BuildConfig.DEBUG) Log.w(TAG, "<动作>失败", e)` 文案。
+# 理由统一：这些字面量只进 logcat（开发者诊断），不进用户界面，因此不属于 E-19「用户可见文案外置」的范围；
+# 用「以失败结尾」的定点正则登记，避免行号漂移，也避免放过同文件里其他形态的中文字面量。
+app/src/main/java/com/xinyv/median/BookmarkFolderStore.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
+app/src/main/java/com/xinyv/median/DownloadCenterActivity.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
+app/src/main/java/com/xinyv/median/PrivateActivity.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
+app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
+app/src/main/java/com/xinyv/median/HomeImageStore.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
+app/src/main/java/com/xinyv/median/DownloadDirectory.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
