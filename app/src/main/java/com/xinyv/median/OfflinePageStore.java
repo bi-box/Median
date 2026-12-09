@@ -6,6 +6,7 @@ package com.xinyv.median;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.util.Log;
 import android.webkit.ValueCallback;
 import android.webkit.WebView;
 
@@ -19,6 +20,8 @@ import java.util.List;
 
 /** Bounded local MHTML archive index. Page bytes never leave the device. */
 final class OfflinePageStore {
+    private static final String TAG = "OfflinePageStore";
+
     interface Callback { void onComplete(Entry entry, Exception error); }
 
     static final class Entry implements Cloneable {
@@ -146,7 +149,9 @@ final class OfflinePageStore {
                 value.put("url", entry.url);
                 value.put("createdAt", entry.createdAt);
                 array.put(value);
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "序列化离线页面失败", ignored);
+            }
         }
         prefs.edit().putString("items", array.toString()).apply();
     }

@@ -4,6 +4,7 @@
 package com.xinyv.median;
 
 import android.os.Handler;
+import android.util.Log;
 import android.webkit.CookieManager;
 import android.webkit.WebView;
 
@@ -30,6 +31,8 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 /** Owns privileged userscript requests, cookie operations and their Activity lifetime. */
 final class UserScriptNetwork {
+    private static final String TAG = "UserScriptNetwork";
+
     private static final int SCRIPT_XHR_MAX_REQUEST_BYTES = 4 * 1024 * 1024;
     private static final int SCRIPT_XHR_MAX_RESPONSE_BYTES = 16 * 1024 * 1024;
     private static final int SCRIPT_XHR_MAX_RESPONSE_HEADERS = 128 * 1024;
@@ -403,7 +406,9 @@ final class UserScriptNetwork {
 
     private JSONObject errorPayload(Exception error) {
         JSONObject payload = new JSONObject();
-        try { payload.put("error", ErrorText.message(error, 180)); } catch (Exception ignored) {}
+        try { payload.put("error", ErrorText.message(error, 180)); } catch (Exception ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "序列化错误信息失败", ignored);
+        }
         return payload;
     }
 
@@ -418,7 +423,9 @@ final class UserScriptNetwork {
                 String js = "(function(){var d=window[" + JSONObject.quote(objectName) + "];if(d&&typeof d.dispatch==='function')d.dispatch(" +
                         JSONObject.quote(token) + "," + JSONObject.quote(callbackId) + "," + JSONObject.quote(event) + "," +
                         (payload == null ? "{}" : payload.toString()) + ");})();";
-                try { source.evaluateJavascript(js, null); } catch (RuntimeException ignored) {}
+                try { source.evaluateJavascript(js, null); } catch (RuntimeException ignored) {
+                    if (BuildConfig.DEBUG) Log.w(TAG, "注入脚本回调失败", ignored);
+                }
             }
         });
     }
@@ -450,7 +457,9 @@ final class UserScriptNetwork {
                 String trimmed = part.trim();
                 if (!trimmed.toLowerCase(Locale.US).startsWith("charset=")) continue;
                 String name = trimmed.substring(8).trim().replace("\"", "");
-                try { charset = Charset.forName(name); } catch (Exception ignored) {}
+                try { charset = Charset.forName(name); } catch (Exception ignored) {
+                    if (BuildConfig.DEBUG) Log.w(TAG, "解析响应字符集失败", ignored);
+                }
                 break;
             }
         }

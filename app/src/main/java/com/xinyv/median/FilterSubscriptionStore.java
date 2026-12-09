@@ -9,6 +9,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
 import android.util.AtomicFile;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -30,6 +31,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 /** HTTPS filter subscriptions with bounded downloads and atomic on-disk replacement. */
 final class FilterSubscriptionStore {
+    private static final String TAG = "FilterSubscriptionStore";
+
     static final class Subscription implements Cloneable {
         String id;
         String name;
@@ -155,6 +158,7 @@ final class FilterSubscriptionStore {
                 total += bytes.length;
                 result.add(new String(bytes, UTF8));
             } catch (Exception ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "读取过滤订阅文件失败", ignored);
             }
         }
         return result;
@@ -366,6 +370,7 @@ final class FilterSubscriptionStore {
                 object.put("error", item.error);
                 array.put(object);
             } catch (Exception ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "序列化过滤订阅失败", ignored);
             }
         }
         prefs.edit().putString(KEY, array.toString()).apply();

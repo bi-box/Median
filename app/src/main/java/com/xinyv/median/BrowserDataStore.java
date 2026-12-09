@@ -6,6 +6,7 @@ package com.xinyv.median;
 import android.content.Context;
 import android.os.Handler;
 import android.util.AtomicFile;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -25,6 +26,8 @@ import java.util.Locale;
  * Reads never touch disk after construction and navigation never waits for a write.
  */
 final class BrowserDataStore {
+    private static final String TAG = "BrowserDataStore";
+
     static final class Bookmark {
         final String title;
         final String url;
@@ -344,7 +347,9 @@ final class BrowserDataStore {
             root.put("version", 2);
             root.put("type", "median-bookmarks");
             root.put("bookmarks", bookmarkArray);
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "序列化书签数据失败", ignored);
+        }
         return root.toString();
     }
 
@@ -510,7 +515,9 @@ final class BrowserDataStore {
             root.put("history", historyArray);
             root.put("session", sessionArray);
             root.put("sessionIndex", selectedIndex);
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "序列化浏览数据失败", ignored);
+        }
         return root;
     }
 

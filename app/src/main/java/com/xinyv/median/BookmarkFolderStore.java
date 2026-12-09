@@ -5,6 +5,7 @@ package com.xinyv.median;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -21,6 +22,8 @@ import java.util.UUID;
 
 /** Hierarchical bookmark folders; bookmark content remains in BrowserDataStore. */
 final class BookmarkFolderStore {
+    private static final String TAG = "BookmarkFolderStore";
+
     static final String ROOT = "";
 
     static final class Folder {
@@ -198,7 +201,9 @@ final class BookmarkFolderStore {
             }
             for (Map.Entry<String, String> item : bookmarkParents.entrySet()) parents.put(item.getKey(), item.getValue());
             root.put("version", 1).put("folders", list).put("bookmarkParents", parents);
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "序列化文件夹数据失败", ignored);
+        }
         return root.toString();
     }
 

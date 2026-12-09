@@ -8,7 +8,7 @@ trap 'rm -rf "$TMP"' EXIT
 mkdir -p "$TMP/src/android/content" "$TMP/src/android/os" "$TMP/src/android/util" "$TMP/src/org/json" "$TMP/src/com/xinyv/median" "$TMP/classes"
 cat > "$TMP/src/com/xinyv/median/BuildConfig.java" <<'JAVA'
 package com.xinyv.median;
-public final class BuildConfig { public static final String VERSION_NAME = "2.4.0"; }
+public final class BuildConfig { public static final String VERSION_NAME = "2.4.0"; public static final boolean DEBUG = true; }  /* G-17: catch 里的 Log.w 需要 DEBUG */
 JAVA
 cat > "$TMP/src/android/content/Context.java" <<'JAVA'
 package android.content;
@@ -30,6 +30,18 @@ public interface SharedPreferences {
         void apply();
         boolean commit();
     }
+}
+JAVA
+cat > "$TMP/src/android/util/Log.java" <<'JAVA'
+package android.util;
+/* G-17：UserScriptStore 的 catch 现在打 BuildConfig.DEBUG 守卫的日志，只补最小同名存根。 */
+public final class Log {
+    public static int w(String tag, String message) { return 0; }
+    public static int w(String tag, String message, Throwable error) { return 0; }
+    public static int e(String tag, String message) { return 0; }
+    public static int e(String tag, String message, Throwable error) { return 0; }
+    public static int d(String tag, String message) { return 0; }
+    public static int i(String tag, String message) { return 0; }
 }
 JAVA
 cat > "$TMP/src/android/util/AtomicFile.java" <<'JAVA'
@@ -315,6 +327,7 @@ javac -encoding UTF-8 --release 17 -d "$TMP/classes" \
   "$TMP/src/android/content/Context.java" \
   "$TMP/src/android/content/SharedPreferences.java" \
   "$TMP/src/android/util/AtomicFile.java" \
+  "$TMP/src/android/util/Log.java" \
   "$TMP/src/android/os/Looper.java" \
   "$TMP/src/android/os/HandlerThread.java" \
   "$TMP/src/android/os/Handler.java" \

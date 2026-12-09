@@ -34,6 +34,7 @@ import android.os.SystemClock;
 import android.provider.MediaStore;
 import android.provider.DocumentsContract;
 import android.util.AtomicFile;
+import android.util.Log;
 import android.webkit.CookieManager;
 
 import org.json.JSONArray;
@@ -68,6 +69,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * manual pause, process restart or transient failure does not discard completed data.
  */
 public final class AdaptiveDownloadService extends Service {
+    private static final String TAG = "AdaptiveDownloadService";
+
     static final String ACTION_DOWNLOAD = "com.xinyv.median.action.ADAPTIVE_DOWNLOAD";
     static final String ACTION_PAUSE = "com.xinyv.median.action.PAUSE_ADAPTIVE_DOWNLOAD";
     static final String ACTION_RESUME = "com.xinyv.median.action.RESUME_ADAPTIVE_DOWNLOAD";
@@ -678,7 +681,9 @@ public final class AdaptiveDownloadService extends Service {
                         task.filename = cursor.getString(0);
                         store.updateMetadata(task.id, task.filename, task.mime);
                     }
-                } catch (RuntimeException ignored) {}
+                } catch (RuntimeException ignored) {
+                    if (BuildConfig.DEBUG) Log.w(TAG, "读取下载文件名失败", ignored);
+                }
                 control.check();
                 return uri;
             } catch (Throwable error) {
@@ -863,7 +868,9 @@ public final class AdaptiveDownloadService extends Service {
                 if (stat > size) size = stat;
                 descriptor.close();
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "读取文件大小失败", ignored);
+        }
         final long recoveredSize = size;
         final Uri recoveredUri = uri;
         control.complete(new Runnable() {
@@ -903,7 +910,9 @@ public final class AdaptiveDownloadService extends Service {
                 if (stat > size) size = stat;
                 descriptor.close();
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "读取待发布文件大小失败", ignored);
+        }
         final long recoveredSize = size;
         final long expectedSize = expected;
         final Uri recoveredUri = uri;
@@ -936,11 +945,15 @@ public final class AdaptiveDownloadService extends Service {
             try (Cursor cursor = getContentResolver().query(uri,
                     new String[] { DocumentsContract.Document.COLUMN_SIZE }, null, null, null)) {
                 if (cursor != null && cursor.moveToFirst() && !cursor.isNull(0)) size = cursor.getLong(0);
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "查询文件大小失败", ignored);
+            }
             if (size < 0L) try (android.os.ParcelFileDescriptor descriptor =
                     getContentResolver().openFileDescriptor(uri, "r")) {
                 if (descriptor != null) size = descriptor.getStatSize();
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "打开文件描述符读取大小失败", ignored);
+            }
             // A cloud provider may not expose size; count only during crash recovery.
             if (size < 0L) try (InputStream input = getContentResolver().openInputStream(uri)) {
                 if (input == null) return false;
@@ -1044,7 +1057,9 @@ public final class AdaptiveDownloadService extends Service {
                 boolean sameOrigin = NetworkSecurity.sameOrigin(original, current);
                 String cookie = "";
                 try { cookie = value(CookieManager.getInstance().getCookie(current.toString())); }
-                catch (RuntimeException ignored) {}
+                catch (RuntimeException ignored) {
+                    if (BuildConfig.DEBUG) Log.w(TAG, "读取 Cookie 失败", ignored);
+                }
                 if (sameOrigin && cookie.length() == 0) cookie = task.cookie;
                 if (cookie.length() > 0) connection.setRequestProperty("Cookie", cookie);
                 for (Map.Entry<String, String> header : task.headers.entrySet()) {
@@ -1088,7 +1103,9 @@ public final class AdaptiveDownloadService extends Service {
                 for (String cookie : header.getValue())
                     if (cookie != null && cookie.length() > 0) manager.setCookie(url.toString(), cookie);
             }
-        } catch (RuntimeException ignored) {}
+        } catch (RuntimeException ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "写入 Cookie 失败", ignored);
+        }
     }
 
     private File partialDirectory() {
@@ -1116,7 +1133,9 @@ public final class AdaptiveDownloadService extends Service {
 
     private static void deleteStateFile(File file) {
         if (file == null) return;
-        try { new AtomicFile(file).delete(); } catch (RuntimeException ignored) {}
+        try { new AtomicFile(file).delete(); } catch (RuntimeException ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "删除下载状态文件失败", ignored);
+        }
         deleteQuietly(new File(file.getAbsolutePath() + ".tmp"));
     }
 
@@ -1129,7 +1148,9 @@ public final class AdaptiveDownloadService extends Service {
                 locks.wakeLock.setReferenceCounted(false);
                 locks.renewIfDue(SystemClock.elapsedRealtime());
             }
-        } catch (RuntimeException ignored) {}
+        } catch (RuntimeException ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "创建唤醒锁失败", ignored);
+        }
         return locks;
     }
 
@@ -1240,7 +1261,9 @@ public final class AdaptiveDownloadService extends Service {
     }
 
     private static void deleteQuietly(File file) {
-        if (file != null && file.exists()) try { file.delete(); } catch (RuntimeException ignored) {}
+        if (file != null && file.exists()) try { file.delete(); } catch (RuntimeException ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "删除文件失败", ignored);
+        }
     }
 
     private static String value(String value) { return value == null ? "" : value; }
@@ -1380,7 +1403,9 @@ public final class AdaptiveDownloadService extends Service {
                             NetworkSecurity.isCredentialHeader(name) || "user-agent".equalsIgnoreCase(name)) continue;
                     target.put(name, headerValue);
                 }
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "解析请求头 JSON 失败", ignored);
+            }
         }
     }
 
@@ -1458,7 +1483,9 @@ public final class AdaptiveDownloadService extends Service {
                 if (wakeLock.isHeld()) wakeLock.release();
                 wakeLock.acquire(WAKE_LOCK_TIMEOUT_MS);
                 nextRenewAt = now + WAKE_LOCK_RENEW_MS;
-            } catch (RuntimeException ignored) {}
+            } catch (RuntimeException ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "续期唤醒锁失败", ignored);
+            }
         }
         void release() {
             try { if (wakeLock != null && wakeLock.isHeld()) wakeLock.release(); } catch (RuntimeException ignored) {}

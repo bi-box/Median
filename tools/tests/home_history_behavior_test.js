@@ -50,6 +50,7 @@ import java.net.URI;
 public final class HomeHistoryRegression extends CallbackBase {
     static final String HOME_URL="https://median.invalid/", NETWORK="https://search.example/?q=first";
     static final String TOKEN="home-token-\\"quoted\\\\value";
+    static final String TAG="MainActivity";  // G-17：切片里的 Log.w 需要 MainActivity 的 TAG
     WebView webView=new WebView();
     final Set<WebView> owned=new HashSet<>(),trustedHomeViews=new HashSet<>(),customHomeViews=new HashSet<>();
     final Map<WebView,String> startedPageUrls=new HashMap<>(),renderedHomeKeys=new HashMap<>(),pageHosts=new HashMap<>();
@@ -245,6 +246,10 @@ class View{interface OnFocusChangeListener{void onFocusChange(View view,boolean 
 class EditText{String text="";int selections;View.OnFocusChangeListener listener;void setOnFocusChangeListener(View.OnFocusChangeListener value){listener=value;}void setText(String value){text=value;}String getText(){return text;}void selectAll(){selections++;}}
 class Motion{static void focusPill(Object pill,boolean focused,boolean reduced){}}
 class JSONObject{static String quote(String value){return "\\\""+value.replace("\\\\","\\\\\\\\").replace("\\\"","\\\\\\\"")+"\\\"";}}
+// G-17：被逐字切片的 MainActivity 现在带 BuildConfig.DEBUG 守卫的 Log.w，最小同名存根即可，
+// 不改切片逻辑与断言（DEBUG=true 让日志分支真的执行）。
+class BuildConfig{static final boolean DEBUG=true;}
+class Log{static int w(String tag,String message){return 0;}static int w(String tag,String message,Throwable error){return 0;}static int e(String tag,String message){return 0;}static int e(String tag,String message,Throwable error){return 0;}static int d(String tag,String message){return 0;}static int i(String tag,String message){return 0;}}
 class UrlCleaner{static boolean isInternalPage(String value,String host){try{URI uri=URI.create(value);return "https".equalsIgnoreCase(uri.getScheme())&&host.equalsIgnoreCase(uri.getHost())&&(uri.getPort()==-1||uri.getPort()==443)&&uri.getUserInfo()==null&&(uri.getPath().isEmpty()||uri.getPath().equals("/"))&&uri.getQuery()==null;}catch(Exception e){return false;}}}
 `);
 function run(name, arguments_) {

@@ -145,6 +145,22 @@ ${extract('    private void onStartupDataReady()')}
  static final class Prefs implements SharedPreferences {String saved;int writes,removes;public Editor edit(){return new Edit();}private final class Edit implements SharedPreferences.Editor {public Editor putString(String k,String v){check(NavigationConnectionHints.PREF_CONNECTION_HINTS.equals(k),"preference key preserved");saved=v;writes++;return this;}public Editor remove(String k){check(NavigationConnectionHints.PREF_CONNECTION_HINTS.equals(k),"clear uses existing preference key");saved=null;removes++;return this;}public void apply(){}}}
 }
 `);
+// G-17：真实 NavigationConnectionHints 现在在 catch 里打 BuildConfig.DEBUG 守卫的 Log.w，
+// 这两个符号必须能编过；DEBUG=true 让日志分支真的执行。
+save('android/util/Log.java', `package android.util;
+public final class Log {
+ public static int w(String tag, String message) { return 0; }
+ public static int w(String tag, String message, Throwable error) { return 0; }
+ public static int e(String tag, String message) { return 0; }
+ public static int e(String tag, String message, Throwable error) { return 0; }
+ public static int d(String tag, String message) { return 0; }
+ public static int d(String tag, String message, Throwable error) { return 0; }
+ public static int i(String tag, String message) { return 0; }
+ public static int i(String tag, String message, Throwable error) { return 0; }
+}`);
+save('com/xinyv/median/BuildConfig.java', `package com.xinyv.median;
+public final class BuildConfig { public static final boolean DEBUG = true; }
+`);
 function run(name,args){const executable=jdk?path.join(jdk,'bin',name+(process.platform==='win32'?'.exe':'')):name;const r=cp.spawnSync(executable,args,{encoding:'utf8',windowsHide:true});if(r.stdout)process.stdout.write(r.stdout);if(r.stderr)process.stderr.write(r.stderr);if(r.error||r.status!==0)throw r.error||new Error(name+' exit '+r.status);}
 run('javac',['-encoding','UTF-8','--release','17','-d',out,...files,
  path.join(project,'app/src/main/java/com/xinyv/median/NavigationConnectionHints.java'),

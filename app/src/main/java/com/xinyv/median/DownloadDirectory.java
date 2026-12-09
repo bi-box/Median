@@ -17,10 +17,13 @@ import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.provider.DocumentsContract;
+import android.util.Log;
 import android.widget.Toast;
 
 /** Device-local SAF permission and destination; never exported as a portable setting. */
 final class DownloadDirectory {
+    private static final String TAG = "DownloadDirectory";
+
     private static final String PREFS = "median_download_directory";
     private static final String TREE = "tree_uri";
     private static final String NAME = "display_name";
@@ -118,7 +121,9 @@ final class DownloadDirectory {
                 throw new IllegalStateException(context.getString(R.string.downloads_directory_error_save_failed));
         } catch (Exception error) {
             if (!alreadyGranted) try { context.getContentResolver().releasePersistableUriPermission(tree, flags); }
-            catch (RuntimeException ignored) {}
+            catch (RuntimeException ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "释放目录授权失败", ignored);
+            }
             throw error;
         }
         // Keep old grants: completed files in previous folders must remain readable.

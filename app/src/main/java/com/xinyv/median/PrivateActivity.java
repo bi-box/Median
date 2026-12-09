@@ -14,6 +14,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Process;
+import android.util.Log;
 import android.view.Gravity;
 import android.view.KeyEvent;
 import android.view.View;
@@ -58,6 +59,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  * cookie/database directory and is erased when the task closes.
  */
 public final class PrivateActivity extends Activity {
+    private static final String TAG = "PrivateActivity";
+
     private static final int FILE_CHOOSER_REQUEST = 501;
     private static final String HOME = "https://median-private.invalid/";
     private static final long INITIAL_NAVIGATION_ACK_MS = 450L;
@@ -560,7 +563,9 @@ public final class PrivateActivity extends Activity {
             if ("baidu".equals(engine)) loadNetworkUrl("https://www.baidu.com/s?wd=" + encoded);
             else if ("bing".equals(engine)) loadNetworkUrl("https://www.bing.com/search?q=" + encoded);
             else loadNetworkUrl("https://www.google.com/search?q=" + encoded);
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "构建搜索地址失败", ignored);
+        }
     }
 
     private void loadNetworkUrl(String url) {
@@ -678,7 +683,9 @@ public final class PrivateActivity extends Activity {
         if (requestCode == FILE_CHOOSER_REQUEST && fileChooserCallback != null) {
             Uri[] result = null;
             try { result = WebChromeClient.FileChooserParams.parseResult(resultCode, data); }
-            catch (RuntimeException ignored) {}
+            catch (RuntimeException ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "解析文件选择结果失败", ignored);
+            }
             WebView chooserView = fileChooserView;
             String current = chooserView == null ? null : chooserView.getUrl();
             if (chooserView == null || chooserView != webView || activityDestroyed ||
@@ -692,7 +699,9 @@ public final class PrivateActivity extends Activity {
         fileChooserCallback = null;
         fileChooserView = null;
         fileChooserDocumentUrl = "";
-        if (callback != null) try { callback.onReceiveValue(result); } catch (RuntimeException ignored) {}
+        if (callback != null) try { callback.onReceiveValue(result); } catch (RuntimeException ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "回传文件选择结果失败", ignored);
+        }
     }
 
     private void handlePrivateBack() {
@@ -787,6 +796,8 @@ public final class PrivateActivity extends Activity {
             WebViewDatabase database = WebViewDatabase.getInstance(this);
             database.clearHttpAuthUsernamePassword();
             database.clearFormData();
-        } catch (RuntimeException ignored) {}
+        } catch (RuntimeException ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "清除隐私配置数据失败", ignored);
+        }
     }
 }

@@ -11,6 +11,7 @@ import android.graphics.Matrix;
 import android.media.ExifInterface;
 import android.net.Uri;
 import android.util.AtomicFile;
+import android.util.Log;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -20,6 +21,8 @@ import java.io.InputStream;
 
 /** Bounded, app-private storage for optional home wallpaper and logo images. */
 final class HomeImageStore {
+    private static final String TAG = "HomeImageStore";
+
     enum Kind { WALLPAPER, LOGO }
 
     private static final int WALLPAPER_MAX_DIMENSION = 2048;
@@ -131,6 +134,7 @@ final class HomeImageStore {
             if (value == ExifInterface.ORIENTATION_ROTATE_180) return 180;
             if (value == ExifInterface.ORIENTATION_ROTATE_270) return 270;
         } catch (Exception ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "读取图片方向失败", ignored);
         } finally {
             if (input != null) try { input.close(); } catch (IOException ignored) {}
         }

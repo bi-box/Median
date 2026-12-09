@@ -29,6 +29,7 @@ import android.os.StatFs;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.TextUtils;
+import android.util.Log;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -53,6 +54,8 @@ import java.util.Locale;
 
 /** Compact, state-driven download center. No task action is shown unless it is valid for that state. */
 public final class DownloadCenterActivity extends Activity {
+    private static final String TAG = "DownloadCenterActivity";
+
     // Palette comes from Theme so this screen follows the same light/dark values as the browser
     // chrome instead of keeping a second, light-only copy of the colours.
     private boolean dark;
@@ -397,6 +400,7 @@ public final class DownloadCenterActivity extends Activity {
                     next.put(Long.valueOf(id), state);
                 }
             } catch (RuntimeException ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "读取下载状态失败", ignored);
             } finally { if (cursor != null) cursor.close(); }
         }
         systemStates.clear();
@@ -679,7 +683,9 @@ public final class DownloadCenterActivity extends Activity {
         Intent intent = new Intent(this, AdaptiveDownloadService.class);
         intent.setAction(AdaptiveDownloadService.ACTION_CANCEL);
         intent.putExtra(AdaptiveDownloadService.EXTRA_ID, id);
-        try { startService(intent); } catch (RuntimeException ignored) {}
+        try { startService(intent); } catch (RuntimeException ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "发送取消下载请求失败", ignored);
+        }
     }
 
     private void refreshSoon() {

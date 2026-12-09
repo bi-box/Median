@@ -6,12 +6,15 @@ package com.xinyv.median;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
+import android.util.Log;
 
 import java.util.Collections;
 import java.util.List;
 
 /** Loads local startup state without owning navigation, Activity state, or an executor. */
 final class StartupDataLoader implements AutoCloseable {
+    private static final String TAG = "StartupDataLoader";
+
     interface TaskQueue {
         boolean execute(Runnable task);
     }
@@ -126,6 +129,7 @@ final class StartupDataLoader implements AutoCloseable {
                 if (!closed) folders = decodedFolders;
             }
         } catch (RuntimeException ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "加载书签文件夹失败", ignored);
         } finally {
             if (unclaimed != null) unclaimed.close();
             finishPart();
@@ -141,7 +145,9 @@ final class StartupDataLoader implements AutoCloseable {
             try {
                 hints.restore(prefs.getString(NavigationConnectionHints.PREF_CONNECTION_HINTS, ""),
                         System.currentTimeMillis());
-            } catch (RuntimeException ignored) {}
+            } catch (RuntimeException ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "恢复连接提示失败", ignored);
+            }
             synchronized (lock) {
                 if (closed) return;
                 connectionHints = hints;
@@ -183,6 +189,7 @@ final class StartupDataLoader implements AutoCloseable {
                 scriptPayloads = payloads;
             }
         } catch (RuntimeException ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "加载用户脚本失败", ignored);
         } finally {
             if (unclaimedSites != null) unclaimedSites.close();
             if (unclaimedScripts != null) unclaimedScripts.close();

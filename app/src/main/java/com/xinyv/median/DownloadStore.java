@@ -6,6 +6,7 @@ package com.xinyv.median;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.SystemClock;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -15,6 +16,8 @@ import java.util.List;
 
 /** Persistent index shared by Android DownloadManager and Median's adaptive downloader. */
 final class DownloadStore {
+    private static final String TAG = "DownloadStore";
+
     static final String ENGINE_SYSTEM = "system";
     static final String ENGINE_ADAPTIVE = "adaptive";
     static final String STATUS_PENDING = "pending";
@@ -346,7 +349,9 @@ final class DownloadStore {
                 object.put("chargingOnly", item.chargingOnly);
                 object.put("publicOnly", item.publicOnly);
                 array.put(object);
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "序列化下载记录失败", ignored);
+            }
         }
         prefs.edit().putString(KEY, array.toString()).apply();
         lastTelemetryWriteAt = SystemClock.elapsedRealtime();

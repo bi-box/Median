@@ -6,6 +6,7 @@ package com.xinyv.median;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
+import android.util.Log;
 
 import org.json.JSONObject;
 
@@ -16,6 +17,8 @@ import java.util.Map;
 
 /** Compact per-origin preferences. A copy is returned so request threads never share mutable state. */
 final class SiteSettingsStore {
+    private static final String TAG = "SiteSettingsStore";
+
     static final int INHERIT = 0;
     static final int ALLOW = 1;
     static final int BLOCK = 2;
@@ -226,7 +229,9 @@ final class SiteSettingsStore {
                 value.put("textZoom", settings.textZoom());
                 root.put(entry.getKey(), value);
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "序列化站点设置失败", ignored);
+        }
         return root.toString();
     }
 
