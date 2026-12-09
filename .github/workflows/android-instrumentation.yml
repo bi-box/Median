@@ -1,4 +1,7 @@
 name: Android instrumentation
+# 仅 CI：本 workflow 在 GitHub runner 上自建 AVD（median-ci）跑 connectedDebugAndroidTest。
+# 本机（开发机）**已于 2026-12-09 停用安卓模拟器**（AVD/system-image/emulator 包全删，唯一测试设备 =
+# 真机 P40 Pro MDX5T20730009849）；这里的 emulator 只存在于 runner，不影响本机，不要照抄到本机脚本。
 
 on:
   workflow_dispatch:
