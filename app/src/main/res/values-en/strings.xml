@@ -646,7 +646,7 @@
     <string name="settings_home_value_needs_search">\nRequires the search box</string>
     <string name="settings_home_value_off">Off</string>
     <string name="settings_home_value_px">%1$d px</string>
-    <string name="settings_home_value_radius_circle">50&#37; circle</string>
+    <string name="settings_home_value_radius_circle" formatted="false">50&#37; circle</string>
     <string name="settings_home_value_saved">Saved</string>
     <string name="settings_home_value_saved_not_shown">Saved, not shown</string>
     <string name="settings_home_value_search_frosted">Shown · Frosted</string>
