@@ -301,8 +301,10 @@ bash ./gradlew lintRelease testReleaseUnitTest assembleRelease
 Release 附件只上传 `MedianBrowser-2.5.1.apk`，SHA-256：
 
 ```text
-见 Release 附件 SHA256SUMS.txt（发布后回填）
+024b21a1c8225fd02237969bf440a7c031fd05131b32316493d89b2541eba9a6  MedianBrowser-2.5.1.apk
 ```
+
+（AAB 与 R8 mapping 的 SHA-256 见 Release 附件里的 `SHA256SUMS.txt`。）
 
 ### 项目文档
 
