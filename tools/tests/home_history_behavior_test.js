@@ -43,6 +43,38 @@ const methods = [
 ].map(extract).join('\n');
 fs.mkdirSync(out, { recursive: true });
 const harness = path.join(out, 'HomeHistoryRegression.java');
+
+// E-19b：被逐字切片的 MainActivity 现在用 getString(R.string.…) 取文案。stub 必须按**真实**
+// res/values/strings.xml 解析，否则「资源文案被改错」这种回归会被一份手写常量表掩盖
+// （口径与 tools/tests/home_customization_behavior_test.js 一致）。
+const stringsXml = fs.readFileSync(path.join(repo, 'app/src/main/res/values/strings.xml'), 'utf8');
+const stringEntries = [...stringsXml.matchAll(/<string name="([^"]+)">([\s\S]*?)<\/string>/g)]
+  .map(([, name, body]) => [name, body]);
+if (stringEntries.length < 10) throw new Error('strings.xml 解析结果异常: ' + stringEntries.length);
+const decodeXml = value => value.replace(/&#37;/g, '%').replace(/&#39;/g, "'")
+  .replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<')
+  .replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const androidText = value => decodeXml(value)
+  .replace(/\\n/g, '\n').replace(/\\t/g, '\t').replace(/\\'/g, "'").replace(/\\"/g, '"');
+const javaLiteral = text => '"' + text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  .replace(/\n/g, '\\n').replace(/\r/g, '\\r') + '"';
+fs.writeFileSync(path.join(out, 'R.java'), `package com.xinyv.median;
+public final class R {
+ public static final class string {
+` + stringEntries.map(([name], index) => `  public static final int ${name} = ${index + 1};`).join('\n')
+  + `
+ }
+}
+`);
+fs.writeFileSync(path.join(out, 'StringTable.java'), `package com.xinyv.median;
+public final class StringTable {
+ private static final String[] TEXT = new String[] { null,
+` + stringEntries.map(([, body]) => '  ' + javaLiteral(androidText(body))).join(',\n')
+  + `
+ };
+ public static String get(int id) { return TEXT[id]; }
+}
+`);
 fs.writeFileSync(harness, `package com.xinyv.median;
 import java.util.*;
 import java.net.URI;
@@ -219,7 +251,9 @@ ${methods}
         System.out.println("Home history Java behavior passed: "+cases+" production callback/history/focus/lifecycle cases");
     }
 }
-class CallbackBase{public void onPageFinished(WebView view,String url){}public void doUpdateVisitedHistory(WebView view,String url,boolean reload){}}
+class CallbackBase{public void onPageFinished(WebView view,String url){}public void doUpdateVisitedHistory(WebView view,String url,boolean reload){}
+ String getString(int id){return StringTable.get(id);}
+ String getString(int id,Object... args){return String.format(java.util.Locale.ROOT,StringTable.get(id),args);}}
 interface ValueCallback<T>{void onReceiveValue(T value);}
 class WebView{
     String url=HomeHistoryRegression.HOME_URL,title="Home",historyUrl,lastScript;
@@ -259,6 +293,7 @@ function run(name, arguments_) {
 }
 try {
   run('javac', ['-encoding', 'UTF-8', '--release', '17', '-d', out, harness,
+    path.join(out, 'R.java'), path.join(out, 'StringTable.java'),
     path.join(repo, 'app/src/main/java/com/xinyv/median/InternalNavigationPolicy.java'),
     path.join(repo, 'app/src/main/java/com/xinyv/median/AddressBarSync.java')]);
   const probe = run('java', ['-cp', out, 'com.xinyv.median.HomeHistoryRegression', 'probe']);

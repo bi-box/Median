@@ -314,7 +314,9 @@ pin_impl 'MAINACTIVITY-19' 'showHomeCustomization()' app/src/main/java/com/xinyv
 pin_impl 'MAINACTIVITY-20' 'private void showBrowsingSettings()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
 pin_impl 'MAINACTIVITY-21' 'private void showExtensionSettings()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
 pin_impl 'MAINACTIVITY-22' 'private void showPrivacyDataSettings()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
-pin_impl 'MAINACTIVITY-23' '"主题\n" + ThemeMode.label(themeMode)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: UI 文案（r2 起主题为三态）
+# r6 / E-19b：主题行文案已外置（res `menu_item_theme`），原来 pin 中文串会随外置恒红。
+# 改成 pin「资源 key + 三态标签」的用法形状：既保住 r2「主题是三态」这条语义，又不 pin 文案本身。
+pin_impl 'MAINACTIVITY-23' 'getString(R.string.menu_item_theme, ThemeMode.label(themeMode))' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: UI 文案资源用法（r2 起主题为三态）
 pin_impl 'MAINACTIVITY-24' 'private void applyThemeMode(String mode, boolean persist)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名（r2 起三态主题）
 pin_impl 'MAINACTIVITY-25' 'private void startAdPicker()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
 require_text 'ADPICKERSCRIPT-02' "listen('touchstart',touchStart)" app/src/main/java/com/xinyv/median/AdPickerScript.java

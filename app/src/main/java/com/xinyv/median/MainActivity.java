@@ -1063,9 +1063,9 @@ public final class MainActivity extends Activity implements Runnable {
         // 地址栏是 chrome 上唯一没有可读名字的控件：读屏只剩一句输入框提示音，UI 自动化也找不到它。
         // 名字给在外层 pill 上而不是 EditText 上：后者会把 content-desc 当成整段文本念出来，
         // 顶掉当前的网址。
-        addressPill.setContentDescription("地址栏");
+        addressPill.setContentDescription(getString(R.string.chrome_a11y_address_bar));
 
-        shieldButton = iconButton(BrowserIconView.SHIELD, "保护与脚本");
+        shieldButton = iconButton(BrowserIconView.SHIELD, getString(R.string.chrome_title_protection));
         addressPill.addView(shieldButton, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
 
         addressBar = new EditText(this);
@@ -1073,7 +1073,7 @@ public final class MainActivity extends Activity implements Runnable {
         addressBar.setTextSize(15.5f);
         addressBar.setTextColor(chromeText);
         addressBar.setHintTextColor(chromeHint);
-        addressBar.setHint("搜索或输入网址");
+        addressBar.setHint(getString(R.string.chrome_address_hint));
         addressBar.setSelectAllOnFocus(true);
         addressBar.setImeOptions(EditorInfo.IME_ACTION_GO);
         addressBar.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
@@ -1081,7 +1081,7 @@ public final class MainActivity extends Activity implements Runnable {
         addressBar.setPadding(dp(8), 0, dp(8), 0);
         addressPill.addView(addressBar, new LinearLayout.LayoutParams(0, dp(Theme.ADDRESS_PILL_DP), 1f));
 
-        refreshButton = iconButton(BrowserIconView.RELOAD, "刷新");
+        refreshButton = iconButton(BrowserIconView.RELOAD, getString(R.string.chrome_action_reload));
         addressPill.addView(refreshButton, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
         topBarRow.addView(addressPill, new LinearLayout.LayoutParams(0, dp(Theme.ADDRESS_PILL_DP), 1f));
 
@@ -1119,7 +1119,7 @@ public final class MainActivity extends Activity implements Runnable {
         ((LinearLayout) startupSurface).addView(startupName, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         startupStatus = new TextView(this);
-        startupStatus.setText("正在准备网页引擎…");
+        startupStatus.setText(getString(R.string.chrome_status_engine_starting));
         startupStatus.setTextColor(nightMode ? DARK_MUTED : MUTED);
         startupStatus.setTextSize(12f);
         startupStatus.setGravity(Gravity.CENTER);
@@ -1145,11 +1145,11 @@ public final class MainActivity extends Activity implements Runnable {
         bottomBar.setBackgroundColor(chromeBackground);
         bottomBar.setElevation(dp(8));
 
-        backButton = iconButton(BrowserIconView.BACK, "后退");
-        forwardButton = iconButton(BrowserIconView.FORWARD, "前进");
-        BrowserIconView home = iconButton(BrowserIconView.HOME, "主页");
-        tabButton = iconButton(BrowserIconView.TABS, "标签页");
-        BrowserIconView menu = iconButton(BrowserIconView.MENU, "菜单");
+        backButton = iconButton(BrowserIconView.BACK, getString(R.string.chrome_action_back));
+        forwardButton = iconButton(BrowserIconView.FORWARD, getString(R.string.chrome_action_forward));
+        BrowserIconView home = iconButton(BrowserIconView.HOME, getString(R.string.chrome_action_home));
+        tabButton = iconButton(BrowserIconView.TABS, getString(R.string.chrome_action_tabs));
+        BrowserIconView menu = iconButton(BrowserIconView.MENU, getString(R.string.chrome_action_menu));
         BrowserIconView[] bottomButtons = new BrowserIconView[] { backButton, forwardButton, home, tabButton, menu };
         for (BrowserIconView button : bottomButtons) bottomBar.addView(button, new LinearLayout.LayoutParams(0, dp(54), 1f));
         installChromeFocusRing(addressBar, shieldButton, refreshButton, backButton, forwardButton,
@@ -1227,7 +1227,7 @@ public final class MainActivity extends Activity implements Runnable {
                     webView.stopLoading();
                     renderedProgress = -1;
                     syncRefreshButton();
-                    toast("已停止加载");
+                    toast(getString(R.string.chrome_toast_load_stopped));
                     return;
                 }
                 if (errorViews.contains(webView) && isErrorUrl(currentPageUrl)) {
@@ -1248,7 +1248,7 @@ public final class MainActivity extends Activity implements Runnable {
             @Override public boolean onLongClick(View v) {
                 if (webView == null) return true;
                 webView.stopLoading();
-                toast("已停止加载");
+                toast(getString(R.string.chrome_toast_load_stopped));
                 return true;
             }
         });
@@ -1273,7 +1273,7 @@ public final class MainActivity extends Activity implements Runnable {
         });
         home.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) {
-                if (consumeLongPressHint()) toast("长按可直接新建标签页，主菜单里也有同一项");
+                if (consumeLongPressHint()) toast(getString(R.string.chrome_toast_long_press_new_tab));
                 newTab();
                 return true;
             }
@@ -1283,7 +1283,7 @@ public final class MainActivity extends Activity implements Runnable {
         });
         tabButton.setOnLongClickListener(new View.OnLongClickListener() {
             @Override public boolean onLongClick(View v) {
-                if (consumeLongPressHint()) toast("长按可直接新建标签页，主菜单里也有同一项");
+                if (consumeLongPressHint()) toast(getString(R.string.chrome_toast_long_press_new_tab));
                 newTab();
                 return true;
             }
@@ -2018,7 +2018,7 @@ public final class MainActivity extends Activity implements Runnable {
         overlay.setClickable(true);
         // The scrim is the first TalkBack stop in every sheet. Unlabeled it was announced as a
         // nameless button that dismisses on activation, i.e. an accidental close (E-13).
-        overlay.setContentDescription("关闭面板");
+        overlay.setContentDescription(getString(R.string.chrome_a11y_close_panel));
         overlay.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dismissOverlay(); }
         });
@@ -2052,7 +2052,7 @@ public final class MainActivity extends Activity implements Runnable {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(backAction == null ? dp(10) : 0, 0, dp(2), dp(2));
         if (backAction != null) {
-            BrowserIconView back = iconButton(BrowserIconView.BACK, "返回上一级");
+            BrowserIconView back = iconButton(BrowserIconView.BACK, getString(R.string.chrome_action_back_one_level));
             back.setTintColor(sheetText);
             header.addView(back, new LinearLayout.LayoutParams(dp(Theme.SHEET_HEADER_BUTTON_DP), dp(Theme.SHEET_HEADER_BUTTON_DP)));
             back.setOnClickListener(new View.OnClickListener() {
@@ -2078,7 +2078,7 @@ public final class MainActivity extends Activity implements Runnable {
             titles.addView(sub);
         }
         header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        BrowserIconView close = iconButton(BrowserIconView.CLOSE, "关闭");
+        BrowserIconView close = iconButton(BrowserIconView.CLOSE, getString(R.string.chrome_action_close));
         close.setTintColor(sheetText);
         header.addView(close, new LinearLayout.LayoutParams(dp(Theme.SHEET_HEADER_BUTTON_DP), dp(Theme.SHEET_HEADER_BUTTON_DP)));
         panel.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
@@ -2617,7 +2617,7 @@ public final class MainActivity extends Activity implements Runnable {
                             if (!terminateRenderer.terminate()) {
                                 try { view.stopLoading(); } catch (RuntimeException ignored) {}
                             }
-                            toast("页面无响应，正在重启渲染器");
+                            toast(getString(R.string.chrome_toast_page_unresponsive));
                         }
                     }, 4500L);
                 }
@@ -2942,7 +2942,7 @@ public final class MainActivity extends Activity implements Runnable {
                         @Override public void run() {
                             if (activityDestroyed || webView != view) return;
                             view.loadDataWithBaseURL(QR_URL, QrScannerPage.failureHtml(qrToken(), nightMode,
-                                            "扫描二维码", crashed
+                                            getString(R.string.menu_item_scan_qr), crashed
                                                     ? "扫码组件异常退出，已停止重试。请改用系统扫码应用。"
                                                     : "系统内存不足，扫码组件被回收。请改用系统扫码应用。"),
                                     "text/html", "UTF-8", QR_URL);
@@ -2964,7 +2964,7 @@ public final class MainActivity extends Activity implements Runnable {
             public void onReceivedSslError(WebView view, SslErrorHandler handler, SslError error) {
                 handler.cancel();
                 if (view == webView && !activityDestroyed) {
-                    toast("证书验证失败，已停止加载");
+                    toast(getString(R.string.chrome_toast_cert_failed));
                     String failed = error == null ? currentPageUrl : error.getUrl();
                     String current = view.getUrl();
                     // No compat dialog here: the local error page is shown right below and two
@@ -2993,7 +2993,7 @@ public final class MainActivity extends Activity implements Runnable {
                 // error page over a page the user stopped on purpose.
                 if (code == WebViewClient.ERROR_UNKNOWN) {
                     if (failed != null && compatibilityRelevantError(code))
-                        maybeOfferCompatibilityMode(failed, "主页面加载失败（" + code + "）");
+                        maybeOfferCompatibilityMode(failed, getString(R.string.menu_toast_home_load_failed, code));
                     return;
                 }
                 if (failed == null || isInternalBrowserUrl(failed) || !isNetworkPage(failed)) return;
@@ -3012,10 +3012,10 @@ public final class MainActivity extends Activity implements Runnable {
                 final String expectedUrl = view.getUrl();
                 final String expectedHost = host == null ? "" : host.toLowerCase(Locale.US);
                 final EditText username = new EditText(MainActivity.this);
-                username.setHint("用户名");
+                username.setHint(getString(R.string.chrome_auth_username_hint));
                 username.setSingleLine(true);
                 final EditText password = new EditText(MainActivity.this);
-                password.setHint("密码");
+                password.setHint(getString(R.string.chrome_auth_password_hint));
                 password.setSingleLine(true);
                 password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
                 LinearLayout fields = new LinearLayout(MainActivity.this);
@@ -3024,20 +3024,20 @@ public final class MainActivity extends Activity implements Runnable {
                 fields.addView(username);
                 fields.addView(password);
                 DenyDialog deny = new DenyDialog(handler, null);
-                AlertDialog dialog = new AlertDialog.Builder(MainActivity.this).setTitle("网站身份验证")
+                AlertDialog dialog = new AlertDialog.Builder(MainActivity.this).setTitle(getString(R.string.chrome_auth_dialog_title))
                         .setMessage(host + (realm == null || realm.length() == 0 ? "" : " · " + realm)).setView(fields)
-                        .setPositiveButton("登录", new DialogInterface.OnClickListener() {
+                        .setPositiveButton(getString(R.string.chrome_auth_login), new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface dialog, int which) {
                                 String current = view.getUrl();
                                 if (activityDestroyed || view != webView || !sameCredentialDocument(expectedUrl, current) ||
                                         !expectedHost.equalsIgnoreCase(hostOf(current))) {
                                     handler.cancel();
-                                    toast("页面已经变化，已取消身份验证");
+                                    toast(getString(R.string.chrome_toast_auth_page_changed));
                                     return;
                                 }
                                 handler.proceed(username.getText().toString(), password.getText().toString());
                             }
-                        }).setNegativeButton("取消", deny).setOnCancelListener(deny).create();
+                        }).setNegativeButton(getString(R.string.chrome_action_cancel), deny).setOnCancelListener(deny).create();
                 secureDialog(dialog);
                 dialog.show();
             }
@@ -3148,7 +3148,7 @@ public final class MainActivity extends Activity implements Runnable {
                         navigationProtectionActive(navigationSourceHost(view, sourceDocument)) &&
                         gestureGuard != null && gestureGuard.hasRecentDrag(sourceDocument, SystemClock.uptimeMillis())) return false;
                 if (tabs.size() >= MAX_TABS) {
-                    if (isUserGesture) toast("标签页已达到 " + MAX_TABS + " 个上限");
+                    if (isUserGesture) toast(getString(R.string.chrome_toast_tab_limit_reached, MAX_TABS));
                     return false;
                 }
                 BrowserTab tab = new BrowserTab();
@@ -3204,7 +3204,7 @@ public final class MainActivity extends Activity implements Runnable {
                     return true;
                 } catch (Exception e) {
                     finishFileChooser(null);
-                    toast("没有可用的文件选择器");
+                    toast(getString(R.string.chrome_toast_no_file_picker));
                     return true;
                 }
             }
@@ -3233,8 +3233,8 @@ public final class MainActivity extends Activity implements Runnable {
         final String url = hit.getExtra();
         if ((!image && !link) || !isNetworkPage(url)) return false;
         if (!image && looksLikeUserScript(url)) {
-            showActionSheet("用户脚本链接", hostOf(url),
-                    new String[] { "安装并检查脚本", "复制脚本地址", "在新标签页打开" },
+            showActionSheet(getString(R.string.menu_script_link_title), hostOf(url),
+                    new String[] { getString(R.string.menu_script_install_review), getString(R.string.menu_script_copy_url), getString(R.string.menu_action_open_new_tab) },
                     new int[] { BrowserIconView.SCRIPT, BrowserIconView.PLUS, BrowserIconView.TABS },
                     new SheetHandler() {
                         @Override public void onItem(int which) {
@@ -3242,29 +3242,29 @@ public final class MainActivity extends Activity implements Runnable {
                             else if (which == 1) {
                                 ClipboardManager manager = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                                 if (manager != null) manager.setPrimaryClip(ClipData.newPlainText("UserScript", url));
-                                toast("脚本地址已复制");
+                                toast(getString(R.string.menu_script_url_copied));
                             } else openUrlInNewTab(url, true);
                         }
                     });
             return true;
         }
-        String[] items = new String[] { "在新标签页打开", "在后台标签页打开", "复制地址", "分享地址",
-                image ? "下载图片" : "下载链接", "发送到外部下载器" };
+        String[] items = new String[] { getString(R.string.menu_action_open_new_tab), getString(R.string.menu_action_open_background_tab), getString(R.string.downloads_action_copy_url), getString(R.string.menu_action_share_url),
+                image ? getString(R.string.menu_action_download_image) : getString(R.string.menu_action_download_link), getString(R.string.menu_action_external_downloader) };
         int[] icons = new int[] { BrowserIconView.PLUS, BrowserIconView.TABS, BrowserIconView.PLUS,
                 BrowserIconView.SHARE, BrowserIconView.STORAGE, BrowserIconView.STORAGE };
-        showActionSheet(image ? "图片与链接" : "链接操作", hostOf(url), items, icons, new SheetHandler() {
+        showActionSheet(image ? getString(R.string.menu_link_sheet_image_title) : getString(R.string.menu_link_sheet_title), hostOf(url), items, icons, new SheetHandler() {
             @Override public void onItem(int which) {
                 if (which == 0) openUrlInNewTab(url, true);
                 else if (which == 1) openUrlInNewTab(url, false);
                 else if (which == 2) {
                     android.content.ClipboardManager manager = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
                     if (manager != null) manager.setPrimaryClip(android.content.ClipData.newPlainText("链接", url));
-                    toast("地址已复制");
+                    toast(getString(R.string.menu_toast_url_copied));
                 } else if (which == 3) {
                     Intent share = new Intent(Intent.ACTION_SEND);
                     share.setType("text/plain");
                     share.putExtra(Intent.EXTRA_TEXT, url);
-                    try { startActivity(Intent.createChooser(share, "分享链接")); } catch (Exception e) { toast("没有可用的分享应用"); }
+                    try { startActivity(Intent.createChooser(share, getString(R.string.menu_action_share_link))); } catch (Exception e) { toast(getString(R.string.menu_toast_no_share_app)); }
                 } else if (which == 4) {
                     String ua = source.getSettings().getUserAgentString();
                     enqueueDownload(source, url, ua, null, image ? "image/*" : "application/octet-stream");
@@ -3276,7 +3276,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void openUrlInNewTab(String url, boolean foreground) {
         if (!isNetworkPage(url)) return;
-        if (tabs.size() >= MAX_TABS) { toast("最多允许 " + MAX_TABS + " 个标签页"); return; }
+        if (tabs.size() >= MAX_TABS) { toast(getString(R.string.chrome_toast_tab_limit_max, MAX_TABS)); return; }
         BrowserTab tab = new BrowserTab();
         tab.url = url;
         String host = hostOf(url);
@@ -3287,7 +3287,7 @@ public final class MainActivity extends Activity implements Runnable {
             renderedTabCount = null;
             persistSession();
             requestChromeUpdate();
-            toast("已在后台标签页打开");
+            toast(getString(R.string.menu_toast_opened_background));
         }
     }
 
@@ -4205,7 +4205,7 @@ public final class MainActivity extends Activity implements Runnable {
             String cleaned = shouldCleanTracking(hostOf(url)) ? UrlCleaner.cleanTracking(url) : url;
             if (!url.equals(cleaned)) {
                 loadNetworkUrlFromPage(source, cleaned);
-                toast("已移除跟踪参数");
+                toast(getString(R.string.chrome_toast_tracking_removed));
                 return true;
             }
         }
@@ -4214,7 +4214,7 @@ public final class MainActivity extends Activity implements Runnable {
             return true;
         }
         if (isNetworkPage(url) || "about:blank".equalsIgnoreCase(url) || isOfflineUrl(url)) return false;
-        if (url.regionMatches(true, 0, "data:", 0, 5) || url.regionMatches(true, 0, "about:", 0, 6)) { toast("已阻止网页跳转到不透明内部地址"); return true; }
+        if (url.regionMatches(true, 0, "data:", 0, 5) || url.regionMatches(true, 0, "about:", 0, 6)) { toast(getString(R.string.chrome_toast_opaque_target_blocked)); return true; }
         confirmExternalNavigation(url);
         return true;
     }
@@ -4258,7 +4258,8 @@ public final class MainActivity extends Activity implements Runnable {
         if (HomeOpenPolicy.KEEP_LAST.equals(mode)) return "保留上一次访问的内容";
         if (HomeOpenPolicy.OPEN_CUSTOM_URL.equals(mode)) {
             String custom = normalizeConfiguredHomeUrl(prefs.getString("home_custom_url", ""));
-            return custom.length() == 0 ? "自定义页面（未设置）" : "自定义页面 · " + hostOf(custom);
+            return custom.length() == 0 ? getString(R.string.chrome_value_custom_home_unset)
+                    : getString(R.string.chrome_value_custom_home, hostOf(custom));
         }
         return "打开主页";
     }
@@ -4267,7 +4268,7 @@ public final class MainActivity extends Activity implements Runnable {
         String target = configuredHomeUrl();
         if (isHomeUrl(target)) showHome();
         else {
-            updateCurrentTab(target, "主页");
+            updateCurrentTab(target, getString(R.string.chrome_action_home));
             loadInput(target);
         }
     }
@@ -4506,7 +4507,7 @@ public final class MainActivity extends Activity implements Runnable {
         boolean explicitHttp = OmniboxInput.isExplicitHttpUrl(text);
         if (explicitHttp) {
             try { text = NetworkSecurity.parseHttpUrl(text).toString(); }
-            catch (Exception invalidUrl) { toast("网页地址无效"); return; }
+            catch (Exception invalidUrl) { toast(getString(R.string.chrome_toast_invalid_url)); return; }
         }
         if (shouldUpgradeHttp(text)) text = "https://" + text.substring(7);
         if (explicitHttp || "about:blank".equals(text)) {
@@ -4525,7 +4526,7 @@ public final class MainActivity extends Activity implements Runnable {
         } else if (OmniboxInput.looksLikeWebAddress(text)) {
             String candidate;
             try { candidate = NetworkSecurity.parseHttpsUrl(OmniboxInput.withDefaultHttpsScheme(text)).toString(); }
-            catch (Exception invalidUrl) { toast("网页地址无效"); return; }
+            catch (Exception invalidUrl) { toast(getString(R.string.chrome_toast_invalid_url)); return; }
             loadNetworkUrl(webView, candidate);
         } else {
             loadSearch(text, searchEngine);
@@ -4592,7 +4593,7 @@ public final class MainActivity extends Activity implements Runnable {
         currentPageHost = "";
         if (webView != null) pageHosts.put(webView, "");
         homeThemeRepairPending = false;
-        updateCurrentTab(HOME_URL, "主页");
+        updateCurrentTab(HOME_URL, getString(R.string.chrome_action_home));
         requestChromeUpdate();
     }
 
@@ -4943,15 +4944,15 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void startAdPicker() {
         if (webView == null || !isNetworkPage(currentPageUrl) || currentHost().length() == 0) {
-            toast("请先打开要标记广告的网页");
+            toast(getString(R.string.chrome_toast_ad_pick_need_page));
             return;
         }
         if (!validAdPickerHost(currentHost())) {
-            toast("当前地址无法创建仅限本站的广告规则");
+            toast(getString(R.string.chrome_toast_ad_rule_local_only));
             return;
         }
         if (!isAdBlockActiveForHost(currentHost())) {
-            toast("请先开启当前网站的广告拦截");
+            toast(getString(R.string.chrome_toast_ad_block_site_off));
             return;
         }
         dismissOverlayForNavigation();
@@ -4965,14 +4966,14 @@ public final class MainActivity extends Activity implements Runnable {
                     if (adPickerSessions.get(source) != session) return;
                     if (!"true".equals(result)) {
                         finishAdPickerSession(source, session);
-                        if (!"false".equals(result)) toast("当前页面无法进入广告标记模式");
+                        if (!"false".equals(result)) toast(getString(R.string.chrome_toast_ad_pick_unavailable));
                     }
                 }
             });
             source.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK);
         } catch (RuntimeException error) {
             finishAdPickerSession(source, session);
-            toast("当前页面无法进入广告标记模式");
+            toast(getString(R.string.chrome_toast_ad_pick_unavailable));
         }
     }
 
@@ -5034,7 +5035,7 @@ public final class MainActivity extends Activity implements Runnable {
         final EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setTextSize(15f);
-        input.setHint("例如：.ad-banner 或 #sponsor");
+        input.setHint(getString(R.string.menu_ad_picker_hint));
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
         input.setPadding(dp(14), dp(10), dp(14), dp(10));
         input.setTextColor(nightMode ? DARK_TEXT : TEXT);
@@ -5042,11 +5043,11 @@ public final class MainActivity extends Activity implements Runnable {
         input.setBackground(roundRect(nightMode ? DARK_SURFACE : SURFACE, 10));
         final AlertDialog dialog = new AlertDialog.Builder(this,
                 nightMode ? R.style.MedianAlertDialogDark : R.style.MedianAlertDialogLight)
-                .setTitle("手动输入 CSS 选择器")
-                .setMessage("适用于选择器无法自动生成的页面。先检查匹配数量，再保存为本站规则。")
+                .setTitle(getString(R.string.menu_ad_picker_title))
+                .setMessage(getString(R.string.menu_ad_picker_message))
                 .setView(input)
-                .setPositiveButton("检查并继续", null)
-                .setNegativeButton("取消", null)
+                .setPositiveButton(getString(R.string.menu_ad_picker_check), null)
+                .setNegativeButton(getString(R.string.chrome_action_cancel), null)
                 .create();
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
             @Override public void onShow(DialogInterface ignored) {
@@ -5164,7 +5165,7 @@ public final class MainActivity extends Activity implements Runnable {
                         }
                     }
                 })
-                .setNegativeButton("取消", null)
+                .setNegativeButton(getString(R.string.chrome_action_cancel), null)
                 .create();
         confirmation.setOnDismissListener(new DialogInterface.OnDismissListener() {
             @Override public void onDismiss(DialogInterface ignored) {
@@ -5202,16 +5203,17 @@ public final class MainActivity extends Activity implements Runnable {
         final boolean sitePaused = host.length() > 0 && matchedException != null;
         final boolean blockingActive = adBlockEnabled;
         int pageBlocked = Math.max(0, adBlock.getBlockedCount() - blockedAtPageStart);
-        String subtitle = host.length() == 0 ? "当前为主页" : host + (blockingActive ? " · 本页拦截 " + pageBlocked + " 项" : " · 广告拦截当前未开启");
+        String subtitle = host.length() == 0 ? getString(R.string.chrome_subtitle_on_home)
+                : host + (blockingActive ? getString(R.string.chrome_value_blocked_count, pageBlocked) : getString(R.string.chrome_value_blocker_off));
         String[] items = new String[] {
-                "全局广告拦截：" + (adBlockEnabled ? "已开启" : "已关闭"),
-                host.length() == 0 ? UNAVAILABLE_NEED_PAGE : (!blockingActive ? "此网站拦截：全局拦截未开启" : (sitePaused ? "恢复此网站拦截" : "暂停此网站拦截")),
-                host.length() == 0 ? "标记页面广告\n" + UNAVAILABLE_NEED_PAGE :
-                        "标记页面广告\n点选元素并生成当前网站隐藏规则",
-                "过滤器中心 · 已加载 " + services.filters().enabledCount() + " 个订阅" + (blockingActive ? "" : "（未参与拦截）"),
-                "用户脚本 · 已启用 " + enabledScriptCount() + " 个",
-                "浏览适用于当前网站的脚本",
-                "自定义拦截规则"
+                getString(R.string.chrome_row_global_block) + (adBlockEnabled ? getString(R.string.settings_value_on) : getString(R.string.settings_value_off)),
+                host.length() == 0 ? UNAVAILABLE_NEED_PAGE : (!blockingActive ? getString(R.string.chrome_row_site_block_global_off) : (sitePaused ? getString(R.string.chrome_row_site_block_resume) : getString(R.string.chrome_row_site_block_pause))),
+                host.length() == 0 ? getString(R.string.menu_item_mark_ad) + "\n" + UNAVAILABLE_NEED_PAGE
+                        : getString(R.string.chrome_row_mark_ad_detail),
+                getString(R.string.chrome_row_filters, services.filters().enabledCount()) + (blockingActive ? "" : getString(R.string.chrome_value_filters_inactive)),
+                getString(R.string.chrome_row_scripts, enabledScriptCount()),
+                getString(R.string.chrome_row_scripts_for_site),
+                getString(R.string.chrome_row_custom_rules)
         };
         int[] icons = new int[] { BrowserIconView.SHIELD, BrowserIconView.SHIELD,
                 BrowserIconView.CLEAN, BrowserIconView.STORAGE, BrowserIconView.SCRIPT,
@@ -5223,7 +5225,7 @@ public final class MainActivity extends Activity implements Runnable {
                 SHEET_ROW_ACTION, SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE,
                 SHEET_ROW_ACTION, SHEET_ROW_NAVIGATE
         };
-        showActionSheet("保护与脚本", subtitle, items, icons, kinds, null, backAction, new SheetHandler() {
+        showActionSheet(getString(R.string.chrome_title_protection), subtitle, items, icons, kinds, null, backAction, new SheetHandler() {
             @Override public void onItem(int which) {
                 if (which == 0) {
                     adBlockEnabled = !adBlockEnabled;
@@ -5242,11 +5244,11 @@ public final class MainActivity extends Activity implements Runnable {
                     if (webView != null && isNetworkPage(currentPageUrl)) reloadWebView(webView);
                     showProtectionPanel(backAction);
                 } else if (which == 1) {
-                    toast(host.length() == 0 ? "打开网页后才能设置站点例外" : "请先开启全局广告拦截");
+                    toast(host.length() == 0 ? getString(R.string.chrome_toast_site_exception_needs_page) : getString(R.string.chrome_toast_blocker_needs_enable));
                     showProtectionPanel(backAction);
                 } else if (which == 2) {
                     if (host.length() == 0) {
-                        toast("请先打开普通网页再标记广告");
+                        toast(getString(R.string.chrome_toast_mark_ad_needs_page));
                         showProtectionPanel(backAction);
                     } else startAdPicker();
                 } else if (which == 3) {
@@ -5300,11 +5302,11 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void updateFilterSubscriptions(final boolean automatic) {
         if (filterUpdateInProgress) {
-            if (!automatic) toast("过滤订阅正在更新，无需重复操作");
+            if (!automatic) toast(getString(R.string.menu_filter_toast_already_updating));
             return;
         }
         filterUpdateInProgress = true;
-        if (!automatic) toast("正在更新过滤订阅…");
+        if (!automatic) toast(getString(R.string.menu_filter_toast_updating));
         services.filters().updateEnabled(automatic, new FilterSubscriptionStore.Callback() {
             @Override public void onComplete(int updated, int unchanged, int failed, String message) {
                 filterUpdateInProgress = false;
@@ -5340,7 +5342,7 @@ public final class MainActivity extends Activity implements Runnable {
         }
         items[items.length - 1] = "过滤诊断 · " + stats.networkRules + " 条网络 / " + stats.cosmeticRules + " 条外观规则";
         for (int i = 0; i < icons.length; i++) icons[i] = i == 1 ? BrowserIconView.PLUS : (i == items.length - 1 ? BrowserIconView.INFO : BrowserIconView.SHIELD);
-        showActionSheet("过滤器中心", "HTTPS 订阅与本地规则",
+        showActionSheet(getString(R.string.menu_filter_center_title), getString(R.string.menu_filter_center_subtitle),
                 items, icons, null, null, backAction, new SheetHandler() {
             @Override public void onItem(int which) {
                 if (which == 0) {
@@ -5361,8 +5363,8 @@ public final class MainActivity extends Activity implements Runnable {
     private void showFilterSubscriptionActions(final FilterSubscriptionStore.Subscription item) {
         boolean custom = item.id.startsWith("custom-");
         String[] actions = custom
-                ? new String[] { item.enabled ? "停用此订阅" : "启用此订阅", "立即更新所有已启用订阅", "删除此订阅" }
-                : new String[] { item.enabled ? "停用此订阅" : "启用此订阅", "立即更新所有已启用订阅" };
+                ? new String[] { item.enabled ? getString(R.string.menu_filter_subscription_disable) : getString(R.string.menu_filter_subscription_enable), getString(R.string.menu_filter_subscription_update_all), getString(R.string.menu_filter_subscription_delete) }
+                : new String[] { item.enabled ? getString(R.string.menu_filter_subscription_disable) : getString(R.string.menu_filter_subscription_enable), getString(R.string.menu_filter_subscription_update_all) };
         int[] icons = custom
                 ? new int[] { BrowserIconView.SHIELD, BrowserIconView.RELOAD, BrowserIconView.CLOSE }
                 : new int[] { BrowserIconView.SHIELD, BrowserIconView.RELOAD };
@@ -5394,20 +5396,20 @@ public final class MainActivity extends Activity implements Runnable {
         final SettingsDialogReturn back = new SettingsDialogReturn(new Runnable() {
             @Override public void run() { showFilterSubscriptionActions(item); }
         });
-        new AlertDialog.Builder(this).setTitle("删除过滤订阅？")
+        new AlertDialog.Builder(this).setTitle(getString(R.string.menu_filter_delete_title))
                 .setMessage(item.name + "\n" + item.url)
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                .setPositiveButton(getString(R.string.chrome_action_delete), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         services.filters().remove(item.id);
                         rebuildAdBlockRulesAsync(true);
                         showFilterCenter();
                     }
-                }).setNegativeButton("取消", back).setOnCancelListener(back).show();
+                }).setNegativeButton(getString(R.string.chrome_action_cancel), back).setOnCancelListener(back).show();
     }
 
     private void showAddFilterSubscription() {
         final EditText name = new EditText(this);
-        name.setHint("名称（可选）");
+        name.setHint(getString(R.string.menu_filter_name_hint));
         name.setSingleLine(true);
         final EditText url = new EditText(this);
         url.setHint("https://example.com/filter.txt");
@@ -5418,10 +5420,10 @@ public final class MainActivity extends Activity implements Runnable {
         content.setPadding(dp(18), 0, dp(18), 0);
         content.addView(name);
         content.addView(url);
-        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle("添加过滤订阅")
-                .setMessage("仅接受 HTTPS 文本规则，单个订阅上限 12 MB。")
-                .setView(content).setPositiveButton("添加并更新", null)
-                .setNegativeButton("取消", null).create();
+        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle(getString(R.string.menu_filter_add_title))
+                .setMessage(getString(R.string.menu_filter_add_message))
+                .setView(content).setPositiveButton(getString(R.string.menu_filter_add_action), null)
+                .setNegativeButton(getString(R.string.chrome_action_cancel), null).create();
         dialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
             @Override public void onCancel(DialogInterface ignored) { showFilterCenter(); }
         });
@@ -5450,7 +5452,7 @@ public final class MainActivity extends Activity implements Runnable {
         SettingsDialogReturn back = new SettingsDialogReturn(new Runnable() {
             @Override public void run() { showFilterCenter(); }
         });
-        new AlertDialog.Builder(this).setTitle("过滤诊断")
+        new AlertDialog.Builder(this).setTitle(getString(R.string.menu_filter_diagnostics_title))
                 .setMessage("已编译网络规则：" + stats.networkRules +
                         "\n已编译外观规则：" + stats.cosmeticRules +
                         "\n读取源文件行数：" + stats.sourceLines +
@@ -5459,7 +5461,7 @@ public final class MainActivity extends Activity implements Runnable {
                         "\n已拦截请求：" + stats.blockedRequests +
                         "\n例外放行请求：" + stats.allowedRequests +
                         "\n\n支持 hosts、ABP 网络规则和 ## / #@# 外观规则；不执行列表中的脚本。")
-                .setPositiveButton("确定", back).setOnCancelListener(back).show();
+                .setPositiveButton(getString(R.string.chrome_action_confirm), back).setOnCancelListener(back).show();
     }
 
     private void showCustomFilterRules() {
@@ -5471,16 +5473,16 @@ public final class MainActivity extends Activity implements Runnable {
     private void showCustomFilterRules(final Runnable returnAction) {
         final EditText input = new EditText(this);
         input.setText(prefs.getString("custom_filter_rules", ""));
-        input.setHint("每行一条，例如：\n||ads.example.com^\n@@||trusted.example.com^");
+        input.setHint(getString(R.string.menu_filter_rules_hint));
         input.setGravity(Gravity.TOP | Gravity.START);
         input.setMinLines(8);
         input.setMaxLines(14);
         input.setHorizontallyScrolling(false);
         input.setPadding(dp(14), dp(10), dp(14), dp(10));
-        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle("自定义拦截规则")
-                .setMessage("支持 hosts、ABP 网络与外观规则，上限 256 KB。")
-                .setView(input).setPositiveButton("保存", null)
-                .setNegativeButton("取消", null).create();
+        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle(getString(R.string.chrome_row_custom_rules))
+                .setMessage(getString(R.string.menu_filter_rules_message))
+                .setView(input).setPositiveButton(getString(R.string.chrome_action_save), null)
+                .setNegativeButton(getString(R.string.chrome_action_cancel), null).create();
         dialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
             @Override public void onCancel(DialogInterface ignored) { continueSettingsPanel(returnAction); }
         });
@@ -5523,7 +5525,7 @@ public final class MainActivity extends Activity implements Runnable {
         final FrameLayout overlay = new FrameLayout(this);
         overlay.setBackgroundColor(Theme.SCRIM_SHEET);
         overlay.setClickable(true);
-        overlay.setContentDescription("关闭面板");
+        overlay.setContentDescription(getString(R.string.chrome_a11y_close_panel));
         overlay.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { dismissOverlay(); }
         });
@@ -5555,7 +5557,7 @@ public final class MainActivity extends Activity implements Runnable {
         header.setOrientation(LinearLayout.HORIZONTAL);
         header.setGravity(Gravity.CENTER_VERTICAL);
         if (backAction != null) {
-            BrowserIconView back = iconButton(BrowserIconView.BACK, "返回上一级");
+            BrowserIconView back = iconButton(BrowserIconView.BACK, getString(R.string.chrome_action_back_one_level));
             back.setTintColor(sheetText);
             header.addView(back, new LinearLayout.LayoutParams(dp(44), dp(48)));
             back.setOnClickListener(new View.OnClickListener() {
@@ -5583,7 +5585,7 @@ public final class MainActivity extends Activity implements Runnable {
             titles.addView(sub);
         }
         header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        BrowserIconView close = iconButton(BrowserIconView.CLOSE, "关闭");
+        BrowserIconView close = iconButton(BrowserIconView.CLOSE, getString(R.string.chrome_action_close));
         close.setTintColor(sheetText);
         header.addView(close, new LinearLayout.LayoutParams(dp(44), dp(48)));
         panel.addView(header, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
@@ -5899,22 +5901,22 @@ public final class MainActivity extends Activity implements Runnable {
         startupSessionPending = false;
         // B-13: on the home page the menu is about the page itself, not about a performance mode.
         String subtitle = currentHost().length() == 0
-                ? "主页"
-                : currentHost() + " · 性能:" + modeLabel().replace("模式", "");
+                ? getString(R.string.chrome_action_home)
+                : getString(R.string.menu_subtitle_host_performance, currentHost(), modeLabel().replace("模式", ""));
         boolean bookmarked = dataStore != null && dataStore.isBookmarked(currentPageUrl);
         String[] items = new String[] {
-                "新建标签页",
-                "标签页工具",
-                "书签与历史",
-                "下载中心",
-                bookmarked ? "管理当前书签" : "添加书签",
-                "保护与脚本",
-                "桌面网站",
-                "主题\n" + ThemeMode.label(themeMode),
-                "广告拦截",
-                "页面工具",
-                "扫描二维码",
-                "新建隐私窗口"
+                getString(R.string.menu_item_new_tab),
+                getString(R.string.menu_item_tab_tools),
+                getString(R.string.menu_bookmarks_history),
+                getString(R.string.menu_item_downloads),
+                bookmarked ? getString(R.string.menu_item_manage_bookmarks) : getString(R.string.menu_bookmarks_add),
+                getString(R.string.chrome_title_protection),
+                getString(R.string.menu_item_desktop_site),
+                getString(R.string.menu_item_theme, ThemeMode.label(themeMode)),
+                getString(R.string.menu_item_ad_block),
+                getString(R.string.menu_item_page_tools),
+                getString(R.string.menu_item_scan_qr),
+                getString(R.string.menu_item_private_window)
         };
         int[] icons = new int[] {
                 BrowserIconView.PLUS, BrowserIconView.TABS, BrowserIconView.HISTORY,
@@ -5936,10 +5938,10 @@ public final class MainActivity extends Activity implements Runnable {
                 SHEET_ROW_ACTION, SHEET_ROW_ACTION
         };
         showDashboardSheet("Median", subtitle, items, icons, kinds, 3,
-                new int[] { 0, 6, 9 }, new String[] { "常用", "快捷开关", "工具" },
+                new int[] { 0, 6, 9 }, new String[] { getString(R.string.menu_section_common), getString(R.string.menu_section_quick_toggles), getString(R.string.menu_section_tools) },
                 null, new Runnable() {
                     @Override public void run() { showBrowserSettings(); }
-                }, "浏览器设置", BrowserIconView.SETTINGS, new SheetHandler() {
+                }, getString(R.string.menu_action_browser_settings), BrowserIconView.SETTINGS, new SheetHandler() {
             @Override public void onItem(int which) {
                 switch (which) {
                     case 0: newTab(); break;
@@ -5968,7 +5970,7 @@ public final class MainActivity extends Activity implements Runnable {
                         prefs.edit().putBoolean("adblock", adBlockEnabled).apply();
                         adBlockActiveByView.clear();
                         if (webView != null && isNetworkPage(currentPageUrl)) reloadWebView(webView);
-                        toast(adBlockEnabled ? "广告拦截已开启" : "广告拦截已关闭");
+                        toast(adBlockEnabled ? getString(R.string.chrome_toast_ad_block_on) : getString(R.string.chrome_toast_ad_block_off));
                         showMainMenu();
                         break;
                     case 9: showPageTools(); break;
@@ -5982,11 +5984,11 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void openPrivateWindow() {
         if (Build.VERSION.SDK_INT < 28) {
-            toast("Android 8 的系统 WebView 不支持可靠的数据目录隔离；为避免伪无痕，本机不开放隐私窗口");
+            toast(getString(R.string.menu_toast_private_window_unsupported));
             return;
         }
         try { startActivity(new Intent(this, PrivateActivity.class)); }
-        catch (Exception e) { toast("无法启动隐私窗口"); }
+        catch (Exception e) { toast(getString(R.string.menu_toast_private_window_failed)); }
     }
 
     private void toggleCurrentBookmark() {
@@ -6011,18 +6013,18 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showBrowserLibrary(final Runnable backAction) {
         String[] items = new String[] {
-                "书签与文件夹（" + dataStore.bookmarks().size() + "）\n自定义网站、重命名与多级文件夹",
-                "历史记录（" + dataStore.historyCount() + "）\n日期分组、搜索与单条管理",
-                "离线页面（" + services.offlinePages().getAll().size() + "）",
-                "导出书签备份",
-                "导入书签备份",
-                "导出加密完整备份",
-                "导入加密完整备份"
+                getString(R.string.menu_library_bookmarks_summary, dataStore.bookmarks().size()),
+                getString(R.string.menu_library_history_summary, dataStore.historyCount()),
+                getString(R.string.menu_library_offline_summary, services.offlinePages().getAll().size()),
+                getString(R.string.menu_library_export_bookmarks),
+                getString(R.string.menu_library_import_bookmarks),
+                getString(R.string.menu_library_export_full_backup),
+                getString(R.string.menu_library_import_full_backup)
         };
         int[] icons = new int[] { BrowserIconView.PLUS, BrowserIconView.HISTORY,
                 BrowserIconView.STORAGE, BrowserIconView.SHARE, BrowserIconView.STORAGE,
                 BrowserIconView.KEY, BrowserIconView.KEY };
-        showActionSheet("书签与历史", "本地保存 · 不上传云端", items, icons, null, null,
+        showActionSheet(getString(R.string.menu_bookmarks_history), getString(R.string.menu_library_subtitle), items, icons, null, null,
                 backAction, new SheetHandler() {
             @Override public void onItem(int which) {
                 if (which == 0) openBookmarkManager(new Runnable() {
@@ -6109,7 +6111,7 @@ public final class MainActivity extends Activity implements Runnable {
         header.addView(title, new LinearLayout.LayoutParams(0, dp(54), 1f));
         // Creating bookmarks, creating subfolders and renaming/deleting the current folder all
         // live behind one icon so the header keeps the reachable width the history page has.
-        BrowserIconView manage = iconButton(BrowserIconView.MENU, "书签管理");
+        BrowserIconView manage = iconButton(BrowserIconView.MENU, getString(R.string.menu_bookmarks_manage));
         BrowserIconView close = iconButton(BrowserIconView.CLOSE, "关闭书签页");
         manage.setTintColor(pageText);
         close.setTintColor(pageText);
@@ -6161,7 +6163,8 @@ public final class MainActivity extends Activity implements Runnable {
         empty.addView(emptyHint, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         final TextView emptyAction = new TextView(this);
-        emptyAction.setText("新建书签");
+        emptyAction.setText(target.equals(BookmarkFolderStore.ROOT)
+                ? getString(R.string.home_shortcut_add) : getString(R.string.menu_bookmarks_new));
         emptyAction.setTextColor(WHITE);
         emptyAction.setTextSize(15f);
         emptyAction.setGravity(Gravity.CENTER);
@@ -6173,7 +6176,7 @@ public final class MainActivity extends Activity implements Runnable {
         emptyAction.setClickable(true);
         emptyAction.setFocusable(true);
         emptyAction.setMinimumHeight(dp(44));
-        emptyAction.setContentDescription("新建书签");
+        emptyAction.setContentDescription(emptyAction.getText());
         LinearLayout.LayoutParams emptyActionParams = new LinearLayout.LayoutParams(dp(148), dp(44));
         emptyActionParams.setMargins(0, dp(14), 0, 0);
         empty.addView(emptyAction, emptyActionParams);
@@ -6363,7 +6366,7 @@ public final class MainActivity extends Activity implements Runnable {
                 String query = state.query;
                 String folderId = state.folderId;
                 BookmarkFolderStore.Folder current = bookmarkFolders.folder(folderId);
-                String folderName = current == null ? "书签与文件夹" : current.name;
+                String folderName = current == null ? getString(R.string.menu_bookmarks_panel_title) : current.name;
                 ArrayList<BookmarkFolderStore.Folder> folders = new ArrayList<BookmarkFolderStore.Folder>();
                 ArrayList<BrowserDataStore.Bookmark> bookmarks = new ArrayList<BrowserDataStore.Bookmark>();
                 if (query.length() == 0) {
@@ -6492,7 +6495,7 @@ public final class MainActivity extends Activity implements Runnable {
         ArrayList<String> labels = new ArrayList<String>();
         ArrayList<Integer> iconList = new ArrayList<Integer>();
         ArrayList<Integer> kindList = new ArrayList<Integer>();
-        labels.add("新建书签\n无需先打开网页"); iconList.add(BrowserIconView.PLUS); kindList.add(SHEET_ROW_ACTION);
+        labels.add(getString(R.string.menu_bookmarks_new) + "\n无需先打开网页"); iconList.add(BrowserIconView.PLUS); kindList.add(SHEET_ROW_ACTION);
         labels.add("新建子文件夹"); iconList.add(BrowserIconView.STORAGE); kindList.add(SHEET_ROW_ACTION);
         if (current != null) {
             labels.add("当前文件夹设置\n重命名与主页显示"); iconList.add(BrowserIconView.SETTINGS); kindList.add(SHEET_ROW_ACTION);
@@ -6507,7 +6510,7 @@ public final class MainActivity extends Activity implements Runnable {
         }
         // The page keeps its scroll position across this round trip (bookmarkPageRememberScroll).
         dismissOverlayForNavigation();
-        showActionSheet("书签管理", bookmarkFolders.path(folderId), items, icons, kinds, null,
+        showActionSheet(getString(R.string.menu_bookmarks_manage), bookmarkFolders.path(folderId), items, icons, kinds, null,
                 new Runnable() { @Override public void run() { showBookmarkFolder(folderId); } },
                 new SheetHandler() {
                     @Override public void onItem(int which) {
@@ -6611,14 +6614,14 @@ public final class MainActivity extends Activity implements Runnable {
         }
         new AlertDialog.Builder(this).setTitle("移除这条书签？")
                 .setMessage(item.title + "\n主页快捷栏展示的是「全部书签」里的书签，移除需要删除这条书签。")
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                .setPositiveButton(getString(R.string.chrome_action_delete), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         dataStore.removeBookmark(item.url);
                         if (bookmarkFolders != null) bookmarkFolders.removeUrl(item.url);
                         dropHomeShortcutOrder(homeShortcutKey(item));
                         refreshHomeAfterLibraryChange();
                     }
-                }).setNegativeButton("取消", null).show();
+                }).setNegativeButton(getString(R.string.chrome_action_cancel), null).show();
     }
 
     /** 按排序键找回快捷项（长按命令只传键，不传任意 URL）。 */
@@ -6666,15 +6669,15 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void confirmDeleteBookmark(final BrowserDataStore.Bookmark item, final String returnFolder) {
-        new AlertDialog.Builder(this).setTitle("删除书签？").setMessage(item.title)
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+        new AlertDialog.Builder(this).setTitle(getString(R.string.menu_bookmarks_delete_title)).setMessage(item.title)
+                .setPositiveButton(getString(R.string.chrome_action_delete), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         dataStore.removeBookmark(item.url);
                         bookmarkFolders.removeUrl(item.url);
                         refreshHomeAfterLibraryChange();
                         showBookmarkFolder(returnFolder);
                     }
-                }).setNegativeButton("取消", new DialogInterface.OnClickListener() {
+                }).setNegativeButton(getString(R.string.chrome_action_cancel), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) { showBookmarkActions(item, returnFolder); }
                 }).setOnCancelListener(new DialogInterface.OnCancelListener() {
                     @Override public void onCancel(DialogInterface dialog) { showBookmarkActions(item, returnFolder); }
@@ -6745,8 +6748,8 @@ public final class MainActivity extends Activity implements Runnable {
             }
         });
 
-        TextView cancel = formButton("取消", false);
-        final TextView save = formButton("保存", true);
+        TextView cancel = formButton(getString(R.string.chrome_action_cancel), false);
+        final TextView save = formButton(getString(R.string.chrome_action_save), true);
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(0, dp(8), 0, 0);
@@ -6806,7 +6809,8 @@ public final class MainActivity extends Activity implements Runnable {
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { dismissOverlay(); }
         });
-        showFormSheet(state.existing == null ? "新建书签" : "编辑书签",
+        showFormSheet(state.existing == null ? getString(R.string.menu_bookmarks_new)
+                        : getString(R.string.menu_bookmarks_edit),
                 bookmarkFolders.path(state.folderId), form, cancelAction, cancelAction);
     }
 
@@ -6829,7 +6833,7 @@ public final class MainActivity extends Activity implements Runnable {
             }
         });
         String[] names = new String[folders.size() + 1];
-        names[0] = "全部书签（主页快捷栏）";
+        names[0] = getString(R.string.menu_bookmarks_all) + "（主页快捷栏）";
         int checked = 0;
         for (int i = 0; i < folders.size(); i++) {
             names[i + 1] = bookmarkFolders.path(folders.get(i).id);
@@ -6899,7 +6903,7 @@ public final class MainActivity extends Activity implements Runnable {
         final FrameLayout overlay = new FrameLayout(this);
         overlay.setBackgroundColor(Theme.SCRIM_SHEET);
         overlay.setClickable(true);
-        overlay.setContentDescription("关闭面板");
+        overlay.setContentDescription(getString(R.string.chrome_a11y_close_panel));
         overlay.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { dismissOverlay(); }
         });
@@ -6929,7 +6933,7 @@ public final class MainActivity extends Activity implements Runnable {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(backAction == null ? dp(10) : 0, 0, dp(2), dp(2));
         if (backAction != null) {
-            BrowserIconView back = iconButton(BrowserIconView.BACK, "返回上一级");
+            BrowserIconView back = iconButton(BrowserIconView.BACK, getString(R.string.chrome_action_back_one_level));
             back.setTintColor(sheetText);
             header.addView(back, new LinearLayout.LayoutParams(
                     dp(Theme.SHEET_HEADER_BUTTON_DP), dp(Theme.SHEET_HEADER_BUTTON_DP)));
@@ -6958,7 +6962,7 @@ public final class MainActivity extends Activity implements Runnable {
             titles.addView(sub);
         }
         header.addView(titles, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        BrowserIconView close = iconButton(BrowserIconView.CLOSE, "关闭");
+        BrowserIconView close = iconButton(BrowserIconView.CLOSE, getString(R.string.chrome_action_close));
         close.setTintColor(sheetText);
         header.addView(close, new LinearLayout.LayoutParams(
                 dp(Theme.SHEET_HEADER_BUTTON_DP), dp(Theme.SHEET_HEADER_BUTTON_DP)));
@@ -7009,8 +7013,8 @@ public final class MainActivity extends Activity implements Runnable {
         error.setPadding(dp(4), dp(6), dp(4), 0);
         error.setVisibility(View.GONE);
 
-        TextView cancel = formButton("取消", false);
-        TextView save = formButton("保存", true);
+        TextView cancel = formButton(getString(R.string.chrome_action_cancel), false);
+        TextView save = formButton(getString(R.string.chrome_action_save), true);
         LinearLayout actions = new LinearLayout(this);
         actions.setOrientation(LinearLayout.HORIZONTAL);
         actions.setPadding(0, dp(8), 0, 0);
@@ -7075,7 +7079,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void confirmDeleteBookmarkFolder(final BookmarkFolderStore.Folder folder, final boolean returnToActions) {
         if (folder == null || bookmarkFolders.folder(folder.id) == null) {
-            toast("文件夹已经不存在");
+            toast(getString(R.string.menu_bookmarks_folder_missing));
             showBookmarkFolder(folder == null ? BookmarkFolderStore.ROOT : folder.parentId);
             return;
         }
@@ -7085,18 +7089,18 @@ public final class MainActivity extends Activity implements Runnable {
         if (nested > 0) message.append("，同时删除 ").append(nested).append(" 个子文件夹");
         if (bookmarks > 0) message.append("。其中 ").append(bookmarks).append(" 个网站不会删除，会移回全部书签");
         message.append("。");
-        new AlertDialog.Builder(this).setTitle("删除文件夹？").setMessage(message.toString())
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+        new AlertDialog.Builder(this).setTitle(getString(R.string.menu_bookmarks_folder_delete_title)).setMessage(message.toString())
+                .setPositiveButton(getString(R.string.chrome_action_delete), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         if (!bookmarkFolders.remove(folder.id)) {
-                            toast("删除失败：文件夹已经不存在");
+                            toast(getString(R.string.menu_bookmarks_folder_delete_failed));
                         } else {
                             refreshHomeAfterLibraryChange();
-                            toast("文件夹已删除");
+                            toast(getString(R.string.menu_bookmarks_folder_deleted));
                         }
                         showBookmarkFolder(folder.parentId);
                     }
-                }).setNegativeButton("取消", new DialogInterface.OnClickListener() {
+                }).setNegativeButton(getString(R.string.chrome_action_cancel), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         if (returnToActions) showBookmarkFolderActions(folder); else showBookmarkFolder(folder.id);
                     }
@@ -7619,16 +7623,16 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void confirmClearHistory(final Runnable returnAction) {
         SettingsDialogReturn back = new SettingsDialogReturn(returnAction);
-        new AlertDialog.Builder(this).setTitle("清空历史记录？").setMessage("书签、密码和网站登录状态不会删除。")
-                .setPositiveButton("清空", new DialogInterface.OnClickListener() {
+        new AlertDialog.Builder(this).setTitle(getString(R.string.menu_history_clear_title)).setMessage(getString(R.string.menu_history_clear_message))
+                .setPositiveButton(getString(R.string.menu_history_clear_action), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         dataStore.clearHistory();
                         webView.clearHistory();
                         clearConnectionHints();
-                        toast("历史记录已清空");
+                        toast(getString(R.string.menu_history_cleared));
                         continueSettingsPanel(returnAction);
                     }
-                }).setNegativeButton("取消", back).setOnCancelListener(back).show();
+                }).setNegativeButton(getString(R.string.chrome_action_cancel), back).setOnCancelListener(back).show();
     }
 
     private void beginBackupExport() {
@@ -7729,24 +7733,24 @@ public final class MainActivity extends Activity implements Runnable {
         };
         SettingsDialogReturn back = new SettingsDialogReturn(returnHere);
         new AlertDialog.Builder(this)
-                .setTitle("重置此网站设置？")
-                .setMessage("将清除 " + host + " 的兼容模式、内容、权限与显示设置，并重新加载页面。此操作无法撤销。")
-                .setPositiveButton("重置", new DialogInterface.OnClickListener() {
+                .setTitle(getString(R.string.menu_site_reset_title))
+                .setMessage(getString(R.string.menu_site_reset_message, host))
+                .setPositiveButton(getString(R.string.chrome_action_reset), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         if (!host.equalsIgnoreCase(currentHost())) {
-                            toast("页面已经变化，请重新打开网站设置");
+                            toast(getString(R.string.menu_site_page_changed));
                             return;
                         }
                         siteSettingsStore.clear(host);
                         adBlockActiveByView.clear();
                         applySiteSettings(webView, host);
                         reloadWebView(webView);
-                        toast("已重置此网站设置");
+                        toast(getString(R.string.menu_site_reset_done));
                         // The panel behind the dialog still shows the old values; rebuild it.
                         continueSettingsPanel(returnHere);
                     }
                 })
-                .setNegativeButton("取消", back)
+                .setNegativeButton(getString(R.string.chrome_action_cancel), back)
                 .setOnCancelListener(back)
                 .show();
     }
@@ -7932,7 +7936,7 @@ public final class MainActivity extends Activity implements Runnable {
                         if (webView != null) loadNetworkUrl(webView, failedUrl);
                     }
                 })
-                .setNegativeButton("取消", null);
+                .setNegativeButton(getString(R.string.chrome_action_cancel), null);
         if (failedUrl.regionMatches(true, 0, "https://", 0, 8)) {
             builder.setNeutralButton("HTTP 重试（不安全）", new DialogInterface.OnClickListener() {
                 @Override public void onClick(DialogInterface dialog, int which) {
@@ -7981,8 +7985,8 @@ public final class MainActivity extends Activity implements Runnable {
         SettingsDialogReturn back = new SettingsDialogReturn(new Runnable() {
             @Override public void run() { showSiteSettings(); }
         });
-        new AlertDialog.Builder(this).setTitle("清除此网站数据？").setMessage("将尝试删除 " + host + " 的 Cookie 和本地存储，网站可能会退出登录。")
-                .setPositiveButton("清除", new DialogInterface.OnClickListener() {
+        new AlertDialog.Builder(this).setTitle(getString(R.string.menu_site_clear_data_title)).setMessage(getString(R.string.menu_site_clear_data_message, host))
+                .setPositiveButton(getString(R.string.chrome_action_clear), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         CookieManager cookies = CookieManager.getInstance();
                         String raw = cookies.getCookie(url);
@@ -8016,9 +8020,9 @@ public final class MainActivity extends Activity implements Runnable {
                             android.webkit.GeolocationPermissions.getInstance().clear(origin);
                         }
                         if (webView != null && host.equalsIgnoreCase(currentHost())) reloadWebView(webView);
-                        toast("此网站数据已清除");
+                        toast(getString(R.string.menu_site_clear_data_done));
                     }
-                }).setNegativeButton("取消", back).setOnCancelListener(back).show();
+                }).setNegativeButton(getString(R.string.chrome_action_cancel), back).setOnCancelListener(back).show();
     }
 
     private void startQrScan() {
@@ -8140,9 +8144,9 @@ public final class MainActivity extends Activity implements Runnable {
         String scannerBlocked = qrScannerBlockedReason();
         source.loadDataWithBaseURL(QR_URL, scannerBlocked == null
                         ? QrScannerPage.html(qrToken(), nightMode)
-                        : QrScannerPage.failureHtml(qrToken(), nightMode, "扫描二维码", scannerBlocked),
+                        : QrScannerPage.failureHtml(qrToken(), nightMode, getString(R.string.menu_item_scan_qr), scannerBlocked),
                 "text/html", "UTF-8", QR_URL);
-        updateCurrentTab(QR_URL, "扫描二维码");
+        updateCurrentTab(QR_URL, getString(R.string.menu_item_scan_qr));
         requestChromeUpdate();
     }
 
@@ -8234,7 +8238,7 @@ public final class MainActivity extends Activity implements Runnable {
         for (String action : actions) {
             Intent scan = new Intent(action);
             scan.putExtra("SCAN_MODE", "QR_CODE_MODE");
-            scan.putExtra("PROMPT_MESSAGE", "扫描二维码");
+            scan.putExtra("PROMPT_MESSAGE", getString(R.string.menu_item_scan_qr));
             try {
                 startActivityForResult(scan, QR_SCAN_REQUEST);
                 return true;
@@ -8316,7 +8320,7 @@ public final class MainActivity extends Activity implements Runnable {
         holder.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 Math.round(getResources().getDisplayMetrics().heightPixels * .55f)));
         new AlertDialog.Builder(this).setTitle("二维码全文").setView(holder)
-                .setPositiveButton("关闭", new DialogInterface.OnClickListener() {
+                .setPositiveButton(getString(R.string.chrome_action_close), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) { showQrResult(value); }
                 }).setOnCancelListener(new DialogInterface.OnCancelListener() {
                     @Override public void onCancel(DialogInterface dialog) { showQrResult(value); }
@@ -8349,31 +8353,31 @@ public final class MainActivity extends Activity implements Runnable {
         // IA 决策（B-03）：页面工具只保留真·页面动作，按"读 / 分享 / 取证"三区排列；纯 chrome
         // 动作（收起工具栏、系统浏览器打开）搬到 设置›浏览与搜索，那里才是它们的家。
         String[] items = new String[] {
-                "页面内查找",
-                "沉浸阅读模式",
-                assistant.isSpeaking() ? "停止朗读" : "朗读正文",
-                "页面结构与统计",
-                "分享当前页面",
-                "复制页面地址",
-                "复制无跟踪参数地址",
-                "翻译为简体中文",
-                "打印或另存为 PDF",
-                "保存完整离线页面",
-                "离线页面库 · " + offlineCount + " 页",
-                "TLS 证书与 SHA-256",
-                "媒体中心 · 已发现 " + mediaSniffer.size() + " 项",
-                "当前页脚本命令"
+                getString(R.string.menu_page_tools_find),
+                getString(R.string.menu_page_tools_reader),
+                assistant.isSpeaking() ? getString(R.string.menu_page_tools_read_aloud_stop) : getString(R.string.menu_page_tools_read_aloud),
+                getString(R.string.menu_page_tools_structure),
+                getString(R.string.menu_page_tools_share),
+                getString(R.string.menu_page_tools_copy_url),
+                getString(R.string.menu_page_tools_copy_clean_url),
+                getString(R.string.menu_page_tools_translate),
+                getString(R.string.menu_page_tools_print),
+                getString(R.string.menu_page_tools_save_offline),
+                getString(R.string.menu_page_tools_offline_library, offlineCount),
+                getString(R.string.menu_page_tools_tls),
+                getString(R.string.menu_page_tools_media_center, mediaSniffer.size()),
+                getString(R.string.menu_page_tools_script_commands)
         };
         String[] sections = new String[] {
-                "阅读与查找", null, null, null,
-                "分享与导出", null, null, null, null,
-                "离线与证据", null, null, null, null
+                getString(R.string.menu_page_tools_section_read), null, null, null,
+                getString(R.string.menu_page_tools_section_share), null, null, null, null,
+                getString(R.string.menu_page_tools_section_evidence), null, null, null, null
         };
         int[] icons = new int[] { BrowserIconView.SEARCH, BrowserIconView.INFO, BrowserIconView.SPEED, BrowserIconView.INFO,
                 BrowserIconView.SHARE, BrowserIconView.PLUS, BrowserIconView.SHIELD, BrowserIconView.INFO,
                 BrowserIconView.STORAGE, BrowserIconView.STORAGE, BrowserIconView.STORAGE,
                 BrowserIconView.SHIELD, BrowserIconView.SPEED, BrowserIconView.SCRIPT };
-        showActionSheet("页面工具", currentHost(), items, icons, null, sections, null, new SheetHandler() {
+        showActionSheet(getString(R.string.menu_item_page_tools), currentHost(), items, icons, null, sections, null, new SheetHandler() {
             @Override public void onItem(int which) {
                 if (which == 0) showFindBar();
                 else if (which == 1) toggleReaderMode();
@@ -8394,31 +8398,31 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void openCurrentPageInSystemBrowser() {
-        if (!isNetworkPage(currentPageUrl)) { toast("当前页面没有可打开的网页"); return; }
+        if (!isNetworkPage(currentPageUrl)) { toast(getString(R.string.menu_toast_no_page)); return; }
         try {
             Intent intent = new Intent(Intent.ACTION_VIEW, Uri.parse(currentPageUrl));
             intent.addCategory(Intent.CATEGORY_BROWSABLE);
             startActivity(intent);
-        } catch (Exception e) { toast("没有可用的系统浏览器"); }
+        } catch (Exception e) { toast(getString(R.string.menu_toast_no_system_browser)); }
     }
 
     private void toggleReaderMode() {
-        if (webView == null || !isNetworkPage(currentPageUrl)) { toast("当前页面不支持阅读模式"); return; }
+        if (webView == null || !isNetworkPage(currentPageUrl)) { toast(getString(R.string.menu_toast_reader_unsupported)); return; }
         final WebView source = webView;
         final long sequence = navigationSequence;
         services.assistant().toggleReader(source, nightMode, new PageAssistant.Callback<String>() {
             @Override public void onResult(String value, Exception error) {
                 if (!isCurrentPageCallback(source, sequence)) return;
-                if (error != null) toast("阅读模式失败：" + safeMessage(error));
-                else if ("none".equals(value)) toast("没有识别到足够长的正文");
-                else toast("on".equals(value) ? "阅读模式已开启" : "阅读模式已关闭");
+                if (error != null) toast(getString(R.string.menu_toast_reader_failed, safeMessage(error)));
+                else if ("none".equals(value)) toast(getString(R.string.menu_toast_reader_no_content));
+                else toast("on".equals(value) ? getString(R.string.menu_toast_reader_on) : getString(R.string.menu_toast_reader_off));
             }
         });
     }
 
     private void toggleReadAloud() {
         final PageAssistant assistant = services.assistant();
-        if (assistant.isSpeaking()) { assistant.stop(); toast("朗读已停止"); return; }
+        if (assistant.isSpeaking()) { assistant.stop(); toast(getString(R.string.menu_toast_read_aloud_stopped)); return; }
         final WebView source = webView;
         final long sequence = navigationSequence;
         assistant.speak(source, new PageAssistant.Callback<Boolean>() {
@@ -8427,8 +8431,9 @@ public final class MainActivity extends Activity implements Runnable {
                     assistant.stop();
                     return;
                 }
-                if (error == null && Boolean.TRUE.equals(value)) toast("开始朗读正文");
-                else toast(error == null ? "无法开始朗读" : "朗读失败：" + safeMessage(error));
+                if (error == null && Boolean.TRUE.equals(value)) toast(getString(R.string.menu_toast_read_aloud_start));
+                else toast(error == null ? getString(R.string.menu_toast_read_aloud_failed)
+                        : getString(R.string.menu_toast_read_aloud_detail_failed, safeMessage(error)));
             }
         });
     }
@@ -8440,18 +8445,20 @@ public final class MainActivity extends Activity implements Runnable {
         services.assistant().pageInfo(source, new PageAssistant.Callback<JSONObject>() {
             @Override public void onResult(JSONObject info, Exception error) {
                 if (!isCurrentPageCallback(source, sequence)) return;
-                if (error != null || info == null) { toast("无法分析页面"); return; }
-                new AlertDialog.Builder(MainActivity.this).setTitle("页面信息")
-                        .setMessage("标题：" + info.optString("title", "") +
-                                "\n语言：" + info.optString("lang", "未声明") +
-                                "\n编码：" + info.optString("charset", "") +
-                                "\n字符：" + info.optLong("characters", 0L) +
-                                "\n词语估算：" + info.optLong("words", 0L) +
-                                "\n链接：" + info.optInt("links", 0) +
-                                "\n图片：" + info.optInt("images", 0) +
-                                "\n表单：" + info.optInt("forms", 0) +
-                                "\n脚本：" + info.optInt("scripts", 0) + "\n\n" + info.optString("url", ""))
-                        .setPositiveButton("确定", null).show();
+                if (error != null || info == null) { toast(getString(R.string.menu_toast_page_info_failed)); return; }
+                new AlertDialog.Builder(MainActivity.this).setTitle(getString(R.string.menu_page_info_title))
+                        .setMessage(getString(R.string.menu_page_info_message,
+                                info.optString("title", ""),
+                                info.optString("lang", getString(R.string.menu_value_undeclared)),
+                                info.optString("charset", ""),
+                                info.optLong("characters", 0L),
+                                info.optLong("words", 0L),
+                                info.optInt("links", 0),
+                                info.optInt("images", 0),
+                                info.optInt("forms", 0),
+                                info.optInt("scripts", 0),
+                                info.optString("url", "")))
+                        .setPositiveButton(getString(R.string.chrome_action_confirm), null).show();
             }
         });
     }
@@ -8462,11 +8469,11 @@ public final class MainActivity extends Activity implements Runnable {
         final long sequence = navigationSequence;
         if (url == null || !url.regionMatches(true, 0, "https://", 0, 8) ||
                 scriptExecutor == null || scriptExecutor.isShutdown()) {
-            toast("当前页面不是可检查的 HTTPS 页面");
+            toast(getString(R.string.menu_tls_not_https));
             return;
         }
         final String userAgent = source == null ? null : source.getSettings().getUserAgentString();
-        toast("正在独立探测服务器证书（结果不代表当前页面加载响应）…");
+        toast(getString(R.string.menu_tls_probing));
         executeTask(scriptExecutor, new Runnable() {
             @Override public void run() {
                 TlsInspector.Result value = null;
@@ -8477,9 +8484,9 @@ public final class MainActivity extends Activity implements Runnable {
                 uiHandler.post(new Runnable() {
                     @Override public void run() {
                         if (!isCurrentPageCallback(source, sequence) || !url.equals(currentPageUrl)) return;
-                        if (error != null) { toast("证书检查失败：" + safeMessage(error)); return; }
-                        new AlertDialog.Builder(MainActivity.this).setTitle("TLS 证书")
-                                .setMessage(result.summary()).setPositiveButton("确定", null).show();
+                        if (error != null) { toast(getString(R.string.menu_tls_check_failed, safeMessage(error))); return; }
+                        new AlertDialog.Builder(MainActivity.this).setTitle(getString(R.string.menu_tls_title))
+                                .setMessage(result.summary()).setPositiveButton(getString(R.string.chrome_action_confirm), null).show();
                     }
                 });
             }
@@ -8729,15 +8736,15 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void confirmDeleteOfflinePage(final OfflinePageStore.Entry entry) {
-        new AlertDialog.Builder(this).setTitle("删除离线页面？").setMessage(entry.title)
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+        new AlertDialog.Builder(this).setTitle(getString(R.string.menu_offline_delete_title)).setMessage(entry.title)
+                .setPositiveButton(getString(R.string.chrome_action_delete), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         services.offlinePages().remove(entry.file);
-                        toast("离线页面已删除");
+                        toast(getString(R.string.menu_offline_deleted));
                         if (services.offlinePages().getAll().isEmpty()) showBrowserLibrary();
                         else showOfflinePages();
                     }
-                }).setNegativeButton("取消", new DialogInterface.OnClickListener() {
+                }).setNegativeButton(getString(R.string.chrome_action_cancel), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) { showOfflineActions(entry); }
                 }).setOnCancelListener(new DialogInterface.OnCancelListener() {
                     @Override public void onCancel(DialogInterface dialog) { showOfflineActions(entry); }
@@ -8758,17 +8765,17 @@ public final class MainActivity extends Activity implements Runnable {
     private void showBrowserSettings() {
         startupSessionPending = false;
         String[] items = new String[] {
-                "广告拦截\n" + (adBlockEnabled ? "已开启" : "已关闭"),
-                "主题\n" + ThemeMode.label(themeMode),
-                "侧滑导航\n" + EdgeNavigationController.settingsSubtitle(edgeNavigationEnabled),
-                "标记页面广告\n" + (isNetworkPage(currentPageUrl) ? "点选并隐藏网页元素" : UNAVAILABLE_NEED_PAGE),
-                "浏览与搜索\n连接、启动和地址栏",
-                "主页与外观\n主页布局、Logo 与快捷网站",
-                "脚本与拦截\n过滤器、规则和脚本",
-                "隐私与数据\n密码库、权限与数据",
-                "下载设置\n目录与下载策略",
-                "性能调度\n当前：" + modeLabel(),
-                "关于 Median\n版本信息与社区"
+                getString(R.string.menu_item_ad_block) + "\n" + (adBlockEnabled ? getString(R.string.settings_value_on) : getString(R.string.settings_value_off)),
+                getString(R.string.menu_item_theme, ThemeMode.label(themeMode)),
+                getString(R.string.settings_row_edge_navigation) + "\n" + EdgeNavigationController.settingsSubtitle(edgeNavigationEnabled),
+                getString(R.string.menu_item_mark_ad) + "\n" + (isNetworkPage(currentPageUrl) ? getString(R.string.settings_value_mark_ad_hint) : UNAVAILABLE_NEED_PAGE),
+                getString(R.string.settings_row_browsing),
+                getString(R.string.settings_row_home_appearance),
+                getString(R.string.settings_row_scripts),
+                getString(R.string.settings_row_privacy),
+                getString(R.string.settings_row_downloads),
+                getString(R.string.settings_row_performance, getString(R.string.settings_performance_schedule), modeLabel()),
+                getString(R.string.settings_row_about)
         };
         int[] icons = new int[] {
                 BrowserIconView.SHIELD, BrowserIconView.APPEARANCE, BrowserIconView.BACK,
@@ -8786,8 +8793,8 @@ public final class MainActivity extends Activity implements Runnable {
                 SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE,
                 SHEET_ROW_NAVIGATE
         };
-        showDashboardSheet("设置", "常用开关与分类设置", items, icons, kinds, 2,
-                new int[] { 0, 4, 10 }, new String[] { "常用操作", "设置分类", "其他" }, new Runnable() {
+        showDashboardSheet(getString(R.string.menu_title_settings), getString(R.string.settings_subtitle_dashboard), items, icons, kinds, 2,
+                new int[] { 0, 4, 10 }, new String[] { getString(R.string.settings_section_common), getString(R.string.settings_section_categories), getString(R.string.settings_section_other) }, new Runnable() {
             @Override public void run() { showMainMenu(); }
         }, null, null, 0, new SheetHandler() {
             @Override public void onItem(int which) {
@@ -8796,11 +8803,11 @@ public final class MainActivity extends Activity implements Runnable {
                     prefs.edit().putBoolean("adblock", adBlockEnabled).apply();
                     adBlockActiveByView.clear();
                     if (webView != null && isNetworkPage(currentPageUrl)) reloadWebView(webView);
-                    toast(adBlockEnabled ? "广告拦截已开启" : "广告拦截已关闭");
+                    toast(adBlockEnabled ? getString(R.string.chrome_toast_ad_block_on) : getString(R.string.chrome_toast_ad_block_off));
                     showBrowserSettings();
                 } else if (which == 3) {
                     if (!isNetworkPage(currentPageUrl)) {
-                        toast("请先打开普通网页再标记广告");
+                        toast(getString(R.string.chrome_toast_mark_ad_needs_page));
                         showBrowserSettings();
                         return;
                     }
@@ -8814,7 +8821,7 @@ public final class MainActivity extends Activity implements Runnable {
                 else if (which == 2) {
                     edgeNavigationEnabled = !edgeNavigationEnabled;
                     prefs.edit().putBoolean("edge_navigation", edgeNavigationEnabled).apply();
-                    toast(edgeNavigationEnabled ? "网页边缘手势已开启" : "网页边缘手势已关闭");
+                    toast(edgeNavigationEnabled ? getString(R.string.chrome_toast_edge_gesture_on) : getString(R.string.chrome_toast_edge_gesture_off));
                     showBrowserSettings();
                 } else if (which == 4) showBrowsingSettings();
                 else if (which == 5) showHomeCustomization(MainActivity.this);
@@ -8829,14 +8836,14 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showBrowsingSettings() {
         String[] items = new String[] {
-                "HTTPS 优先",
-                "清理跟踪参数",
-                "第三方 Cookie",
-                "启动时\n只读 · 当前：" + homeOpenBehaviorLabel() + "（在「主页与外观」修改）",
-                "默认搜索\n" + searchEngineLabel(),
-                "沉浸式滚动栏\n下滑隐藏顶栏和底栏，上滑显示",
-                "使用系统浏览器打开\n可用于 Passkey 等系统凭据登录",
-                "收起工具栏\n全屏浏览，向下轻滑恢复"
+                getString(R.string.settings_row_https_first),
+                getString(R.string.settings_row_clean_tracking),
+                getString(R.string.settings_row_third_party_cookie),
+                getString(R.string.settings_row_home_open_behavior, homeOpenBehaviorLabel()),
+                getString(R.string.settings_row_default_search, searchEngineLabel()),
+                getString(R.string.settings_row_immersive_scroll),
+                getString(R.string.settings_row_external_browser),
+                getString(R.string.settings_row_collapse_toolbar)
         };
         int[] icons = new int[] { BrowserIconView.SHIELD, BrowserIconView.CLEAN,
                 BrowserIconView.COOKIE, BrowserIconView.STARTUP, BrowserIconView.SEARCH, BrowserIconView.APPEARANCE,
@@ -8849,7 +8856,7 @@ public final class MainActivity extends Activity implements Runnable {
                 immersiveScrollChrome ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
                 SHEET_ROW_ACTION, SHEET_ROW_ACTION
         };
-        showActionSheet("浏览与搜索", "连接、启动和地址栏", items, icons, kinds, null,
+        showActionSheet(getString(R.string.settings_title_browsing), getString(R.string.settings_subtitle_browsing), items, icons, kinds, null,
                 this, new SheetHandler() {
                     @Override public void onItem(int which) {
                         if (which == 0) {
@@ -8862,8 +8869,8 @@ public final class MainActivity extends Activity implements Runnable {
                             acceptThirdPartyCookies = !acceptThirdPartyCookies;
                             prefs.edit().putBoolean("accept_third_party_cookies", acceptThirdPartyCookies).apply();
                             applyCookiePolicyToAll();
-                            toast(acceptThirdPartyCookies ? "第三方 Cookie 已全局允许" :
-                                    "第三方 Cookie 已默认阻止，可按网站放行");
+                            toast(acceptThirdPartyCookies ? getString(R.string.chrome_toast_cookie_allowed) :
+                                    getString(R.string.chrome_toast_cookie_blocked));
                         } else if (which == 3) {
                             // B-07: one editable home for this preference. This row only reports
                             // the current value and jumps to the 主页与外观 panel that owns it.
@@ -8877,7 +8884,7 @@ public final class MainActivity extends Activity implements Runnable {
                             prefs.edit().putBoolean("immersive_scroll_chrome", immersiveScrollChrome).apply();
                             updateImmersivePageLayout();
                             if (!immersiveScrollChrome) showBrowserChrome(false);
-                            toast(immersiveScrollChrome ? "沉浸式滚动栏已开启" : "沉浸式滚动栏已关闭");
+                            toast(immersiveScrollChrome ? getString(R.string.chrome_toast_immersive_on) : getString(R.string.chrome_toast_immersive_off));
                         } else if (which == 6) {
                             if (!isNetworkPage(currentPageUrl)) { toast(UNAVAILABLE_NEED_PAGE); return; }
                             openCurrentPageInSystemBrowser();
@@ -8893,16 +8900,16 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showExtensionSettings() {
         String[] items = new String[] {
-                "广告拦截",
-                "手动屏蔽页面元素",
-                "过滤器订阅与规则",
-                "用户脚本"
+                getString(R.string.menu_item_ad_block),
+                getString(R.string.settings_row_manual_ad_picker),
+                getString(R.string.settings_row_filter_subscriptions),
+                getString(R.string.settings_row_user_scripts)
         };
         int[] icons = new int[] { BrowserIconView.SHIELD, BrowserIconView.CLEAN,
                 BrowserIconView.STORAGE, BrowserIconView.SCRIPT };
         int[] kinds = new int[] { adBlockEnabled ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF,
                 SHEET_ROW_ACTION, SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE };
-        showActionSheet("脚本与拦截", "规则与脚本均在本机处理", items, icons,
+        showActionSheet(getString(R.string.settings_title_scripts), getString(R.string.settings_subtitle_scripts), items, icons,
                 kinds, null, this, new SheetHandler() {
                     @Override public void onItem(int which) {
                         if (which == 0) {
@@ -8910,10 +8917,10 @@ public final class MainActivity extends Activity implements Runnable {
                             prefs.edit().putBoolean("adblock", adBlockEnabled).apply();
                             adBlockActiveByView.clear();
                             if (webView != null && isNetworkPage(currentPageUrl)) reloadWebView(webView);
-                            toast(adBlockEnabled ? "广告拦截已开启" : "广告拦截已关闭");
+                            toast(adBlockEnabled ? getString(R.string.chrome_toast_ad_block_on) : getString(R.string.chrome_toast_ad_block_off));
                         } else if (which == 1) {
                             if (!isNetworkPage(currentPageUrl)) {
-                                toast("请先打开普通网页再标记广告");
+                                toast(getString(R.string.chrome_toast_mark_ad_needs_page));
                                 showExtensionSettings();
                             } else startAdPicker();
                         }
@@ -8930,19 +8937,19 @@ public final class MainActivity extends Activity implements Runnable {
     private void showPrivacyDataSettings() {
         String host = currentHost();
         String[] items = new String[] {
-                "当前网站权限\n" + (host.length() == 0 ? UNAVAILABLE_NEED_PAGE : host),
-                "密码库",
-                "书签与历史\n快捷入口；完整功能在主菜单",
-                "存储与数据",
-                "新建隐私窗口",
-                "退出时清理浏览数据\n不删除书签、密码、下载与脚本"
+                getString(R.string.settings_row_site_permissions) + "\n" + (host.length() == 0 ? UNAVAILABLE_NEED_PAGE : host),
+                getString(R.string.settings_title_vault),
+                getString(R.string.menu_bookmarks_history) + "\n" + getString(R.string.settings_value_bookmarks_hint),
+                getString(R.string.settings_title_storage),
+                getString(R.string.menu_item_private_window),
+                getString(R.string.settings_row_clear_on_exit)
         };
         int[] icons = new int[] { BrowserIconView.SHIELD, BrowserIconView.KEY,
                 BrowserIconView.HISTORY, BrowserIconView.STORAGE, BrowserIconView.SHIELD, BrowserIconView.CLOSE };
         int[] kinds = new int[] { SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE,
                 SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE,
                 clearDataOnExit ? SHEET_ROW_TOGGLE_ON : SHEET_ROW_TOGGLE_OFF };
-        showActionSheet("隐私与数据", "本地优先", items, icons,
+        showActionSheet(getString(R.string.settings_title_privacy), getString(R.string.settings_subtitle_privacy), items, icons,
                 kinds, null, this, new SheetHandler() {
                     @Override public void onItem(int which) {
                         if (which == 0) showSiteSettings();
@@ -8957,7 +8964,7 @@ public final class MainActivity extends Activity implements Runnable {
                         else {
                             clearDataOnExit = !clearDataOnExit;
                             prefs.edit().putBoolean("clear_data_on_exit", clearDataOnExit).apply();
-                            toast(clearDataOnExit ? "退出时将清理浏览数据" : "退出时不自动清理浏览数据");
+                            toast(clearDataOnExit ? getString(R.string.chrome_toast_clear_on_exit_on) : getString(R.string.chrome_toast_clear_on_exit_off));
                         }
                     }
                 });
@@ -8966,14 +8973,14 @@ public final class MainActivity extends Activity implements Runnable {
     private void showSearchSettings() {
         int customCount = searchEngines.customEngines().size();
         String[] items = new String[] {
-                "默认搜索引擎\n当前：" + searchEngineLabel(),
-                "管理自定义搜索引擎\n已保存 " + customCount + " 个"
+                getString(R.string.settings_row_default_search_summary, searchEngineLabel()),
+                getString(R.string.settings_search_custom_summary, customCount)
         };
         int[] icons = new int[] { BrowserIconView.SEARCH, BrowserIconView.SETTINGS };
         final Runnable returnHere = new Runnable() {
             @Override public void run() { showSearchSettings(); }
         };
-        showActionSheet("搜索设置", "地址栏与主页共用", items, icons,
+        showActionSheet(getString(R.string.settings_title_search), getString(R.string.settings_search_subtitle_shared), items, icons,
                 null, null, new Runnable() {
                     @Override public void run() { showBrowsingSettings(); }
                 }, new SheetHandler() {
@@ -9043,14 +9050,14 @@ public final class MainActivity extends Activity implements Runnable {
         final String[] modes = new String[] { HomeOpenPolicy.OPEN_HOME, HomeOpenPolicy.OPEN_CUSTOM_URL,
                 HomeOpenPolicy.KEEP_LAST };
         String[] labels = new String[] {
-                "打开主页",
-                "打开自定义网页",
-                "恢复上次标签"
+                getString(R.string.settings_home_open_home),
+                getString(R.string.settings_home_open_custom),
+                getString(R.string.settings_home_open_restore)
         };
         int checked = 0;
         String current = homeOpenMode();
         for (int i = 0; i < modes.length; i++) if (modes[i].equals(current)) checked = i;
-        showChoiceSheet("每次打开", "冷启动与新标签页", labels, checked,
+        showChoiceSheet(getString(R.string.settings_row_home_open_behavior), getString(R.string.settings_home_open_subtitle), labels, checked,
                 new Runnable() {
                     @Override public void run() { continueHomeOpenSettings(returnToCustomization); }
                 }, new ChoiceHandler() {
@@ -9062,7 +9069,7 @@ public final class MainActivity extends Activity implements Runnable {
                 restoreTabs = HomeOpenPolicy.KEEP_LAST.equals(modes[which]);
                 prefs.edit().putString("home_open_mode", modes[which])
                         .putBoolean("restore_tabs", restoreTabs).apply();
-                toast(restoreTabs ? "下次启动将恢复上次内容" : "已设为打开主页");
+                toast(restoreTabs ? getString(R.string.settings_home_open_toast_restore) : getString(R.string.settings_home_open_toast_home));
                 continueHomeOpenSettings(returnToCustomization);
             }
         });
@@ -9073,27 +9080,27 @@ public final class MainActivity extends Activity implements Runnable {
         final HomeOpenDialogReturn back = new HomeOpenDialogReturn(returnToCustomization);
         input.setSingleLine(true);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
-        input.setHint("例如：www.example.com");
+        input.setHint(getString(R.string.settings_home_url_hint));
         input.setText(prefs.getString("home_custom_url", ""));
         input.setSelectAllOnFocus(true);
         input.setPadding(dp(16), dp(8), dp(16), dp(8));
-        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle("自定义页面")
-                .setMessage("用于主页键、冷启动和新标签；未写协议时使用 HTTPS。")
-                .setView(input).setPositiveButton("保存并使用", null)
-                .setNegativeButton("取消", back).create();
+        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle(getString(R.string.settings_home_custom_url_title))
+                .setMessage(getString(R.string.settings_home_custom_url_message))
+                .setView(input).setPositiveButton(getString(R.string.settings_home_action_save_and_use), null)
+                .setNegativeButton(getString(R.string.chrome_action_cancel), back).create();
         dialog.setOnCancelListener(back);
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
             @Override public void onShow(DialogInterface ignored) {
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View view) {
                         String normalized = normalizeConfiguredHomeUrl(input.getText().toString());
-                        if (normalized.length() == 0) { toast("请输入有效的 HTTP 或 HTTPS 网页地址"); return; }
+                        if (normalized.length() == 0) { toast(getString(R.string.settings_home_custom_url_invalid)); return; }
                         boolean saved = prefs.edit().putString("home_open_mode", HomeOpenPolicy.OPEN_CUSTOM_URL)
                                 .putString("home_custom_url", normalized).putBoolean("restore_tabs", false).commit();
-                        if (!saved) { toast("主页设置保存失败"); return; }
+                        if (!saved) { toast(getString(R.string.settings_home_custom_url_save_failed)); return; }
                         restoreTabs = false;
                         dialog.dismiss();
-                        toast("自定义页面已设为主页");
+                        toast(getString(R.string.settings_home_custom_url_done));
                         continueHomeOpenSettings(returnToCustomization);
                     }
                 });
@@ -9164,7 +9171,7 @@ public final class MainActivity extends Activity implements Runnable {
         labels[labels.length - 1] = "＋ 添加自定义搜索引擎";
         int checked = -1;
         for (int i = 0; i < values.length - 1; i++) if (values[i].equals(searchEngine)) checked = i;
-        showChoiceSheet("默认搜索引擎", "地址栏与主页共用", labels, checked,
+        showChoiceSheet(getString(R.string.settings_search_default_title), getString(R.string.settings_search_subtitle_shared), labels, checked,
                 new Runnable() {
                     @Override public void run() { continueSettingsPanel(returnAction); }
                 }, new ChoiceHandler() {
@@ -9200,7 +9207,7 @@ public final class MainActivity extends Activity implements Runnable {
         labels[engines.size()] = "＋ 添加搜索引擎";
         icons[engines.size()] = BrowserIconView.PLUS;
         kinds[engines.size()] = SHEET_ROW_ACTION;
-        showActionSheet("自定义搜索引擎", "已保存 " + engines.size() + " 个 · 轻触一行管理", labels, icons, kinds,
+        showActionSheet(getString(R.string.settings_search_custom_title), getString(R.string.settings_search_custom_subtitle, engines.size()), labels, icons, kinds,
                 null, returnAction, new SheetHandler() {
                     @Override public void onItem(int which) {
                         if (which == engines.size()) showCustomSearchEditor(null, returnAction);
@@ -9210,13 +9217,13 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void showCustomSearchActions(final SearchEngineStore.Engine engine, final Runnable returnAction) {
-        String[] actions = new String[] { "设为默认", "重命名或修改地址", "删除" };
+        String[] actions = new String[] { getString(R.string.settings_search_set_default), getString(R.string.settings_search_rename), getString(R.string.chrome_action_delete) };
         int[] icons = new int[] { BrowserIconView.SEARCH, BrowserIconView.SETTINGS, BrowserIconView.CLOSE };
         int[] kinds = actionKinds(actions.length);
         final Runnable returnHere = new Runnable() {
             @Override public void run() { showCustomSearchList(returnAction); }
         };
-        showActionSheet(engine.name, "搜索引擎", actions, icons, kinds, null, returnHere,
+        showActionSheet(engine.name, getString(R.string.settings_search_engine_label), actions, icons, kinds, null, returnHere,
                 new SheetHandler() {
                     @Override public void onItem(int which) {
                         if (which == 0) {
@@ -9233,8 +9240,8 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void confirmDeleteSearchEngine(final SearchEngineStore.Engine engine, final Runnable returnAction) {
-        new AlertDialog.Builder(this).setTitle("删除搜索引擎？").setMessage(engine.name)
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+        new AlertDialog.Builder(this).setTitle(getString(R.string.settings_search_delete_title)).setMessage(engine.name)
+                .setPositiveButton(getString(R.string.chrome_action_delete), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         searchEngines.delete(engine.id);
                         if (engine.id.equals(searchEngine)) setSearchEngine("google");
@@ -9242,7 +9249,7 @@ public final class MainActivity extends Activity implements Runnable {
                         if (isHomeUrl(currentPageUrl)) showHome();
                         showCustomSearchList(returnAction);
                     }
-                }).setNegativeButton("取消", new DialogInterface.OnClickListener() {
+                }).setNegativeButton(getString(R.string.chrome_action_cancel), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         showCustomSearchActions(engine, returnAction);
                     }
@@ -9255,7 +9262,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showCustomSearchEditor(final SearchEngineStore.Engine existing, final Runnable returnAction) {
         final EditText name = new EditText(this);
-        name.setHint("名称，例如 DuckDuckGo");
+        name.setHint(getString(R.string.settings_search_name_hint));
         name.setSingleLine(true);
         name.setText(existing == null ? "" : existing.name);
         final EditText address = new EditText(this);
@@ -9269,10 +9276,10 @@ public final class MainActivity extends Activity implements Runnable {
         fields.addView(name);
         fields.addView(address);
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(existing == null ? "添加搜索引擎" : "编辑搜索引擎")
-                .setMessage("使用 %s 代表经过编码的搜索词，只允许 HTTPS 地址。")
-                .setView(fields).setPositiveButton(existing == null ? "保存并使用" : "保存", null)
-                .setNegativeButton("取消", new DialogInterface.OnClickListener() {
+                .setTitle(existing == null ? getString(R.string.settings_search_add_title) : getString(R.string.settings_search_edit_title))
+                .setMessage(getString(R.string.settings_search_template_message, "%s"))
+                .setView(fields).setPositiveButton(existing == null ? getString(R.string.settings_home_action_save_and_use) : getString(R.string.chrome_action_save), null)
+                .setNegativeButton(getString(R.string.chrome_action_cancel), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface ignored, int which) { showCustomSearchList(returnAction); }
                 }).create();
         dialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
@@ -9284,12 +9291,12 @@ public final class MainActivity extends Activity implements Runnable {
                     @Override public void onClick(View view) {
                         String label = name.getText().toString().trim();
                         String template = address.getText().toString().trim();
-                        if (label.length() == 0) { toast("请输入搜索引擎名称"); return; }
-                        if (!SearchEngineStore.validTemplate(template)) { toast("地址必须以 https:// 开头并包含 %s"); return; }
+                        if (label.length() == 0) { toast(getString(R.string.settings_search_name_required)); return; }
+                        if (!SearchEngineStore.validTemplate(template)) { toast(getString(R.string.settings_search_template_invalid, "%s")); return; }
                         SearchEngineStore.Engine saved = existing == null
                                 ? searchEngines.add(label, template)
                                 : searchEngines.update(existing.id, label, template);
-                        if (saved == null) { toast("无法保存搜索引擎"); return; }
+                        if (saved == null) { toast(getString(R.string.settings_search_save_failed)); return; }
                         if (existing == null) setSearchEngine(saved.id);
                         cachedHomeKey = "";
                         if (isHomeUrl(currentPageUrl)) showHome();
@@ -9354,7 +9361,7 @@ public final class MainActivity extends Activity implements Runnable {
                 "下载策略\n" + downloadPolicySummary(),
                 "打开下载中心\n与主菜单入口相同" };
         final Runnable returnHere = new Runnable() { @Override public void run() { showDownloadSettings(); } };
-        showActionSheet("下载设置", "内置下载器与文件保存", items,
+        showActionSheet(getString(R.string.settings_title_downloads), "内置下载器与文件保存", items,
                 new int[] { BrowserIconView.STORAGE, BrowserIconView.SETTINGS, BrowserIconView.STORAGE },
                 null, null, this, new SheetHandler() {
                     @Override public void onItem(int which) {
@@ -9520,7 +9527,7 @@ public final class MainActivity extends Activity implements Runnable {
         AlertDialog dialog = new AlertDialog.Builder(this).setTitle("下载详细信息").setMessage(message)
                 .setPositiveButton("复制地址", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) { copyText("下载地址", item.url, "下载地址已复制"); }
-                }).setNegativeButton("关闭", null).create();
+                }).setNegativeButton(getString(R.string.chrome_action_close), null).create();
         secureDialog(dialog);
         dialog.show();
     }
@@ -9549,7 +9556,7 @@ public final class MainActivity extends Activity implements Runnable {
                             if (activityDestroyed) return;
                             copyText("SHA-256", hex, "SHA-256 已计算并复制");
                             AlertDialog dialog = new AlertDialog.Builder(MainActivity.this).setTitle("SHA-256")
-                                    .setMessage(item.filename + "\n\n" + hex).setPositiveButton("确定", null).create();
+                                    .setMessage(item.filename + "\n\n" + hex).setPositiveButton(getString(R.string.chrome_action_confirm), null).create();
                             secureDialog(dialog); dialog.show();
                         }
                     });
@@ -9784,7 +9791,7 @@ public final class MainActivity extends Activity implements Runnable {
         if (playlist.variants.size() == 0) {
             new AlertDialog.Builder(this).setTitle(playlist.format + " 清单信息").setMessage(state +
                     (playlist.encrypted ? "\n\n加密流只交给兼容播放器处理，不会伪装成可直接合并的视频。" : ""))
-                    .setPositiveButton("确定", null).show();
+                    .setPositiveButton(getString(R.string.chrome_action_confirm), null).show();
             return;
         }
         final ArrayList<MediaResourceSniffer.Resource> variants = new ArrayList<MediaResourceSniffer.Resource>();
@@ -9834,7 +9841,7 @@ public final class MainActivity extends Activity implements Runnable {
                             catch (ActivityNotFoundException error) { toast("此外部应用已不可用，请重新选择下载器"); }
                             catch (RuntimeException error) { toast("无法发送下载链接：" + safeMessage(error)); }
                         }
-                    }).setNegativeButton("取消", null).show();
+                    }).setNegativeButton(getString(R.string.chrome_action_cancel), null).show();
         } catch (ActivityNotFoundException e) {
             toast("没有可用的外部下载器");
         } catch (Exception e) {
@@ -9906,7 +9913,7 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private String triStateLabel(int value, String inherit) {
-        return value == SiteSettingsStore.ALLOW ? "允许" : (value == SiteSettingsStore.BLOCK ? "阻止" : inherit);
+        return value == SiteSettingsStore.ALLOW ? getString(R.string.settings_site_value_allow) : (value == SiteSettingsStore.BLOCK ? getString(R.string.chrome_action_block) : inherit);
     }
 
     private int nextTriState(int value) {
@@ -9928,22 +9935,22 @@ public final class MainActivity extends Activity implements Runnable {
         // the subtitle, and the old fake switch became plain reference text — ad blocking and
         // navigation protection are not configurable from here, so nothing invites a tap.
         String[] modes = new String[] {
-                performanceModeRow("流畅模式", MODE_PERFORMANCE),
-                performanceModeRow("标准模式", MODE_STANDARD),
-                performanceModeRow("低功耗模式", MODE_POWER_SAVE),
-                "广告拦截与跳转保护\n始终开启，不受性能调度影响",
-                "立即释放后台网页内存"
+                performanceModeRow(getString(R.string.settings_performance_mode_smooth), MODE_PERFORMANCE),
+                performanceModeRow(getString(R.string.settings_performance_mode_standard), MODE_STANDARD),
+                performanceModeRow(getString(R.string.settings_performance_mode_power_save), MODE_POWER_SAVE),
+                getString(R.string.settings_performance_note),
+                getString(R.string.settings_performance_release_memory)
         };
         int[] icons = new int[] { BrowserIconView.SPEED, BrowserIconView.HOME, BrowserIconView.SHIELD, BrowserIconView.SHIELD, BrowserIconView.STORAGE };
         int[] kinds = new int[] { SHEET_ROW_ACTION, SHEET_ROW_ACTION, SHEET_ROW_ACTION,
                 SHEET_ROW_NOTE, SHEET_ROW_ACTION };
-        showActionSheet("性能调度", "当前：" + modeLabel(), modes, icons,
+        showActionSheet(getString(R.string.settings_performance_schedule), getString(R.string.settings_performance_subtitle, modeLabel()), modes, icons,
                 kinds, null, backAction, new SheetHandler() {
             @Override public void onItem(int which) {
                 if (which == 4) {
                     releaseInactiveTabStates();
                     if (services != null) services.trimMemory();
-                    toast("已释放后台网页内存，标签页仍会保留");
+                    toast(getString(R.string.settings_performance_toast_released));
                     return;
                 }
                 setPerformanceMode(which == 0 ? MODE_PERFORMANCE : (which == 2 ? MODE_POWER_SAVE : MODE_STANDARD));
@@ -9956,7 +9963,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     /** One performance-mode row, marked when it is the mode already in effect. */
     private String performanceModeRow(String label, String mode) {
-        return mode.equals(performanceMode) ? "✓ " + label + "\n当前选择" : label;
+        return mode.equals(performanceMode) ? getString(R.string.settings_performance_mode_current, label) : label;
     }
 
     private void setPerformanceMode(String mode) {
@@ -9972,7 +9979,7 @@ public final class MainActivity extends Activity implements Runnable {
         renderedTabCount = null;
         renderedShieldActive = null;
         requestChromeUpdate();
-        toast("已切换为" + modeLabel());
+        toast(getString(R.string.settings_performance_toast_switched, modeLabel()));
     }
 
     private String modeLabel() {
@@ -10036,7 +10043,7 @@ public final class MainActivity extends Activity implements Runnable {
         if (scripts.size() > 0) sections[actions] = "已安装 · " + scripts.size();
         String subtitle = scripts.size() == 0 ? "尚未安装脚本 · 仅安装你信任的来源" :
                 "已启用 " + enabledScriptCount() + " 个 · 无风险评分或自动隔离";
-        showActionSheet("用户脚本", subtitle, items, icons, kinds, sections, backAction,
+        showActionSheet(getString(R.string.settings_row_user_scripts), subtitle, items, icons, kinds, sections, backAction,
                 new SheetHandler() {
             @Override public void onItem(int which) {
                 if (which == 0) loadNetworkUrl(webView, "https://greasyfork.org/zh-CN/scripts");
@@ -10073,7 +10080,7 @@ public final class MainActivity extends Activity implements Runnable {
                 .setMessage("复制脚本链接后打开这里会自动填入；也可以直接粘贴完整代码。网页中的 .user.js 安装按钮会由 Median 直接接管。")
                 .setView(input)
                 .setPositiveButton("读取并检查", null)
-                .setNegativeButton("取消", back)
+                .setNegativeButton(getString(R.string.chrome_action_cancel), back)
                 .create();
         dialog.setOnCancelListener(back);
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
@@ -10540,7 +10547,7 @@ public final class MainActivity extends Activity implements Runnable {
                         toast("脚本已安装，当前未启用");
                     }
                 })
-                .setNegativeButton("取消", null)
+                .setNegativeButton(getString(R.string.chrome_action_cancel), null)
                 .show();
     }
 
@@ -10594,8 +10601,8 @@ public final class MainActivity extends Activity implements Runnable {
         new AlertDialog.Builder(this)
                 .setTitle(script.name)
                 .setMessage(message)
-                .setPositiveButton("确定", back)
-                .setNegativeButton("返回", back)
+                .setPositiveButton(getString(R.string.chrome_action_confirm), back)
+                .setNegativeButton(getString(R.string.chrome_action_back_page), back)
                 .setOnCancelListener(back).show();
     }
 
@@ -10603,15 +10610,15 @@ public final class MainActivity extends Activity implements Runnable {
         SettingsDialogReturn back = new SettingsDialogReturn(new Runnable() {
             @Override public void run() { showScriptDetails(script); }
         });
-        new AlertDialog.Builder(this).setTitle("删除脚本？").setMessage(script.name)
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+        new AlertDialog.Builder(this).setTitle(getString(R.string.menu_script_delete_title)).setMessage(script.name)
+                .setPositiveButton(getString(R.string.chrome_action_delete), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         scriptStore.delete(script.id);
                         refreshUserScriptRegistrations(true);
-                        toast("脚本已删除");
+                        toast(getString(R.string.menu_script_deleted));
                         showScriptCenter();
                     }
-                }).setNegativeButton("取消", back).setOnCancelListener(back).show();
+                }).setNegativeButton(getString(R.string.chrome_action_cancel), back).setOnCancelListener(back).show();
     }
 
     private boolean looksLikeUserScript(String url) {
@@ -10680,12 +10687,12 @@ public final class MainActivity extends Activity implements Runnable {
         header.setGravity(Gravity.CENTER_VERTICAL);
         header.setPadding(dp(4), 0, 0, dp(8));
         // F-15: the count is its own muted badge instead of being glued to the heading text, so
-        // a screen reader announces "标签页" and the number as separate items.
+        // a screen reader announces getString(R.string.chrome_action_tabs) and the number as separate items.
         LinearLayout titleRow = new LinearLayout(this);
         titleRow.setOrientation(LinearLayout.HORIZONTAL);
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = new TextView(this);
-        title.setText("标签页");
+        title.setText(getString(R.string.chrome_action_tabs));
         title.setTextSize(22f);
         title.setTextColor(pageText);
         title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
@@ -10696,7 +10703,7 @@ public final class MainActivity extends Activity implements Runnable {
         count.setTextSize(13f);
         count.setTextColor(pageMuted);
         count.setGravity(Gravity.CENTER);
-        count.setContentDescription(tabs.size() + " 个标签页");
+        count.setContentDescription(getString(R.string.chrome_a11y_tab_count, tabs.size()));
         count.setPadding(dp(8), dp(1), dp(8), dp(1));
         count.setBackground(roundRect(nightMode ? DARK_CARD : SURFACE, 11));
         LinearLayout.LayoutParams countParams = new LinearLayout.LayoutParams(
@@ -10704,7 +10711,7 @@ public final class MainActivity extends Activity implements Runnable {
         countParams.setMargins(dp(9), 0, 0, 0);
         titleRow.addView(count, countParams);
         header.addView(titleRow, new LinearLayout.LayoutParams(0, dp(54), 1f));
-        BrowserIconView add = iconButton(BrowserIconView.PLUS, "新建标签页");
+        BrowserIconView add = iconButton(BrowserIconView.PLUS, getString(R.string.menu_item_new_tab));
         BrowserIconView closePage = iconButton(BrowserIconView.CLOSE, "返回网页");
         add.setTintColor(pageText);
         closePage.setTintColor(pageText);
@@ -10772,13 +10779,13 @@ public final class MainActivity extends Activity implements Runnable {
                 // D-11: pinning used to be reachable from a long press only, with no visible
                 // state; the pill below is that state and the ⋮ button is the visible entry.
                 pinMark = new TextView(MainActivity.this);
-                pinMark.setText("固定");
+                pinMark.setText(getString(R.string.menu_tab_pinned_badge));
                 pinMark.setTextSize(11f);
                 pinMark.setGravity(Gravity.CENTER);
                 pinMark.setPadding(dp(6), dp(2), dp(6), dp(2));
                 root.addView(pinMark, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-                more = iconButton(BrowserIconView.MENU, "标签页工具");
+                more = iconButton(BrowserIconView.MENU, getString(R.string.menu_item_tab_tools));
                 more.setTintColor(pageText);
                 more.setFocusable(false);
                 root.addView(more, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
@@ -10810,7 +10817,7 @@ public final class MainActivity extends Activity implements Runnable {
                 pinMark.setTextColor(pageMuted);
                 pinMark.setBackground(roundRect(nightMode ? DARK_CARD : SURFACE, 9));
                 String host = hostOf(boundTab.url);
-                url.setText(host.length() == 0 ? "主页" : host);
+                url.setText(host.length() == 0 ? getString(R.string.chrome_action_home) : host);
                 bindBadge(host);
                 root.setBackground(roundRect(position == currentTabIndex ? activeCard : cardBackground, 18));
                 root.setOnClickListener(new View.OnClickListener() {
@@ -10926,7 +10933,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void newTab() {
         if (!requireStartupReady()) return;
-        if (tabs.size() >= MAX_TABS) { toast("最多允许 " + MAX_TABS + " 个标签页"); return; }
+        if (tabs.size() >= MAX_TABS) { toast(getString(R.string.chrome_toast_tab_limit_max, MAX_TABS)); return; }
         BrowserTab tab = new BrowserTab();
         tab.url = configuredHomeUrl();
         tabs.add(tab);
@@ -11094,33 +11101,33 @@ public final class MainActivity extends Activity implements Runnable {
         ArrayList<String> labels = new ArrayList<String>();
         ArrayList<Integer> iconList = new ArrayList<Integer>();
         if (perTab) {
-            labels.add(target.pinned ? "取消固定此标签" : "固定此标签");
+            labels.add(target.pinned ? getString(R.string.menu_tab_tools_unpin) : getString(R.string.menu_tab_tools_pin));
             iconList.add(Integer.valueOf(BrowserIconView.LOCK));
-            labels.add("复制此标签");
+            labels.add(getString(R.string.menu_tab_tools_duplicate));
             iconList.add(Integer.valueOf(BrowserIconView.PLUS));
-            labels.add("关闭此标签");
+            labels.add(getString(R.string.menu_tab_tools_close));
             iconList.add(Integer.valueOf(BrowserIconView.CLOSE));
         }
         final int perTabCount = labels.size();
-        labels.add("搜索标签页");
+        labels.add(getString(R.string.menu_tab_tools_search));
         iconList.add(Integer.valueOf(BrowserIconView.SEARCH));
-        labels.add("重新打开最近关闭的标签" + (closedTabs.size() == 0 ? " · 无记录" : " · " + closedTabs.size()));
+        labels.add(getString(R.string.menu_tab_tools_reopen) + (closedTabs.size() == 0 ? getString(R.string.menu_value_no_record) : " · " + closedTabs.size()));
         iconList.add(Integer.valueOf(BrowserIconView.RELOAD));
-        labels.add("复制当前标签");
+        labels.add(getString(R.string.menu_tab_tools_copy_current));
         iconList.add(Integer.valueOf(BrowserIconView.PLUS));
-        labels.add("关闭其他未固定标签");
+        labels.add(getString(R.string.menu_tab_tools_close_others));
         iconList.add(Integer.valueOf(BrowserIconView.CLOSE));
-        labels.add("冻结未固定的后台标签");
+        labels.add(getString(R.string.menu_tab_tools_freeze));
         iconList.add(Integer.valueOf(BrowserIconView.SPEED));
-        labels.add("关闭全部并返回主页");
+        labels.add(getString(R.string.menu_tab_tools_close_all));
         iconList.add(Integer.valueOf(BrowserIconView.HOME));
         String[] items = labels.toArray(new String[labels.size()]);
         int[] icons = new int[iconList.size()];
         for (int i = 0; i < icons.length; i++) icons[i] = iconList.get(i).intValue();
         String subtitle = perTab
-                ? (hostOf(target.url).length() == 0 ? "主页" : hostOf(target.url))
-                : tabs.size() + " 个标签";
-        showActionSheet(perTab ? safeTitle(target.title, target.url) : "标签页工具", subtitle,
+                ? (hostOf(target.url).length() == 0 ? getString(R.string.chrome_action_home) : hostOf(target.url))
+                : getString(R.string.menu_tab_tools_count, tabs.size());
+        showActionSheet(perTab ? safeTitle(target.title, target.url) : getString(R.string.menu_item_tab_tools), subtitle,
                 items, icons, new SheetHandler() {
             @Override public void onItem(int which) {
                 int bulk = which - perTabCount;
@@ -11152,9 +11159,9 @@ public final class MainActivity extends Activity implements Runnable {
                         }
                     }
                     if (frozen == 0) {
-                        toast("没有可冻结的未固定后台标签");
+                        toast(getString(R.string.menu_tab_tools_nothing_to_freeze));
                         showTabTools();
-                    } else toast("已冻结 " + frozen + " 个后台标签");
+                    } else toast(getString(R.string.menu_tab_tools_frozen, frozen));
                 } else closeAllTabs();
             }
         });
@@ -11205,7 +11212,7 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void closeOtherTabs() {
-        if (tabs.size() <= 1) { toast("没有其他标签"); showTabTools(); return; }
+        if (tabs.size() <= 1) { toast(getString(R.string.menu_tab_tools_no_other)); showTabTools(); return; }
         BrowserTab current = tabs.get(currentTabIndex);
         int closed = 0;
         for (int i = tabs.size() - 1; i >= 0; i--) {
@@ -11221,9 +11228,9 @@ public final class MainActivity extends Activity implements Runnable {
         persistSession();
         requestChromeUpdate();
         if (closed == 0) {
-            toast("其他标签均已固定");
+            toast(getString(R.string.menu_tab_tools_others_pinned));
             showTabTools();
-        } else toast("已关闭 " + closed + " 个标签");
+        } else toast(getString(R.string.menu_tab_tools_closed_count, closed));
     }
 
     private void closeAllTabs() {
@@ -11243,10 +11250,10 @@ public final class MainActivity extends Activity implements Runnable {
     private void showTabSearch() {
         final EditText input = new EditText(this);
         input.setSingleLine(true);
-        input.setHint("标题或网址");
-        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle("搜索标签页").setView(input)
-                .setPositiveButton("搜索", null)
-                .setNegativeButton("取消", null).create();
+        input.setHint(getString(R.string.menu_tab_search_hint));
+        final AlertDialog dialog = new AlertDialog.Builder(this).setTitle(getString(R.string.menu_tab_tools_search)).setView(input)
+                .setPositiveButton(getString(R.string.chrome_action_search), null)
+                .setNegativeButton(getString(R.string.chrome_action_cancel), null).create();
         dialog.setOnCancelListener(new DialogInterface.OnCancelListener() {
             @Override public void onCancel(DialogInterface ignored) { showTabTools(); }
         });
@@ -11270,9 +11277,9 @@ public final class MainActivity extends Activity implements Runnable {
                             labels[i] = safeTitle(tab.title, tab.url) + "\n" + tab.url;
                         }
                         dialog.dismiss();
-                        new AlertDialog.Builder(MainActivity.this).setTitle("匹配标签").setItems(labels, new DialogInterface.OnClickListener() {
+                        new AlertDialog.Builder(MainActivity.this).setTitle(getString(R.string.menu_tab_search_matches_title)).setItems(labels, new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface dialog, int which) { activateTab(matches.get(which).intValue()); }
-                        }).setNegativeButton("返回", new DialogInterface.OnClickListener() {
+                        }).setNegativeButton(getString(R.string.chrome_action_back_page), new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface dialog, int which) { showTabSearch(); }
                         }).setOnCancelListener(new DialogInterface.OnCancelListener() {
                             @Override public void onCancel(DialogInterface dialog) { showTabSearch(); }
@@ -11608,8 +11615,8 @@ public final class MainActivity extends Activity implements Runnable {
 
     private String safeTitle(String title, String url) {
         String value = title == null || title.trim().length() == 0 ? url : title.trim();
-        if (isHomeUrl(url)) value = "主页";
-        else if (isQrScannerUrl(url)) value = "扫描二维码";
+        if (isHomeUrl(url)) value = getString(R.string.chrome_action_home);
+        else if (isQrScannerUrl(url)) value = getString(R.string.menu_item_scan_qr);
         return UiText.ellipsize(value, 34);
     }
 
@@ -11721,7 +11728,7 @@ public final class MainActivity extends Activity implements Runnable {
                         });
                     }
                 })
-                .setNegativeButton(backAction == null ? "关闭" : "返回", back)
+                .setNegativeButton(backAction == null ? getString(R.string.chrome_action_close) : getString(R.string.chrome_action_back_page), back)
                 .setOnCancelListener(back)
                 .create();
         secureDialog(dialog);
@@ -11745,7 +11752,7 @@ public final class MainActivity extends Activity implements Runnable {
                             try { startActivity(new Intent(Settings.ACTION_SECURITY_SETTINGS)); }
                             catch (Exception e) { toast("无法打开系统安全设置"); }
                         }
-                    }).setNegativeButton("取消", cancel).setOnCancelListener(cancel).show();
+                    }).setNegativeButton(getString(R.string.chrome_action_cancel), cancel).setOnCancelListener(cancel).show();
             return;
         }
         Intent unlock = manager.createConfirmDeviceCredentialIntent("解锁 Median 密码库", "确认设备身份后继续");
@@ -11802,8 +11809,8 @@ public final class MainActivity extends Activity implements Runnable {
         final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("保存账号")
                 .setView(content)
-                .setPositiveButton("保存", null)
-                .setNegativeButton("取消", new SettingsDialogReturn(new Runnable() {
+                .setPositiveButton(getString(R.string.chrome_action_save), null)
+                .setNegativeButton(getString(R.string.chrome_action_cancel), new SettingsDialogReturn(new Runnable() {
                     @Override public void run() { showPasswordMenu(); }
                 }))
                 .create();
@@ -11915,7 +11922,7 @@ public final class MainActivity extends Activity implements Runnable {
                                 // the credential after the list is wiped.
                                 fillCredentialOnPage(webView, expectedUrl, credentials.get(which).copy(), false, expectedSequence);
                             }
-                        }).setNegativeButton("返回", back).setOnCancelListener(back)
+                        }).setNegativeButton(getString(R.string.chrome_action_back_page), back).setOnCancelListener(back)
                         .create();
                 dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
                     @Override public void onDismiss(DialogInterface ignored) {
@@ -12014,7 +12021,7 @@ public final class MainActivity extends Activity implements Runnable {
                                 showCredentialActions(all.get(which).copy());
                             }
                         })
-                        .setNegativeButton("返回", back)
+                        .setNegativeButton(getString(R.string.chrome_action_back_page), back)
                         .setOnCancelListener(back)
                         .create();
                 dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
@@ -12067,7 +12074,7 @@ public final class MainActivity extends Activity implements Runnable {
                         }
                     }
                 })
-                .setNegativeButton("返回", back)
+                .setNegativeButton(getString(R.string.chrome_action_back_page), back)
                 .setOnCancelListener(back)
                 .create();
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
@@ -12082,21 +12089,21 @@ public final class MainActivity extends Activity implements Runnable {
             @Override public void run() { manageCredentials(); }
         });
         AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("删除账号？")
+                .setTitle(getString(R.string.menu_vault_delete_title))
                 .setMessage(credential.host + (credential.port == 443 ? "" : ":" + credential.port) + "\n" + credential.username)
-                .setPositiveButton("删除", new DialogInterface.OnClickListener() {
+                .setPositiveButton(getString(R.string.chrome_action_delete), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         services.passwords().delete(credential.id, new PasswordVault.Callback<Void>() {
                             @Override public void onComplete(Void value, Exception error) {
                                 if (activityDestroyed) return;
-                                if (error == null) toast("已删除");
-                                else toast("删除失败：" + safeMessage(error));
+                                if (error == null) toast(getString(R.string.menu_vault_deleted));
+                                else toast(getString(R.string.menu_vault_delete_failed, safeMessage(error)));
                                 manageCredentials();
                             }
                         });
                     }
                 })
-                .setNegativeButton("取消", back)
+                .setNegativeButton(getString(R.string.chrome_action_cancel), back)
                 .setOnCancelListener(back)
                 .create();
         dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
@@ -12113,7 +12120,7 @@ public final class MainActivity extends Activity implements Runnable {
         new AlertDialog.Builder(this)
                 .setTitle("密码安全说明")
                 .setMessage("密码使用 AES-GCM 加密，密钥由 Android Keystore 保护，解锁需系统身份验证；应用禁止系统备份。\n\n填充必须由浏览器密码菜单手动发起，仅匹配 HTTPS 主机，不填新密码、确认密码或验证码，也不会自动提交。\n\n密码库尚未经独立安全审计，请勿保存金融账户或主要邮箱密码。")
-                .setPositiveButton("知道了", back)
+                .setPositiveButton(getString(R.string.chrome_action_got_it), back)
                 .setOnCancelListener(back)
                 .show();
     }
@@ -12130,7 +12137,7 @@ public final class MainActivity extends Activity implements Runnable {
     private void showFindBar() {
         final WebView target = webView;
         if (target == null || !isNetworkPage(currentPageUrl)) {
-            toast("当前页面不能查找");
+            toast(getString(R.string.chrome_toast_find_needs_page));
             return;
         }
         if (findBar != null) {
@@ -12150,7 +12157,7 @@ public final class MainActivity extends Activity implements Runnable {
 
         final EditText input = new EditText(this);
         input.setSingleLine(true);
-        input.setHint("页面内查找");
+        input.setHint(getString(R.string.menu_page_tools_find));
         input.setHintTextColor(Theme.hint(nightMode));
         input.setTextColor(textColor);
         input.setTextSize(Theme.TEXT_BODY_SP);
@@ -12165,7 +12172,7 @@ public final class MainActivity extends Activity implements Runnable {
         findCounter.setTextSize(12f);
         findCounter.setSingleLine(true);
         findCounter.setPadding(dp(6), 0, dp(6), 0);
-        findCounter.setContentDescription("匹配数量");
+        findCounter.setContentDescription(getString(R.string.chrome_a11y_match_count));
         bar.addView(findCounter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
@@ -12184,7 +12191,7 @@ public final class MainActivity extends Activity implements Runnable {
                                                       boolean isDoneCounting) {
                 if (findCounter == null) return;
                 if (numberOfMatches <= 0) {
-                    findCounter.setText(isDoneCounting ? "无匹配" : "");
+                    findCounter.setText(isDoneCounting ? getString(R.string.chrome_find_no_match) : "");
                 } else {
                     // Chromium reports a zero-based ordinal; the bar counts from 1.
                     findCounter.setText((Math.max(0, activeMatchOrdinal) + 1) + "/" + numberOfMatches);
@@ -12235,7 +12242,7 @@ public final class MainActivity extends Activity implements Runnable {
         findBar = bar;
         input.requestFocus();
         showKeyboardFor(input);
-        toast("输入内容开始查找，回车跳到下一个");
+        toast(getString(R.string.chrome_toast_find_hint));
     }
 
     private void dismissFindBar() {
@@ -12282,7 +12289,7 @@ public final class MainActivity extends Activity implements Runnable {
                 "重新统计"
         };
         int[] icons = new int[] { BrowserIconView.RELOAD, BrowserIconView.SHIELD, BrowserIconView.CLOSE, BrowserIconView.SEARCH };
-        showActionSheet("存储与数据", subtitle, items, icons, null, null, backAction, new SheetHandler() {
+        showActionSheet(getString(R.string.settings_title_storage), subtitle, items, icons, null, null, backAction, new SheetHandler() {
             @Override public void onItem(int which) {
                 if (which == 0) {
                     webView.clearCache(true);
@@ -12332,9 +12339,9 @@ public final class MainActivity extends Activity implements Runnable {
     private void confirmClearData(final Runnable returnAction) {
         SettingsDialogReturn back = new SettingsDialogReturn(returnAction);
         new AlertDialog.Builder(this)
-                .setTitle("清除浏览数据")
-                .setMessage("将清除 Cookie、缓存、表单、HTTP 身份验证、历史、下载索引、网站权限与本地存储。下载文件、书签、离线页面、密码和用户脚本不会删除。")
-                .setPositiveButton("清除", new DialogInterface.OnClickListener() {
+                .setTitle(getString(R.string.menu_clear_data_title))
+                .setMessage(getString(R.string.menu_clear_data_message))
+                .setPositiveButton(getString(R.string.chrome_action_clear), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         CookieManager.getInstance().removeAllCookies(new ValueCallback<Boolean>() {
                             @Override public void onReceiveValue(Boolean value) { CookieManager.getInstance().flush(); }
@@ -12355,11 +12362,11 @@ public final class MainActivity extends Activity implements Runnable {
                         android.webkit.WebViewDatabase database = android.webkit.WebViewDatabase.getInstance(MainActivity.this);
                         database.clearHttpAuthUsernamePassword();
                         database.clearFormData();
-                        toast("浏览数据已清除");
+                        toast(getString(R.string.menu_clear_data_done));
                         continueSettingsPanel(returnAction);
                     }
                 })
-                .setNegativeButton("取消", back)
+                .setNegativeButton(getString(R.string.chrome_action_cancel), back)
                 .setOnCancelListener(back)
                 .show();
     }
@@ -12413,9 +12420,9 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showCommunityNotice() {
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("欢迎使用 Median Browser")
-                .setMessage("轻量、本地优先、无广告与遥测。\n\n" + COMMUNITY_INFO)
-                .setPositiveButton("开始使用", null)
+                .setTitle(getString(R.string.menu_welcome_title))
+                .setMessage(getString(R.string.menu_welcome_message, COMMUNITY_INFO))
+                .setPositiveButton(getString(R.string.menu_welcome_action), null)
                 .create();
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
             @Override public void onShow(DialogInterface ignored) { enableDialogLinks(dialog); }
@@ -12439,11 +12446,10 @@ public final class MainActivity extends Activity implements Runnable {
         String profile = deviceProfile == null ? "设备策略：尚未初始化" : deviceProfile.summary();
         final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Median Browser " + appVersionName())
-                .setMessage("轻量、无广告、无分析与遥测 SDK。\n\n" + profile
-                        + "\n\n网页能力取决于 Android System WebView。\n\n" + COMMUNITY_INFO)
-                .setPositiveButton("确定", null)
+                .setMessage(getString(R.string.menu_about_message, profile, COMMUNITY_INFO))
+                .setPositiveButton(getString(R.string.chrome_action_confirm), null)
                 .setNeutralButton("隐私说明", null)
-                .setNegativeButton("兼容诊断", null)
+                .setNegativeButton(getString(R.string.menu_about_compat_diagnostics), null)
                 .create();
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
             @Override public void onShow(DialogInterface ignored) {
@@ -12471,11 +12477,11 @@ public final class MainActivity extends Activity implements Runnable {
                 + "\n\n不支持 document-start 时会安全降级；无可信桥接时禁用跨域、下载与剪贴板能力。\n\n最近首导航：\n"
                 + prefs.getString(PREF_STARTUP_DIAGNOSTIC, "尚无网络首导航记录");
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle("WebView 兼容诊断")
+                .setTitle(getString(R.string.menu_compat_diagnostics_title))
                 .setMessage(report)
-                .setPositiveButton("运行注入自测", null)
+                .setPositiveButton(getString(R.string.menu_compat_run_selftest), null)
                 .setNeutralButton("复制", null)
-                .setNegativeButton("关闭", null)
+                .setNegativeButton(getString(R.string.chrome_action_close), null)
                 .create();
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
             @Override public void onShow(DialogInterface ignored) {
@@ -12485,7 +12491,7 @@ public final class MainActivity extends Activity implements Runnable {
                         ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
                         if (clipboard != null) {
                             clipboard.setPrimaryClip(ClipData.newPlainText("Median WebView diagnostics", report));
-                            toast("诊断信息已复制");
+                            toast(getString(R.string.menu_compat_diagnostics_copied));
                         }
                     }
                 });
@@ -12569,9 +12575,9 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showPrivacyNotice() {
         new AlertDialog.Builder(this)
-                .setTitle("隐私与数据处理")
-                .setMessage("书签、历史、标签、设置、脚本与过滤规则保存在本机；Median 不含广告、分析、遥测或同步服务。\n\n网站、搜索、翻译和订阅服务会收到正常网络请求。摄像头、麦克风与位置仅在 HTTPS 页面请求且你授权后提供。\n\n密码库使用 Keystore 与 AES-GCM。用户脚本是第三方代码，请只安装可信脚本。导出文件请自行保管。")
-                .setPositiveButton("知道了", null)
+                .setTitle(getString(R.string.menu_privacy_notice_title))
+                .setMessage(getString(R.string.menu_privacy_notice_message))
+                .setPositiveButton(getString(R.string.chrome_action_got_it), null)
                 .show();
     }
 
@@ -12716,7 +12722,7 @@ public final class MainActivity extends Activity implements Runnable {
     /** Quick toggle: follow system → light → dark → follow system. */
     private void cycleThemeMode() {
         applyThemeMode(ThemeMode.next(themeMode), true);
-        toast("主题：" + ThemeMode.label(themeMode));
+        toast(getString(R.string.chrome_toast_theme, ThemeMode.label(themeMode)));
     }
 
     private void applyThemeMode(String mode, boolean persist) {
@@ -13066,11 +13072,11 @@ public final class MainActivity extends Activity implements Runnable {
     private void confirmExternalNavigation(final String url) {
         String scheme;
         try { scheme = Uri.parse(url).getScheme(); } catch (Exception e) { scheme = "外部应用"; }
-        new AlertDialog.Builder(this).setTitle("打开外部应用？")
-                .setMessage("网页请求打开 “" + (scheme == null ? "未知" : scheme) + "” 链接。仅在你信任当前网站时继续。")
-                .setPositiveButton("继续", new DialogInterface.OnClickListener() {
+        new AlertDialog.Builder(this).setTitle(getString(R.string.chrome_external_open_title))
+                .setMessage(getString(R.string.chrome_external_open_message, scheme == null ? getString(R.string.chrome_value_unknown) : scheme))
+                .setPositiveButton(getString(R.string.chrome_action_continue), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) { startExternalNavigation(url); }
-                }).setNegativeButton("取消", null).show();
+                }).setNegativeButton(getString(R.string.chrome_action_cancel), null).show();
     }
 
     private void startExternalNavigation(String url) {
@@ -13090,7 +13096,7 @@ public final class MainActivity extends Activity implements Runnable {
             external.setFlags(external.getFlags() & ~unsafeGrants);
             external.setClipData(null);
             startActivity(external);
-        } catch (Exception e) { toast("无法打开此链接"); }
+        } catch (Exception e) { toast(getString(R.string.chrome_toast_open_link_failed)); }
     }
 
     private void handleWebPermissionRequest(final WebView source, final PermissionRequest request) {
@@ -13148,13 +13154,13 @@ public final class MainActivity extends Activity implements Runnable {
             return;
         }
         DenyDialog deny = new DenyDialog(request, null);
-        new AlertDialog.Builder(this).setTitle("允许网站使用" + names + "？")
-                .setMessage((originHost == null ? "当前网站" : originHost) + "\n\n只允许你正在使用并信任的网站。此次授权会在页面关闭后失效。")
-                .setPositiveButton("仅此次允许", new DialogInterface.OnClickListener() {
+        new AlertDialog.Builder(this).setTitle(getString(R.string.chrome_permission_title, names))
+                .setMessage(getString(R.string.chrome_permission_message, originHost == null ? getString(R.string.chrome_value_current_site) : originHost))
+                .setPositiveButton(getString(R.string.chrome_action_allow_once), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         grantWebPermission(source, expectedOrigin, request, webResources, androidPermissions);
                     }
-                }).setNegativeButton("阻止", deny).setOnCancelListener(deny).show();
+                }).setNegativeButton(getString(R.string.chrome_action_block), deny).setOnCancelListener(deny).show();
     }
 
     private void grantWebPermission(WebView source, String origin, PermissionRequest request,
@@ -13204,13 +13210,13 @@ public final class MainActivity extends Activity implements Runnable {
             return;
         }
         DenyDialog deny = new DenyDialog(callback, origin);
-        new AlertDialog.Builder(this).setTitle("允许网站获取位置？")
-                .setMessage((host.length() == 0 ? "当前网站" : host) + "\n\nMedian 不会保留此授权；网站仍可能保存你提交的位置。")
-                .setPositiveButton("仅此次允许", new DialogInterface.OnClickListener() {
+        new AlertDialog.Builder(this).setTitle(getString(R.string.chrome_geo_permission_title))
+                .setMessage(getString(R.string.chrome_geo_permission_message, host.length() == 0 ? getString(R.string.chrome_value_current_site) : host))
+                .setPositiveButton(getString(R.string.chrome_action_allow_once), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         grantGeolocation(source, host, origin, callback);
                     }
-                }).setNegativeButton("阻止", deny).setOnCancelListener(deny).show();
+                }).setNegativeButton(getString(R.string.chrome_action_block), deny).setOnCancelListener(deny).show();
     }
 
     private void grantGeolocation(WebView source, String host, String origin, GeolocationPermissions.Callback callback) {
@@ -13294,7 +13300,7 @@ public final class MainActivity extends Activity implements Runnable {
         boolean securePage = isNetworkPage(currentPageUrl) && isHttpsUrl(currentPageUrl);
         int desiredShieldIcon = !isNetworkPage(currentPageUrl) ? BrowserIconView.SHIELD
                 : (securePage ? BrowserIconView.LOCK : BrowserIconView.WARN);
-        String desiredShieldDescription = !isNetworkPage(currentPageUrl) ? "保护与脚本"
+        String desiredShieldDescription = !isNetworkPage(currentPageUrl) ? getString(R.string.chrome_title_protection)
                 : (securePage ? "连接安全，保护与脚本" : "连接未加密，保护与脚本");
         if (renderedShieldActive == null || renderedShieldActive.booleanValue() != adBlockActive ||
                 shieldButton.getContentDescription() == null ||
@@ -13556,7 +13562,7 @@ public final class MainActivity extends Activity implements Runnable {
         String url = currentPageUrl;
         String display = "";
         if (isQrScannerUrl(url)) {
-            display = "扫描二维码";
+            display = getString(R.string.menu_item_scan_qr);
         } else if (isErrorUrl(url)) {
             // Keep the address the user actually tried; the error page itself is an internal URL.
             String failed = webView == null ? null : errorUrls.get(webView);
@@ -13646,7 +13652,7 @@ public final class MainActivity extends Activity implements Runnable {
         if (refreshButton == null) return;
         boolean loading = pageLoading();
         refreshButton.setIcon(loading ? BrowserIconView.CLOSE : BrowserIconView.RELOAD);
-        refreshButton.setContentDescription(loading ? "停止加载" : "刷新");
+        refreshButton.setContentDescription(loading ? getString(R.string.chrome_action_stop) : getString(R.string.chrome_action_reload));
     }
 
     private static boolean isHttpsUrl(String url) {
@@ -13888,7 +13894,7 @@ public final class MainActivity extends Activity implements Runnable {
                         "恢复会替换当前浏览数据、脚本、设置和密码。AES-GCM 校验失败时不会应用备份。")
                 .setView(fields)
                 .setPositiveButton(exporting ? "加密导出" : "解密恢复", null)
-                .setNegativeButton("取消", null).create();
+                .setNegativeButton(getString(R.string.chrome_action_cancel), null).create();
         secureDialog(dialog);
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
             @Override public void onShow(DialogInterface ignored) {
