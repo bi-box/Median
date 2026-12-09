@@ -56,6 +56,8 @@ jobs:
       - name: Enable shell entry points
         run: chmod +x gradlew tools/*.sh tools/tests/*.sh
       - name: Static, lint, unit and packaging checks
+        # build/lint/test 与 G-19 的 APK 残余硬门禁（check_apk_trailing.py + 自愈重建）都在
+        # tools/verify.sh 里，本 workflow 不重复实现——此处只做单一入口。
         run: bash tools/verify.sh
       - uses: actions/upload-artifact@v4
         if: always()

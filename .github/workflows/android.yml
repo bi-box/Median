@@ -56,6 +56,20 @@ jobs:
       - name: Lint, tests and build
         # assembleDebugAndroidTest 放在 PR 门：androidTest 的编译错误不必等周更 instrumentation cron 才暴露；lintRelease 留给发版门（verify.sh）
         run: ./gradlew --no-daemon clean lintDebug testDebugUnitTest assembleDebug assembleDebugAndroidTest bundleRelease
+      - name: Debug APK trailing-residual gate
+        # G-19 兜底（不是构建成功判据）：AGP 增量打包会把被替换的大 dex 旧字节写成条目间空洞
+        # （inner_gap，~544 KB），内容正确所以 lint/tests/apksigner 全绿，只有按 zip 结构解析才看得见
+        # （findings/r5-G19-forensics.md 及勘误：存量问题，与 AGP 版本无关）。任一残余 > 64 KB 即 FAIL；
+        # 失败时按 gate.sh build 的同一配方清三处中间件、重建一次，复检仍 FAIL 就让本步 exit 1。
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          if ! python3 tools/check_apk_trailing.py "$apk"; then
+            echo '==> debug APK 带残余载荷，清中间件重建一次'
+            rm -rf app/build/outputs/apk/debug app/build/intermediates/dex \
+                   app/build/intermediates/packaged_manifests app/build/intermediates/merged_manifest
+            ./gradlew --no-daemon assembleDebug
+            python3 tools/check_apk_trailing.py "$apk"
+          fi
       - name: Checksums
         run: sha256sum app/build/outputs/apk/debug/app-debug.apk app/build/outputs/bundle/release/app-release.aab | tee SHA256SUMS.txt
       - uses: actions/upload-artifact@v4

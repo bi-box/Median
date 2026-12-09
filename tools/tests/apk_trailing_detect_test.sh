@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
-# check_apk_trailing.py 的自证：干净夹具必须 PASS；三种残余形态注入后必须 FAIL。
-#   A: 条目之间有空洞（r6 实测形态：G-19 的旧字节被写成 classes.dex 与 classes6.dex 之间的 541,782 B）
+# check_apk_trailing.py 的自证：干净夹具必须 PASS；三种残余形态（inner_gap / before_cd / after_cd）注入后必须 FAIL。
+#   A: 条目之间有空洞（r6 实测形态：G-19 的旧字节被写成 classes.dex 与 classes6.dex 之间的 541,782 B）；
+#      A2 按 64 KB 阈值卡边界：32 KB / 65,536 B 必须 PASS，65,537 B 必须 FAIL（防误报、防阈值漂移）
 #   B: 最后一个条目与中央目录之间残余（r1/r4 形态）
 #   C: 中央目录之后残余
 # 口径：**夹具自建**，不拿 app/build 里的产物当「正常样本」——r6 实测过构建产物本身就可能带残余，
@@ -65,6 +66,11 @@ _, _, entries = cd_entries(data)
 first_end = entry_end(data, min(local for _, local in entries))
 open(os.path.join(tmp, "gap.apk"), "wb").write(insert_at(data, first_end, 400000))
 
+# A2: 同一 inner_gap 形态按 64 KB 阈值判——亚阈值/恰好等于阈值必须 PASS，越界 1 B 才 FAIL。
+#     阈值口径是「> 64 KB」，小对齐空洞不能误报（实测产物里见过 32,020 / 52,558 B 的合法空洞）。
+for name, padding in (("gap_under", 32000), ("gap_at_limit", 64 * 1024), ("gap_over_limit", 64 * 1024 + 1)):
+    open(os.path.join(tmp, name + ".apk"), "wb").write(insert_at(data, first_end, padding))
+
 # B: 最后一个条目与中央目录之间残余
 last_end = max(entry_end(data, local) for _, local in entries)
 open(os.path.join(tmp, "before_cd.apk"), "wb").write(insert_at(data, last_end, 400000))
@@ -79,9 +85,15 @@ fi
 python3 tools/check_apk_trailing.py "$TMP/clean.apk" >/dev/null \
   || { echo "FAIL [APK-TRAILING-01] 干净夹具被判成有残余（恒红，无判别力）" >&2; exit 1; }
 
-for case in gap before_cd after_cd; do
+# 亚阈值/等于阈值的 inner_gap 必须 PASS（否则所有带对齐空洞的正常包都会被误判）
+for case in gap_under gap_at_limit; do
+  python3 tools/check_apk_trailing.py "$TMP/$case.apk" >/dev/null \
+    || { echo "FAIL [APK-TRAILING-03] $case（inner_gap ≤ 64 KB）被判成有残余（阈值过严→误报）" >&2; exit 1; }
+done
+
+for case in gap gap_over_limit before_cd after_cd; do
   if python3 tools/check_apk_trailing.py "$TMP/$case.apk" >/dev/null 2>&1; then
-    echo "FAIL [APK-TRAILING-02] $case 形态注入 400 KB 后检测器仍判 PASS（漏报）" >&2; exit 1
+    echo "FAIL [APK-TRAILING-02] $case 形态注入后检测器仍判 PASS（漏报）" >&2; exit 1
   fi
 done
 
@@ -93,4 +105,4 @@ if [[ -f $APK ]]; then
     || echo "info: 当前构建产物带残余（不改变本自证结论；gate.sh build 的 700 KB 断言会拦住）"
 fi
 
-echo "APK trailing-residual detector passed (clean PASS / gap FAIL / before_cd FAIL / after_cd FAIL)"
+echo "APK trailing-residual detector passed (clean PASS / gap FAIL / gap_under+gap_at_limit PASS / gap_over_limit+before_cd+after_cd FAIL)"

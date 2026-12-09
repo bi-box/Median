@@ -19,3 +19,32 @@
 2. **Java 里不得新增裸中文字面量**：字符串字面量出现 CJK 即为违规（行注释、块注释、字符常量、`\uXXXX` 转义不算）。
 3. **例外**必须登记进 `tools/cjk_allowlist.txt`（每行 `path:line` 或 `path:regex` + `# 理由`，无理由行视为非法）。
 4. **提交前必跑**：`bash tools/check_cjk_literals.py --check --allowlist tools/cjk_allowlist.txt --files <改动文件>`，exit 0 才能提交；判别力自证见 `bash tools/tests/cjk_literals_selftest.sh`。
+
+## APK 体积与残余（G-19）
+
+**症状**：debug APK 突然从 ~621 KB 变成 +0.5–1.6 MB，但构建全绿、`apksigner verify` 过、安装运行正常——内容没坏，只是多了一段旧字节。
+
+**判据**（唯一口径，别用 `ls -l` 猜）：
+
+```bash
+python3 tools/check_apk_trailing.py app/build/outputs/apk/debug/app-debug.apk
+```
+
+它按 zip 结构精确算三处残余：`after_cd`（中央目录之后）、`before_cd`（最后条目与中央目录之间，已扣掉 4 KB v2 签名块）、`inner_gap`（**条目之间的空洞**，AGP 实测几乎都是这个形态）。任一 > 64 KB 即 FAIL；正常件三处都是 0，小对齐空洞（~32–52 KB）不算问题。
+
+**成因**：AGP 增量打包（zipflinger 复用旧 APK 做 in-place 更新）在令 dex 重写/重排的序列下（中段注释增删、class 增删、asset 增删、强制 dex 重合并），把被替换的大 dex 旧字节留成 free zone 且未回收，于是文件里多出 ~544 KB 空洞。**粘性**：把源码还原再增量构建不会自愈。取证见 `.pi/plans/median-fe-r1/findings/r5-G19-forensics.md`（含勘误：早期「未复现」是旧检测器漏了 `inner_gap` 口径）。
+
+**自愈配方**（清三处中间件后不 clean 重建一次）：
+
+```bash
+rm -rf app/build/outputs/apk/debug app/build/intermediates/dex \
+       app/build/intermediates/packaged_manifests app/build/intermediates/merged_manifest
+bash ./gradlew --no-daemon assembleDebug
+python3 tools/check_apk_trailing.py app/build/outputs/apk/debug/app-debug.apk
+```
+
+**为什么不能靠 `clean` 了事**：残余只发生在增量打包路径，`clean` 每次要多花数分钟却只换来「这次没撞上」；命中率约 3/4，盲 clean 是拿构建时间赌概率。门禁的做法是「先检出、异常才清」，正常路径零额外开销。
+
+**为什么与 AGP 版本无关**：8.10.1 与 8.13.1 的触发率统计上不可区分（18/24 vs 19/24），升级既不引入也不修复，别把 G-19 当升级回归处理。
+
+**门禁在哪**：`tools/verify.sh`、`.github/workflows/android.yml` 与 gate 的 build 步都会跑检测并自动自愈一次，复检仍 FAIL 才红；检测器自身的判别力见 `bash tools/tests/apk_trailing_detect_test.sh`。release 产物（`./build.sh --release`）与 AAB 不在该门禁口径内。
