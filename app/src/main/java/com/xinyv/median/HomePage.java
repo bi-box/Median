@@ -156,7 +156,9 @@ final class HomePage {
                             .append(escape(title)).append("</span></a>");
                 }
             }
-            if (count == 0) shortcuts.append("<button class='empty' onclick=\"return m('median://bookmarks')\">添加常用书签</button>");
+            // D-09：空态按钮直通「新建书签」编辑器（宿主侧 handleNavigation 认 bookmark-new），
+            // 不再先落列表页再让用户点第二次；溢出格的「全部书签」仍走 list。
+            if (count == 0) shortcuts.append("<button class='empty' onclick=\"return m('median://bookmark-new')\">添加常用书签</button>");
             // 第 13 个书签起首屏就看不到了，此前唯一补偿是长按 logo 520ms 的隐藏手势（无从发现）。
             // 书签数不超过一屏格数时，空态按钮已经覆盖「全部书签」，这里不再多占一格。
             else if (total > count) shortcuts.append("<a class='shortcut' href='median://bookmarks' aria-label='全部书签'><span class='tile'><span class='more-mark'></span></span><span class='label'>全部书签</span></a>");

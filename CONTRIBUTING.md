@@ -10,3 +10,12 @@
 - **Android SDK 36**：`sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'`（与 `.github/workflows/*.yml` 里的安装片段一致；`app/build.gradle` **不再声明** `buildToolsVersion`，版本由 AGP 决定——AGP 8.10.1 的默认值就是 35.0.0，升 AGP 时要同步这三个 workflow 的 `sdkmanager` 版本）。
 - **不要用 `./gradlew`**：仓库里的 `gradlew` 是自研 bootstrap 脚本，`git` 里的执行位不保证传给干净 clone，统一用 `bash ./gradlew <task>`。
 - **JVM 参数已固定**：`gradle.properties` 的 `org.gradle.jvmargs` 带 `-XX:-UseContainerSupport`。原因是 JDK 17.0.2 的 cgroup v2 探测会抛 `CgroupInfo` NPE，让 `:app:validateSigningDebug` 在装配阶段失败（本机 `/sys/fs/cgroup` 为 `cgroup2fs`）。删掉该参数前请先在本机复现验证。
+
+## 新增用户可见文案（E-19）
+
+用户可见文案一律进 `app/src/main/res/values/strings.xml`：
+
+1. **键名规范**：`<域>_<对象>_<用途>`，段间下划线、全小写下划线；域 ∈ {chrome, menu, settings, home, downloads, private, error, scanner, a11y}；禁止数字后缀（`_2`）——重复文案必须复用同一 key。
+2. **Java 里不得新增裸中文字面量**：字符串字面量出现 CJK 即为违规（行注释、块注释、字符常量、`\uXXXX` 转义不算）。
+3. **例外**必须登记进 `tools/cjk_allowlist.txt`（每行 `path:line` 或 `path:regex` + `# 理由`，无理由行视为非法）。
+4. **提交前必跑**：`bash tools/check_cjk_literals.py --check --allowlist tools/cjk_allowlist.txt --files <改动文件>`，exit 0 才能提交；判别力自证见 `bash tools/tests/cjk_literals_selftest.sh`。

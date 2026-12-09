@@ -120,8 +120,8 @@ public final class AdaptiveDownloadService extends Service {
         store = new DownloadStore(this);
         notificationManager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
         if (Build.VERSION.SDK_INT >= 26 && notificationManager != null) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, "专业下载", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("Median 单连接下载、断点续传与任务控制");
+            NotificationChannel channel = new NotificationChannel(CHANNEL_ID, getString(R.string.downloads_channel_name), NotificationManager.IMPORTANCE_LOW);
+            channel.setDescription(getString(R.string.downloads_channel_description));
             channel.setShowBadge(false);
             notificationManager.createNotificationChannel(channel);
         }
@@ -139,12 +139,13 @@ public final class AdaptiveDownloadService extends Service {
                 synchronized (control) {
                     if (CONTROLS.get(Long.valueOf(id)) == control) {
                         handled = true;
-                        if (control.pause("已手动暂停")) markPaused(id, "已手动暂停");
+                        if (control.pause(getString(R.string.downloads_reason_paused_manual)))
+                            markPaused(id, getString(R.string.downloads_reason_paused_manual));
                     }
                 }
             }
             if (!handled) {
-                markPaused(id, "已手动暂停");
+                markPaused(id, getString(R.string.downloads_reason_paused_manual));
                 stopSelfResult(startId);
             }
             return START_NOT_STICKY;
@@ -155,7 +156,7 @@ public final class AdaptiveDownloadService extends Service {
             // was committed but while the worker is still cleaning up. Never turn
             // a completed record back into cancelled or hide its published URI.
             if (current != null && DownloadStore.STATUS_COMPLETED.equals(current.status)) {
-                notifyTask(Task.fromStore(this, current), "已完成", 100, current.downloadedBytes,
+                notifyTask(Task.fromStore(this, current), getString(R.string.downloads_status_completed_long), 100, current.downloadedBytes,
                         current.totalBytes, false, false);
                 stopSelfResult(startId);
                 return START_NOT_STICKY;
@@ -168,7 +169,7 @@ public final class AdaptiveDownloadService extends Service {
                         handled = true;
                         if (control.cancel()) {
                             DownloadStore.Item item = store.get(id);
-                            if (item != null) store.updateAdaptive(id, DownloadStore.STATUS_CANCELLED, "正在取消",
+                            if (item != null) store.updateAdaptive(id, DownloadStore.STATUS_CANCELLED, getString(R.string.downloads_status_cancelling),
                                     item.downloadedBytes, item.totalBytes, 0L, null);
                         }
                     }
@@ -184,8 +185,8 @@ public final class AdaptiveDownloadService extends Service {
                 }
                 deletePartialFiles(id);
                 long total = item == null ? 0L : item.totalBytes;
-                store.updateAdaptive(id, DownloadStore.STATUS_CANCELLED, "已取消", 0L, total, 0L, null);
-                if (item != null) notifyTask(Task.fromStore(this, item), "已取消", 0, 0L, total, false, false);
+                store.updateAdaptive(id, DownloadStore.STATUS_CANCELLED, getString(R.string.downloads_status_cancelled), 0L, total, 0L, null);
+                if (item != null) notifyTask(Task.fromStore(this, item), getString(R.string.downloads_status_cancelled), 0, 0L, total, false, false);
                 stopSelfResult(startId);
             }
             return START_NOT_STICKY;
@@ -205,15 +206,15 @@ public final class AdaptiveDownloadService extends Service {
             return START_NOT_STICKY;
         }
         try {
-            startForegroundCompat(buildNotification(task, "正在准备下载", 0, 0L,
+            startForegroundCompat(buildNotification(task, getString(R.string.downloads_status_preparing_download), 0, 0L,
                     task.expectedTotalBytes, true, false));
         } catch (RuntimeException error) {
             store.updateAdaptive(task.id, DownloadStore.STATUS_FAILED,
-                    "系统不允许启动后台下载", 0L, 0L, 0L, null);
+                    getString(R.string.downloads_reason_background_blocked), 0L, 0L, 0L, null);
             stopSelfResult(startId);
             return START_NOT_STICKY;
         }
-        final Control control = new Control();
+        final Control control = new Control(getString(R.string.downloads_status_paused_default));
         if (CONTROLS.putIfAbsent(Long.valueOf(task.id), control) != null) return START_NOT_STICKY;
         activeTasks.incrementAndGet();
         try {
@@ -231,8 +232,8 @@ public final class AdaptiveDownloadService extends Service {
             CONTROLS.remove(Long.valueOf(task.id));
             int remaining = activeTasks.decrementAndGet();
             store.updateAdaptive(task.id, DownloadStore.STATUS_FAILED,
-                    "下载队列已满，请稍后重试", 0L, 0L, 0L, null);
-            notifyTask(task, "下载队列已满，请稍后重试", 0, 0L, 0L, false, true);
+                    getString(R.string.downloads_reason_queue_full), 0L, 0L, 0L, null);
+            notifyTask(task, getString(R.string.downloads_reason_queue_full), 0, 0L, 0L, false, true);
             if (remaining <= 0) {
                 if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
                 else stopForeground(true);
@@ -251,19 +252,19 @@ public final class AdaptiveDownloadService extends Service {
         super.onTrimMemory(level);
         if (level == ComponentCallbacks2.TRIM_MEMORY_RUNNING_CRITICAL ||
                 level == ComponentCallbacks2.TRIM_MEMORY_COMPLETE) {
-            for (Control control : CONTROLS.values()) control.pause("系统内存紧张，已安全暂停");
+            for (Control control : CONTROLS.values()) control.pause(getString(R.string.downloads_reason_paused_low_memory));
         }
     }
 
     @Override public void onLowMemory() {
         super.onLowMemory();
-        for (Control control : CONTROLS.values()) control.pause("系统内存不足，已安全暂停");
+        for (Control control : CONTROLS.values()) control.pause(getString(R.string.downloads_reason_paused_out_of_memory));
     }
 
     /** Android 15+ limits dataSync foreground services to a shared six-hour budget. */
     @Override public void onTimeout(int startId, int fgsType) {
         for (Control control : CONTROLS.values()) {
-            control.pause("系统已达到后台下载时限，请返回应用后继续");
+            control.pause(getString(R.string.downloads_reason_background_deadline));
         }
         if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
         else stopForeground(true);
@@ -322,13 +323,13 @@ public final class AdaptiveDownloadService extends Service {
             DownloadState rollbackState = DownloadState.load(stateFile);
             if (rollbackState != null && rollbackState.publishRollback) {
                 if (!rollbackPublished(task.id, rollbackState, stateFile, null))
-                    throw new IllegalStateException("下载文件夹暂时无法清理未完成文件，请恢复文件夹访问后重试");
+                    throw new IllegalStateException(getString(R.string.downloads_error_cleanup_failed));
                 persisted = store.get(task.id);
             }
             if (persisted != null && persisted.isAdaptive() && value(persisted.localUri).length() > 0 &&
                     recoverPublished(task, persisted, temp, stateFile, control)) return;
             if (task.expectedTotalBytes > MAX_DOWNLOAD_BYTES)
-                throw new IllegalArgumentException("下载文件超过 4 GB 安全上限");
+                throw new IllegalArgumentException(getString(R.string.downloads_error_size_limit));
             DownloadState publishedState = DownloadState.load(stateFile);
             if (publishedState != null && publishedState.publishPending) {
                 if (value(publishedState.publishUri).length() > 0 &&
@@ -357,7 +358,7 @@ public final class AdaptiveDownloadService extends Service {
             long knownTotal = state.totalBytes > 0L ? state.totalBytes : Math.max(task.expectedTotalBytes,
                     knownItem == null ? 0L : knownItem.totalBytes);
             final ProgressTracker tracker = new ProgressTracker(task, control, locks, knownTotal, state.downloaded());
-            tracker.reportState(DownloadStore.STATUS_DOWNLOADING, "Median 单连接", state, null, true);
+            tracker.reportState(DownloadStore.STATUS_DOWNLOADING, getString(R.string.downloads_source_median), state, null, true);
 
             boolean dataComplete = state.totalBytes > 0L && state.downloaded() == state.totalBytes;
             if (!dataComplete) downloadSingle(task, state, temp, stateFile, control, tracker);
@@ -380,12 +381,12 @@ public final class AdaptiveDownloadService extends Service {
             // it first wins, including the gap after the publisher's final check.
             control.complete(new Runnable() {
                 @Override public void run() {
-                    tracker.forceReport(DownloadStore.STATUS_COMPLETED, "已完成", completeState, uri.toString());
+                    tracker.forceReport(DownloadStore.STATUS_COMPLETED, getString(R.string.downloads_status_completed_long), completeState, uri.toString());
                 }
             });
             completed = true;
             clearPublishingState(state, stateFile);
-            notifyTask(task, "已完成", 100, tracker.downloaded, tracker.totalBytes, false, false);
+            notifyTask(task, getString(R.string.downloads_status_completed_long), 100, tracker.downloaded, tracker.totalBytes, false, false);
         } catch (Paused paused) {
             DownloadState state = DownloadState.load(stateFile);
             rollbackPublished(task.id, state, stateFile, publishedUri);
@@ -397,8 +398,8 @@ public final class AdaptiveDownloadService extends Service {
             synchronized (control) {
                 if (control.cancelled.get()) {
                     cancelled = true;
-                    store.updateAdaptive(task.id, DownloadStore.STATUS_CANCELLED, "已取消", 0L, total, 0L, null);
-                    notifyTask(task, "已取消", 0, 0L, total, false, false);
+                    store.updateAdaptive(task.id, DownloadStore.STATUS_CANCELLED, getString(R.string.downloads_status_cancelled), 0L, total, 0L, null);
+                    notifyTask(task, getString(R.string.downloads_status_cancelled), 0, 0L, total, false, false);
                 } else {
                     store.updateAdaptiveTelemetry(task.id, DownloadStore.STATUS_PAUSED, paused.reason,
                             downloaded, total, 0L, null, 0L, current == null ? 0 : current.retryCount);
@@ -410,8 +411,8 @@ public final class AdaptiveDownloadService extends Service {
             rollbackPublished(task.id, DownloadState.load(stateFile), stateFile, publishedUri);
             DownloadStore.Item current = store.get(task.id);
             long total = current == null ? 0L : current.totalBytes;
-            store.updateAdaptive(task.id, DownloadStore.STATUS_CANCELLED, "已取消", 0L, total, 0L, null);
-            notifyTask(task, "已取消", 0, 0L, total, false, false);
+            store.updateAdaptive(task.id, DownloadStore.STATUS_CANCELLED, getString(R.string.downloads_status_cancelled), 0L, total, 0L, null);
+            notifyTask(task, getString(R.string.downloads_status_cancelled), 0, 0L, total, false, false);
         } catch (Throwable error) {
             if (completed || control.completed) return;
             String reason = ErrorText.message(error, 140);
@@ -426,8 +427,8 @@ public final class AdaptiveDownloadService extends Service {
             synchronized (control) {
                 if (control.cancelled.get()) {
                     cancelled = true;
-                    store.updateAdaptive(task.id, DownloadStore.STATUS_CANCELLED, "已取消", 0L, total, 0L, null);
-                    notifyTask(task, "已取消", 0, 0L, total, false, false);
+                    store.updateAdaptive(task.id, DownloadStore.STATUS_CANCELLED, getString(R.string.downloads_status_cancelled), 0L, total, 0L, null);
+                    notifyTask(task, getString(R.string.downloads_status_cancelled), 0, 0L, total, false, false);
                 } else if (control.paused.get()) {
                     store.updateAdaptiveTelemetry(task.id, DownloadStore.STATUS_PAUSED, control.pauseReason,
                             downloaded, total, 0L, null, 0L, current == null ? 0 : current.retryCount);
@@ -435,7 +436,7 @@ public final class AdaptiveDownloadService extends Service {
                 } else {
                     store.updateAdaptiveTelemetry(task.id, DownloadStore.STATUS_FAILED, reason, downloaded, total, 0L,
                             null, 0L, retries);
-                    notifyTask(task, "失败 · " + reason, percent(downloaded, total), downloaded, total, false, true);
+                    notifyTask(task, getString(R.string.downloads_notify_failed, reason), percent(downloaded, total), downloaded, total, false, true);
                 }
             }
         } finally {
@@ -448,7 +449,7 @@ public final class AdaptiveDownloadService extends Service {
                 if (cancelled && !completed && !control.completed) {
                     finalCancelled = store.get(task.id);
                     if (finalCancelled != null) store.updateAdaptive(task.id, DownloadStore.STATUS_CANCELLED,
-                            "已取消", 0L, finalCancelled.totalBytes, 0L, null);
+                            getString(R.string.downloads_status_cancelled), 0L, finalCancelled.totalBytes, 0L, null);
                 }
                 CONTROLS.remove(Long.valueOf(task.id), control);
             }
@@ -458,7 +459,7 @@ public final class AdaptiveDownloadService extends Service {
                 deleteStateFile(stateFile);
             } else if (cancelled) {
                 deletePartialFiles(task.id);
-                if (finalCancelled != null) notifyTask(task, "已取消", 0, 0L,
+                if (finalCancelled != null) notifyTask(task, getString(R.string.downloads_status_cancelled), 0, 0L,
                         finalCancelled.totalBytes, false, false);
             }
         }
@@ -484,25 +485,25 @@ public final class AdaptiveDownloadService extends Service {
     private String constraintReason(Task task) {
         try {
             ConnectivityManager manager = (ConnectivityManager) getSystemService(CONNECTIVITY_SERVICE);
-            if (manager == null) return "等待网络";
+            if (manager == null) return getString(R.string.downloads_reason_waiting_network);
             Network network = manager.getActiveNetwork();
             NetworkCapabilities caps = manager.getNetworkCapabilities(network);
-            if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return "等待网络";
-            if (task.wifiOnly && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) return "等待非计费网络";
+            if (caps == null || !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return getString(R.string.downloads_reason_waiting_network);
+            if (task.wifiOnly && !caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_METERED)) return getString(R.string.downloads_reason_waiting_unmetered);
             if (!task.allowRoaming) {
                 if (Build.VERSION.SDK_INT >= 28) {
-                    if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING)) return "等待非漫游网络";
+                    if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_ROAMING)) return getString(R.string.downloads_reason_waiting_no_roaming);
                 } else {
                     NetworkInfo info = manager.getActiveNetworkInfo();
-                    if (info != null && info.isRoaming()) return "等待非漫游网络";
+                    if (info != null && info.isRoaming()) return getString(R.string.downloads_reason_waiting_no_roaming);
                 }
             }
             if (task.chargingOnly) {
                 BatteryManager battery = (BatteryManager) getSystemService(BATTERY_SERVICE);
-                if (battery == null || !battery.isCharging()) return "等待充电";
+                if (battery == null || !battery.isCharging()) return getString(R.string.downloads_reason_waiting_charging);
             }
             return "";
-        } catch (RuntimeException error) { return "等待网络"; }
+        } catch (RuntimeException error) { return getString(R.string.downloads_reason_waiting_network); }
     }
 
     private void applyResponseMetadata(Task task, HttpURLConnection connection) {
@@ -516,7 +517,7 @@ public final class AdaptiveDownloadService extends Service {
 
     private void preparePartialFile(File temp, DownloadState state) throws Exception {
         File parent = temp.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) throw new IllegalStateException("无法创建临时下载目录");
+        if (parent != null && !parent.exists() && !parent.mkdirs()) throw new IllegalStateException(getString(R.string.downloads_error_create_temp_dir));
         RandomAccessFile allocator = new RandomAccessFile(temp, "rw");
         try {
             if (state.totalBytes > 0L) allocator.setLength(state.totalBytes);
@@ -567,7 +568,7 @@ public final class AdaptiveDownloadService extends Service {
                 long[] contentRange = parseContentRange(connection.getHeaderField("Content-Range"));
                 long responseTotal = responseTotal(connection, cursor, contentRange);
                 if (responseTotal > MAX_DOWNLOAD_BYTES)
-                    throw new IllegalArgumentException("下载文件超过 4 GB 安全上限");
+                    throw new IllegalArgumentException(getString(R.string.downloads_error_size_limit));
                 if (responseTotal > 0L) {
                     state.totalBytes = responseTotal;
                     tracker.totalBytes = state.totalBytes;
@@ -582,7 +583,7 @@ public final class AdaptiveDownloadService extends Service {
                 if (responseLastModified.length() > 0) state.lastModified = responseLastModified;
                 applyResponseMetadata(task, connection);
                 state.persist(stateFile, true);
-                tracker.reportState(DownloadStore.STATUS_DOWNLOADING, "Median 单连接", state, null, true);
+                tracker.reportState(DownloadStore.STATUS_DOWNLOADING, getString(R.string.downloads_source_median), state, null, true);
                 input = connection.getInputStream();
                 output = new RandomAccessFile(temp, "rw");
                 if (cursor == 0L) output.setLength(state.totalBytes > 0L ? state.totalBytes : 0L);
@@ -598,7 +599,7 @@ public final class AdaptiveDownloadService extends Service {
                     if (read == -1) break;
                     control.check();
                     if (state.downloaded() > MAX_DOWNLOAD_BYTES - read)
-                        throw new IllegalArgumentException("下载文件超过 4 GB 安全上限");
+                        throw new IllegalArgumentException(getString(R.string.downloads_error_size_limit));
                     output.write(buffer, 0, read);
                     state.advance(read);
                     tracker.add(read, state, stateFile);
@@ -608,7 +609,7 @@ public final class AdaptiveDownloadService extends Service {
                     tracker.totalBytes = state.totalBytes;
                 }
                 if (state.totalBytes > 0L && state.downloaded() != state.totalBytes)
-                    throw new EOFException("下载数据不完整");
+                    throw new EOFException(getString(R.string.downloads_error_incomplete_data));
                 state.persist(stateFile, true);
                 return;
             } catch (Paused paused) { throw paused;
@@ -656,7 +657,7 @@ public final class AdaptiveDownloadService extends Service {
             Uri parent = DocumentsContract.buildDocumentUriUsingTree(tree, DocumentsContract.getTreeDocumentId(tree));
             Uri uri = DocumentsContract.createDocument(resolver, parent,
                     task.mime.length() == 0 ? "application/octet-stream" : task.mime, task.filename);
-            if (uri == null) throw new IllegalStateException("无法在所选下载文件夹创建文件");
+            if (uri == null) throw new IllegalStateException(getString(R.string.downloads_error_create_in_chosen_dir));
             markPublishingState(state, stateFile, uri);
             markPublishing(task, uri);
             try {
@@ -685,7 +686,7 @@ public final class AdaptiveDownloadService extends Service {
                 if (error instanceof Paused) throw (Paused) error;
                 if (error instanceof Cancelled) throw (Cancelled) error;
                 if (error instanceof SecurityException)
-                    throw new IllegalStateException("下载文件夹授权已失效，请重新选择文件夹后重试", error);
+                    throw new IllegalStateException(getString(R.string.downloads_error_grant_expired_retry), error);
                 if (error instanceof Exception) throw (Exception) error;
                 throw new IllegalStateException(ErrorText.message(error, 140));
             }
@@ -694,7 +695,7 @@ public final class AdaptiveDownloadService extends Service {
 
     private OutputStream selectedDirectoryOutput(ContentResolver resolver, Uri uri) throws Exception {
         OutputStream output = resolver.openOutputStream(uri, "w");
-        if (output == null) throw new IllegalStateException("无法写入所选下载文件夹，请重新选择文件夹后重试");
+        if (output == null) throw new IllegalStateException(getString(R.string.downloads_error_write_in_chosen_dir));
         return new BufferedOutputStream(output, 256 * 1024);
     }
 
@@ -710,7 +711,7 @@ public final class AdaptiveDownloadService extends Service {
         values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS + "/Median");
         values.put(MediaStore.MediaColumns.IS_PENDING, 1);
         Uri uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
-        if (uri == null) throw new IllegalStateException("无法创建下载文件");
+        if (uri == null) throw new IllegalStateException(getString(R.string.downloads_error_create_file));
         markPublishingState(state, stateFile, uri);
         markPublishing(task, uri);
         InputStream input = null;
@@ -718,7 +719,7 @@ public final class AdaptiveDownloadService extends Service {
         try {
             input = new BufferedInputStream(new FileInputStream(temp), 256 * 1024);
             OutputStream rawOutput = resolver.openOutputStream(uri, "w");
-            if (rawOutput == null) throw new IllegalStateException("无法写入下载目录");
+            if (rawOutput == null) throw new IllegalStateException(getString(R.string.downloads_error_write_dir));
             output = new BufferedOutputStream(rawOutput, 256 * 1024);
             byte[] buffer = new byte[256 * 1024];
             int read;
@@ -736,7 +737,7 @@ public final class AdaptiveDownloadService extends Service {
             values.put(MediaStore.MediaColumns.IS_PENDING, 0);
             values.put(MediaStore.MediaColumns.SIZE, temp.length());
             if (resolver.update(uri, values, null, null) <= 0)
-                throw new IllegalStateException("无法完成下载文件发布");
+                throw new IllegalStateException(getString(R.string.downloads_error_publish_failed));
             control.check();
             return uri;
         } catch (Throwable error) {
@@ -760,7 +761,7 @@ public final class AdaptiveDownloadService extends Service {
         synchronized (PUBLISH_LOCK) {
             control.check();
             File root = DownloadContentProvider.root(this);
-            if (!root.isDirectory() && !root.mkdirs()) throw new IllegalStateException("无法创建应用下载目录");
+            if (!root.isDirectory() && !root.mkdirs()) throw new IllegalStateException(getString(R.string.downloads_error_create_app_dir));
             File target = uniquePublishedFile(root, task.filename);
             Uri targetUri = DownloadContentProvider.uriFor(target);
             markPublishingState(state, stateFile, targetUri);
@@ -822,7 +823,7 @@ public final class AdaptiveDownloadService extends Service {
         if (current == null || !current.isAdaptive()) return;
         String status = current.status == null || current.status.length() == 0 ?
                 DownloadStore.STATUS_DOWNLOADING : current.status;
-        store.updateAdaptive(task.id, status, "正在发布", current.downloadedBytes, current.totalBytes,
+        store.updateAdaptive(task.id, status, getString(R.string.downloads_status_publishing), current.downloadedBytes, current.totalBytes,
                 current.bytesPerSecond, uri.toString());
     }
 
@@ -851,7 +852,7 @@ public final class AdaptiveDownloadService extends Service {
         if (uri == null || !hasCompletePublishedData(uri,
                 Math.max(persisted.totalBytes, persisted.downloadedBytes))) {
             if (!rollbackPublished(task.id, DownloadState.load(stateFile), stateFile, uri))
-                throw new IllegalStateException("下载文件夹暂时无法清理未完成文件，请恢复文件夹访问后重试");
+                throw new IllegalStateException(getString(R.string.downloads_error_cleanup_failed));
             return false;
         }
         long size = persisted.totalBytes;
@@ -867,7 +868,7 @@ public final class AdaptiveDownloadService extends Service {
         final Uri recoveredUri = uri;
         control.complete(new Runnable() {
             @Override public void run() {
-                store.updateAdaptive(task.id, DownloadStore.STATUS_COMPLETED, "已完成",
+                store.updateAdaptive(task.id, DownloadStore.STATUS_COMPLETED, getString(R.string.downloads_status_completed_long),
                         Math.max(persisted.downloadedBytes, recoveredSize), Math.max(persisted.totalBytes, recoveredSize),
                         persisted.bytesPerSecond, recoveredUri.toString());
             }
@@ -891,7 +892,7 @@ public final class AdaptiveDownloadService extends Service {
                 Math.max(current.totalBytes, current.downloadedBytes));
         if (uri == null || !hasCompletePublishedData(uri, expected)) {
             if (!rollbackPublished(task.id, state, stateFile, uri))
-                throw new IllegalStateException("下载文件夹暂时无法清理未完成文件，请恢复文件夹访问后重试");
+                throw new IllegalStateException(getString(R.string.downloads_error_cleanup_failed));
             return false;
         }
         long size = expected;
@@ -908,7 +909,7 @@ public final class AdaptiveDownloadService extends Service {
         final Uri recoveredUri = uri;
         control.complete(new Runnable() {
             @Override public void run() {
-                store.updateAdaptive(task.id, DownloadStore.STATUS_COMPLETED, "已完成",
+                store.updateAdaptive(task.id, DownloadStore.STATUS_COMPLETED, getString(R.string.downloads_status_completed_long),
                         recoveredSize, Math.max(expectedSize, recoveredSize), current.bytesPerSecond,
                         recoveredUri.toString());
             }
@@ -1027,7 +1028,7 @@ public final class AdaptiveDownloadService extends Service {
         URL current = initial;
         for (int redirects = 0; redirects <= NetworkSecurity.MAX_REDIRECTS; redirects++) {
             if (task.publicOnly && NetworkSecurity.isLocalOrPrivateHost(NetworkSecurity.normalizedHost(current)))
-                throw new IllegalArgumentException("本地或私有网络下载目标已拒绝");
+                throw new IllegalArgumentException(getString(R.string.downloads_error_local_target_rejected));
             HttpURLConnection connection = (HttpURLConnection) current.openConnection();
             control.attach(connection);
             control.check();
@@ -1057,12 +1058,12 @@ public final class AdaptiveDownloadService extends Service {
                 // private address between the preflight and socket setup is rejected.
                 connection.connect();
                 if (task.publicOnly && NetworkSecurity.isLocalOrPrivateHost(NetworkSecurity.normalizedHost(current)))
-                    throw new IllegalArgumentException("本地或私有网络下载目标已拒绝");
+                    throw new IllegalArgumentException(getString(R.string.downloads_error_local_target_rejected));
                 int status = connection.getResponseCode();
                 storeResponseCookies(current, connection);
                 if (!NetworkSecurity.isRedirect(status)) return connection;
                 if (redirects == NetworkSecurity.MAX_REDIRECTS)
-                    throw new IllegalStateException("重定向次数过多");
+                    throw new IllegalStateException(getString(R.string.downloads_error_too_many_redirects));
                 URL next = NetworkSecurity.resolveRedirect(current, connection.getHeaderField("Location"), false);
                 control.detach(connection);
                 connection.disconnect();
@@ -1073,7 +1074,7 @@ public final class AdaptiveDownloadService extends Service {
                 throw error;
             }
         }
-        throw new IllegalStateException("重定向次数过多");
+        throw new IllegalStateException(getString(R.string.downloads_error_too_many_redirects));
     }
 
     private static void storeResponseCookies(URL url, HttpURLConnection connection) {
@@ -1158,14 +1159,14 @@ public final class AdaptiveDownloadService extends Service {
         if (total > 0L) builder.setProgress(100, Math.max(0, Math.min(100, percent)), false);
         else if (ongoing) builder.setProgress(0, 0, true);
         if (ongoing) {
-            builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause, "暂停",
+            builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_pause, getString(R.string.downloads_action_pause),
                     serviceAction(task.id, ACTION_PAUSE, 1)).build());
-            builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "取消",
+            builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.chrome_action_cancel),
                     serviceAction(task.id, ACTION_CANCEL, 2)).build());
         } else if (resumable) {
-            builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_play, "继续",
+            builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_media_play, getString(R.string.chrome_action_continue),
                     serviceAction(task.id, ACTION_RESUME, 3)).build());
-            builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, "取消",
+            builder.addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_close_clear_cancel, getString(R.string.chrome_action_cancel),
                     serviceAction(task.id, ACTION_CANCEL, 4)).build());
             builder.setAutoCancel(false);
         } else builder.setAutoCancel(true);
@@ -1283,7 +1284,7 @@ public final class AdaptiveDownloadService extends Service {
             }
             if (now >= nextReportAt) {
                 nextReportAt = now + REPORT_INTERVAL_MS;
-                reportState(DownloadStore.STATUS_DOWNLOADING, "Median 单连接", state, null, false);
+                reportState(DownloadStore.STATUS_DOWNLOADING, getString(R.string.downloads_source_median), state, null, false);
             }
         }
 
@@ -1300,8 +1301,11 @@ public final class AdaptiveDownloadService extends Service {
             if (DownloadStore.STATUS_DOWNLOADING.equals(status)) {
                 int pct = percent(current, totalBytes);
                 String progressText = totalBytes > 0L ? pct + "%" :
-                        (current > 0L ? "已下载 " + humanBytes(current) + " · 大小未知" : "正在获取大小");
-                notifyTask(task, "下载中 · " + progressText + " · " + humanSpeed(speed), pct,
+                        (current > 0L ? getString(R.string.downloads_telemetry_downloaded_plain)
+                                + humanBytes(current) + getString(R.string.downloads_telemetry_unknown_size)
+                                : getString(R.string.downloads_status_fetching_size));
+                notifyTask(task, getString(R.string.downloads_notify_progress, progressText,
+                        humanSpeed(speed)), pct,
                         current, totalBytes, true, false);
             }
             lastReportAt = now;
@@ -1383,7 +1387,15 @@ public final class AdaptiveDownloadService extends Service {
     private static final class Control {
         final AtomicBoolean cancelled = new AtomicBoolean(false);
         final AtomicBoolean paused = new AtomicBoolean(false);
-        volatile String pauseReason = "已暂停";
+        /** 默认暂停原由由 Service 侧带进来：static 嵌套类读不到 Context。 */
+        final String defaultPauseReason;
+        volatile String pauseReason;
+
+        Control(String defaultPauseReason) {
+            this.defaultPauseReason = defaultPauseReason;
+            this.pauseReason = defaultPauseReason;
+        }
+
         volatile HttpURLConnection connection;
         volatile boolean completed;
         synchronized boolean cancel() {
@@ -1412,9 +1424,9 @@ public final class AdaptiveDownloadService extends Service {
         }
         void check() throws Cancelled, Paused {
             if (cancelled.get()) throw new Cancelled();
-            if (paused.get()) throw new Paused(pauseReason);
+            if (paused.get()) throw new Paused(pauseReason, defaultPauseReason);
             if (Thread.currentThread().isInterrupted()) {
-                if (paused.get()) throw new Paused(pauseReason);
+                if (paused.get()) throw new Paused(pauseReason, defaultPauseReason);
                 throw new Cancelled();
             }
         }
@@ -1432,7 +1444,9 @@ public final class AdaptiveDownloadService extends Service {
     private static final class Paused extends Exception {
         private static final long serialVersionUID = 1L;
         final String reason;
-        Paused(String reason) { this.reason = value(reason).length() == 0 ? "已暂停" : value(reason); }
+        Paused(String reason, String fallback) {
+            this.reason = value(reason).length() == 0 ? value(fallback) : value(reason);
+        }
     }
 
     private static final class Locks {

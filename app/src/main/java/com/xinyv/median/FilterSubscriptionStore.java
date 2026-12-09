@@ -59,6 +59,7 @@ final class FilterSubscriptionStore {
     private static final int MAX_SUBSCRIPTIONS = 32;
     private static final long AUTO_UPDATE_INTERVAL = 7L * 24L * 60L * 60L * 1000L;
 
+    private final Context context;
     private final SharedPreferences prefs;
     private final File directory;
     private final ArrayList<Subscription> subscriptions = new ArrayList<Subscription>();
@@ -71,6 +72,7 @@ final class FilterSubscriptionStore {
     private volatile boolean closed;
 
     FilterSubscriptionStore(Context context) {
+        this.context = context;
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         directory = new File(context.getFilesDir(), "filter-subscriptions");
         if (!directory.isDirectory()) directory.mkdirs();
@@ -92,15 +94,15 @@ final class FilterSubscriptionStore {
     synchronized String exportJson() { return prefs.getString(KEY, "[]"); }
 
     synchronized int importJson(String raw) throws Exception {
-        if (raw == null || raw.length() > 256 * 1024) throw new IllegalArgumentException("过滤订阅设置超过限制");
+        if (raw == null || raw.length() > 256 * 1024) throw new IllegalArgumentException(context.getString(R.string.settings_filter_error_settings_too_large));
         JSONArray array = new JSONArray(raw);
-        if (array.length() > MAX_SUBSCRIPTIONS) throw new IllegalArgumentException("过滤订阅超过 32 个");
+        if (array.length() > MAX_SUBSCRIPTIONS) throw new IllegalArgumentException(context.getString(R.string.settings_filter_error_too_many));
         for (int i = 0; i < array.length(); i++) {
             JSONObject item = array.optJSONObject(i);
             if (item == null || !isHttps(item.optString("url", "")) || item.optString("url", "").length() > 4096)
-                throw new IllegalArgumentException("过滤订阅地址无效");
+                throw new IllegalArgumentException(context.getString(R.string.settings_filter_error_invalid_url));
         }
-        if (!prefs.edit().putString(KEY, raw).commit()) throw new IllegalStateException("无法保存过滤订阅");
+        if (!prefs.edit().putString(KEY, raw).commit()) throw new IllegalStateException(context.getString(R.string.settings_filter_error_save_failed));
         File[] oldFiles = directory.listFiles();
         if (oldFiles != null) for (File file : oldFiles) if (file.isFile() &&
                 (file.getName().endsWith(".txt") || file.getName().endsWith(".tmp"))) file.delete();
@@ -116,9 +118,9 @@ final class FilterSubscriptionStore {
 
     synchronized void add(String name, String url) {
         url = url == null ? "" : url.trim();
-        if (!isHttps(url) || url.length() > 4096) throw new IllegalArgumentException("订阅地址必须使用 HTTPS");
-        if (subscriptions.size() >= MAX_SUBSCRIPTIONS) throw new IllegalStateException("最多允许 32 个过滤订阅");
-        for (Subscription item : subscriptions) if (item.url.equals(url)) throw new IllegalArgumentException("订阅已存在");
+        if (!isHttps(url) || url.length() > 4096) throw new IllegalArgumentException(context.getString(R.string.settings_filter_error_https_required));
+        if (subscriptions.size() >= MAX_SUBSCRIPTIONS) throw new IllegalStateException(context.getString(R.string.settings_filter_error_limit_reached));
+        for (Subscription item : subscriptions) if (item.url.equals(url)) throw new IllegalArgumentException(context.getString(R.string.settings_filter_error_duplicate));
         Subscription item = new Subscription();
         item.id = canonicalId(url);
         item.name = cleanName(name, hostOf(url));
@@ -165,9 +167,9 @@ final class FilterSubscriptionStore {
         if (!updateInFlight.compareAndSet(false, true)) {
             if (!automatic && automaticUpdateInFlight) {
                 manualUpdatePending.set(true);
-                postResult(callback, 0, 0, 0, "过滤订阅正在自动更新，已排队完整更新");
+                postResult(callback, 0, 0, 0, context.getString(R.string.settings_filter_status_queued_after_auto));
             } else {
-                postResult(callback, 0, 0, 0, "过滤订阅正在更新");
+                postResult(callback, 0, 0, 0, context.getString(R.string.settings_filter_status_updating));
             }
             return;
         }
@@ -212,7 +214,7 @@ final class FilterSubscriptionStore {
             automaticUpdateInFlight = false;
             manualUpdatePending.set(false);
             updateInFlight.set(false);
-            postResult(callback, 0, 0, 1, "过滤订阅服务正忙");
+            postResult(callback, 0, 0, 1, context.getString(R.string.settings_filter_status_busy));
         }
     }
 
@@ -247,7 +249,7 @@ final class FilterSubscriptionStore {
     }
 
     private int updateOne(Subscription target) throws Exception {
-        if (!isHttps(target.url)) throw new IllegalArgumentException("非 HTTPS 订阅已拒绝");
+        if (!isHttps(target.url)) throw new IllegalArgumentException(context.getString(R.string.settings_filter_error_https_rejected));
         HttpURLConnection connection = null;
         try {
             HashMap<String, String> headers = new HashMap<String, String>();
@@ -263,12 +265,12 @@ final class FilterSubscriptionStore {
             }
             if (status < 200 || status >= 300) throw new IllegalArgumentException("HTTP " + status);
             int length = connection.getContentLength();
-            if (length > MAX_BYTES) throw new IllegalArgumentException("订阅超过 12 MB");
+            if (length > MAX_BYTES) throw new IllegalArgumentException(context.getString(R.string.settings_filter_error_too_large));
             byte[] bytes = NetworkSecurity.readBounded(connection.getInputStream(), MAX_BYTES,
-                    "下载内容超过大小限制");
+                    context.getString(R.string.settings_filter_error_download_too_large));
             String text = new String(bytes, UTF8);
             int count = plausibleRuleCount(text);
-            if (count < 10) throw new IllegalArgumentException("订阅内容不像有效规则列表");
+            if (count < 10) throw new IllegalArgumentException(context.getString(R.string.settings_filter_error_not_a_rule_list));
             File targetFile = fileFor(target);
             AtomicFile atomic = new AtomicFile(targetFile);
             FileOutputStream output = null;
@@ -397,8 +399,8 @@ final class FilterSubscriptionStore {
         return count;
     }
 
-    private static byte[] readFile(File file, int maxBytes) throws Exception {
-        return BoundedFileReader.read(file, maxBytes, "下载内容超过大小限制");
+    private byte[] readFile(File file, int maxBytes) throws Exception {
+        return BoundedFileReader.read(file, maxBytes, context.getString(R.string.settings_filter_error_download_too_large));
     }
 
     private static boolean isHttps(String url) {
@@ -420,14 +422,14 @@ final class FilterSubscriptionStore {
         return UiText.truncate(result, max);
     }
 
-    private static String hostOf(String url) {
-        try { return new URL(url).getHost(); } catch (Exception ignored) { return "自定义订阅"; }
+    private String hostOf(String url) {
+        try { return new URL(url).getHost(); } catch (Exception ignored) { return context.getString(R.string.settings_filter_label_custom); }
     }
 
-    private static String cleanName(String name, String fallback) {
+    private String cleanName(String name, String fallback) {
         String value = name == null ? "" : name.trim();
         if (value.length() == 0) value = fallback;
-        if (value.length() == 0) value = "自定义订阅";
+        if (value.length() == 0) value = context.getString(R.string.settings_filter_label_custom);
         return UiText.truncate(value, 80);
     }
 
