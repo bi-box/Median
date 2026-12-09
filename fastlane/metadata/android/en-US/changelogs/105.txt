@@ -1,0 +1,10 @@
+2.5.1
+
+• QR scanner: 4s timeout on every step; no camera or denied permission shows a failure page instead of hanging; renderer crashes no longer rebuild the page; returns from system settings re-enter the scanner
+• Address bar suggestions while focused: history + bookmarks merged, up to 5 rows
+• Long-press a home shortcut to pin / move up / move down / edit / remove; the order is remembered
+• Bookmark editor, folder picker and folder editor now share the self-drawn sheet language, with inline validation
+• History timestamps fully localized, with the year shown for older entries
+• System gesture exclusion width 40dp → 24dp
+• Build: AGP 8.10.1 (compileSdk 36 is a supported combination), no hard-coded build-tools version
+• Gates: home page inline script syntax check, APK trailing-residual detection
