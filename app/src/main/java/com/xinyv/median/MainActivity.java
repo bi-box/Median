@@ -9057,7 +9057,7 @@ public final class MainActivity extends Activity implements Runnable {
         int checked = 0;
         String current = homeOpenMode();
         for (int i = 0; i < modes.length; i++) if (modes[i].equals(current)) checked = i;
-        showChoiceSheet(getString(R.string.settings_row_home_open_behavior), getString(R.string.settings_home_open_subtitle), labels, checked,
+        showChoiceSheet(getString(R.string.settings_row_home_open_behavior, homeOpenBehaviorLabel()), getString(R.string.settings_home_open_subtitle), labels, checked,
                 new Runnable() {
                     @Override public void run() { continueHomeOpenSettings(returnToCustomization); }
                 }, new ChoiceHandler() {
