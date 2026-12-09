@@ -165,7 +165,10 @@ def main():
     for path in args.files:
         for no, content in find_literals(path):
             if args.list:
+                # 盘点模式只输出 path:line: 内容（V1 P2-2：以前还会再打一行「未登记」，
+                # 让盘点输出看起来像报错，容易误读）。是否放行由 --check 判。
                 print("%s:%d: %s" % (path, no, content))
+                continue
             if not allowed(rules, path, no, content):
                 bad += 1
                 print("%s:%d: 未登记的中文字面量: %s" % (path, no, content))
