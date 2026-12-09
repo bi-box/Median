@@ -40,6 +40,7 @@ import android.os.Process;
 import android.os.SystemClock;
 import android.provider.Settings;
 import android.text.InputType;
+import android.util.Log;
 import android.util.Rational;
 import android.view.Gravity;
 import android.view.KeyEvent;
@@ -127,6 +128,7 @@ import java.security.MessageDigest;
 import java.util.Iterator;
 
 public final class MainActivity extends Activity implements Runnable {
+    private static final String TAG = "MainActivity";
     private static final int FILE_CHOOSER_REQUEST = 401;
     private static final int BACKUP_EXPORT_REQUEST = 402;
     private static final int BACKUP_IMPORT_REQUEST = 403;
@@ -2486,7 +2488,9 @@ public final class MainActivity extends Activity implements Runnable {
             documentStartScriptViews.add(target);
         } catch (RuntimeException error) {
             for (ScriptHandler handler : handlers) {
-                try { handler.remove(); } catch (RuntimeException ignored) {}
+                try { handler.remove(); } catch (RuntimeException e) {
+                    if (BuildConfig.DEBUG) Log.w(TAG, "回滚已注册用户脚本失败", e);
+                }
             }
             scriptBridgeTokens.remove(target);
             scriptHandlers.remove(target);
@@ -2498,7 +2502,9 @@ public final class MainActivity extends Activity implements Runnable {
         if (target == null) return;
         List<ScriptHandler> handlers = scriptHandlers.remove(target);
         if (handlers != null) for (ScriptHandler handler : handlers)
-            if (handler != null) try { handler.remove(); } catch (RuntimeException ignored) {}
+            if (handler != null) try { handler.remove(); } catch (RuntimeException e) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "注销用户脚本注册失败", e);
+            }
         cancelScriptRequests(target);
         scriptBridgeTokens.remove(target);
         documentStartScriptViews.remove(target);
@@ -3394,7 +3400,9 @@ public final class MainActivity extends Activity implements Runnable {
                 if (port >= 0 && port != page.getDefaultPort()) origin += ":" + port;
                 headers.put("Referer", origin + "/");
             }
-        } catch (Exception ignored) {}
+        } catch (Exception e) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "构造下载 Referer 失败", e);
+        }
         return headers;
     }
 
@@ -3422,7 +3430,9 @@ public final class MainActivity extends Activity implements Runnable {
             String value = header.getValue() == null ? "" : header.getValue();
             if (!NetworkSecurity.validHeader(name, value) || NetworkSecurity.isForbiddenRequestHeader(name) ||
                     NetworkSecurity.isCredentialHeader(name) || "user-agent".equalsIgnoreCase(name)) continue;
-            try { object.put(name, value); } catch (Exception ignored) {}
+            try { object.put(name, value); } catch (Exception e) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "编码下载请求头失败", e);
+            }
         }
         return object.toString();
     }
@@ -3482,7 +3492,9 @@ public final class MainActivity extends Activity implements Runnable {
                         Object value = new JSONTokener(entry.getValue()).nextValue();
                         if (value instanceof JSONObject)
                             values.put(entry.getKey().substring(tabKeyPrefix.length()), value);
-                    } catch (Exception ignored) {}
+                    } catch (Exception e) {
+                        if (BuildConfig.DEBUG) Log.w(TAG, "解析脚本标签页数据失败", e);
+                    }
                 }
                 String currentTab = scriptTabIds.get(source);
                 if (currentTab != null && !values.has(currentTab)) values.put(currentTab, new JSONObject());
@@ -3511,7 +3523,9 @@ public final class MainActivity extends Activity implements Runnable {
                 Map<String, String> headers = jsonStringMap(args.optJSONObject("h"));
                 boolean pageIsLocal = false;
                 try { pageIsLocal = NetworkSecurity.isObviouslyLocalHost(NetworkSecurity.normalizedHost(NetworkSecurity.parseHttpUrl(currentUrl))); }
-                catch (Exception ignored) {}
+                catch (Exception e) {
+                    if (BuildConfig.DEBUG) Log.w(TAG, "解析当前页面地址失败（本地判定）", e);
+                }
                 response = bridgeOk(allowed && enqueueDownloadAdvanced(url, source.getSettings().getUserAgentString(), null,
                         "application/octet-stream", args.optString("n", ""), headers, !pageIsLocal));
             } else if ("xhr".equals(action)) {
@@ -3589,7 +3603,9 @@ public final class MainActivity extends Activity implements Runnable {
 
     private WebResourceResponse interceptRequest(WebView source, String requestUrl) {
         Uri uri = null;
-        try { uri = Uri.parse(requestUrl); } catch (RuntimeException ignored) {}
+        try { uri = Uri.parse(requestUrl); } catch (RuntimeException e) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "解析请求地址失败", e);
+        }
         WebResourceResponse homeAsset = interceptHomeAsset(source, uri);
         if (homeAsset != null) return homeAsset;
         String pageHost = pageHostFor(source);
@@ -3800,7 +3816,9 @@ public final class MainActivity extends Activity implements Runnable {
     private void installLiveMediaCapture(WebView target, String documentUrl, long sequence) {
         if (!isCurrentLiveMediaDocument(target, documentUrl, sequence)) return;
         try { target.evaluateJavascript(liveMediaLoadGateScript(documentUrl, sequence, true), null); }
-        catch (RuntimeException ignored) {}
+        catch (RuntimeException e) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "安装媒体捕获门脚本失败", e);
+        }
     }
 
     /** Waits for real load completion and idle/double-rAF, with a finite polling budget. */
@@ -3827,7 +3845,9 @@ public final class MainActivity extends Activity implements Runnable {
                             }
                         }
                     });
-                } catch (RuntimeException ignored) {}
+                } catch (RuntimeException e) {
+                    if (BuildConfig.DEBUG) Log.w(TAG, "调度媒体捕获门脚本失败", e);
+                }
             }
         }, 250L);
     }
@@ -4272,11 +4292,15 @@ public final class MainActivity extends Activity implements Runnable {
         target.setBackgroundColor(nightMode ? DARK_WEB : WHITE);
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             try { WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false); }
-            catch (RuntimeException ignored) {}
+            catch (RuntimeException e) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "关闭算法反色失败", e);
+            }
         }
         if (Build.VERSION.SDK_INT >= 29) {
             try { settings.setForceDark(WebSettings.FORCE_DARK_OFF); }
-            catch (RuntimeException ignored) {}
+            catch (RuntimeException e) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "设置主页强制深色失败", e);
+            }
         }
         settings.setJavaScriptEnabled(true);
         settings.setLoadsImagesAutomatically(true);
@@ -4555,7 +4579,8 @@ public final class MainActivity extends Activity implements Runnable {
                 try {
                     webView.stopLoading();
                     webView.clearHistory();
-                } catch (RuntimeException ignored) {
+                } catch (RuntimeException e) {
+                    if (BuildConfig.DEBUG) Log.w(TAG, "主题切换时清空前进历史失败", e);
                 }
             }
             // A null history URL becomes about:blank. On back, the visible home still has
@@ -4686,7 +4711,9 @@ public final class MainActivity extends Activity implements Runnable {
                 "for(i=0;i<a.length;i++){x=a[i];if(x.getAttribute('data-favicon-host')===h){" +
                 "x.hidden=false;x.src='/favicon?host='+encodeURIComponent(h)+'&v=1';" +
                 "f=x.nextElementSibling;if(f)f.hidden=true;}}})(" + JSONObject.quote(host) + ");";
-        try { target.evaluateJavascript(script, null); } catch (RuntimeException ignored) {}
+        try { target.evaluateJavascript(script, null); } catch (RuntimeException e) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "刷新主页图标失败", e);
+        }
     }
 
     private String homeRenderKey(HomePageConfig value, List<HomePage.Shortcut> shortcuts) {
@@ -4885,7 +4912,8 @@ public final class MainActivity extends Activity implements Runnable {
         if (active == null || payload == null || payload.length() == 0) return;
         try {
             active.evaluateJavascript(payload, null);
-        } catch (RuntimeException ignored) {
+        } catch (RuntimeException e) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "注入用户脚本失败", e);
         }
     }
 
@@ -4958,7 +4986,9 @@ public final class MainActivity extends Activity implements Runnable {
         if (source == null || session == null || !adPickerSessions.remove(source, session)) return;
         adPickerViews.remove(source);
         try { source.evaluateJavascript("if(window.__medianAdPicker)window.__medianAdPicker.cancel();delete window.__medianAdSelection;", null); }
-        catch (RuntimeException ignored) {}
+        catch (RuntimeException e) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "取消广告选择器失败", e);
+        }
     }
 
     private boolean handleAdPickerPrompt(final WebView source, String message, String value,
@@ -7977,7 +8007,9 @@ public final class MainActivity extends Activity implements Runnable {
                             cookies.flush();
                         }
                         Uri uri = null;
-                        try { uri = Uri.parse(url); } catch (RuntimeException ignored) {}
+                        try { uri = Uri.parse(url); } catch (RuntimeException e) {
+                            if (BuildConfig.DEBUG) Log.w(TAG, "解析待清理站点地址失败", e);
+                        }
                         if (uri != null) {
                             String origin = uri.getScheme() + "://" + uri.getAuthority();
                             android.webkit.WebStorage.getInstance().deleteOrigin(origin);
@@ -8305,7 +8337,9 @@ public final class MainActivity extends Activity implements Runnable {
         // instead of silently staying on "camera permission is off".
         if (qrScannerBlockedReason() == null) { showQrScannerPage(); return; }
         try { webView.evaluateJavascript("window.__medianRestartScanner&&window.__medianRestartScanner();", null); }
-        catch (RuntimeException ignored) {}
+        catch (RuntimeException e) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "重启扫码页失败", e);
+        }
     }
 
     private void showPageTools() {
@@ -9411,7 +9445,8 @@ public final class MainActivity extends Activity implements Runnable {
             if (cursor == null) return result;
             int idColumn = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID);
             while (cursor.moveToNext()) result.put(Long.valueOf(cursor.getLong(idColumn)), downloadStatusFromCursor(cursor));
-        } catch (Exception ignored) {
+        } catch (Exception e) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "查询下载状态失败", e);
         } finally { if (cursor != null) cursor.close(); }
         return result;
     }
@@ -9449,7 +9484,9 @@ public final class MainActivity extends Activity implements Runnable {
                         Intent cancel = new Intent(MainActivity.this, AdaptiveDownloadService.class);
                         cancel.setAction(AdaptiveDownloadService.ACTION_CANCEL);
                         cancel.putExtra(AdaptiveDownloadService.EXTRA_ID, item.id);
-                        try { startService(cancel); } catch (RuntimeException ignored) {}
+                        try { startService(cancel); } catch (RuntimeException e) {
+                            if (BuildConfig.DEBUG) Log.w(TAG, "请求取消下载失败", e);
+                        }
                         toast("已请求取消下载");
                     } else {
                         DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
@@ -9610,7 +9647,9 @@ public final class MainActivity extends Activity implements Runnable {
                                     object.optInt("width", 0), object.optInt("height", 0),
                                     object.optDouble("duration", 0d));
                         }
-                    } catch (Exception ignored) {}
+                    } catch (Exception e) {
+                        if (BuildConfig.DEBUG) Log.w(TAG, "解析媒体清单失败", e);
+                    }
                     showMediaCenter();
                 }
             });
@@ -9855,7 +9894,9 @@ public final class MainActivity extends Activity implements Runnable {
                                 String objectName = UserScriptStore.dispatchObjectName(token, scriptId);
                                 String run = "(function(){var d=window[" + JSONObject.quote(objectName) + "];if(d&&typeof d.runMenu==='function')d.runMenu(" +
                                         JSONObject.quote(token) + "," + JSONObject.quote(id) + ");})();";
-                                try { source.evaluateJavascript(run, null); } catch (RuntimeException ignored) {}
+                                try { source.evaluateJavascript(run, null); } catch (RuntimeException e) {
+                                    if (BuildConfig.DEBUG) Log.w(TAG, "执行脚本菜单命令失败", e);
+                                }
                             }
                         });
                     } catch (Exception e) { toast("无法读取当前页脚本命令"); }
@@ -11015,7 +11056,9 @@ public final class MainActivity extends Activity implements Runnable {
         tab.state = null;
         tab.pinned = false;
         if (webView != null) {
-            try { webView.stopLoading(); webView.clearHistory(); } catch (RuntimeException ignored) {}
+            try { webView.stopLoading(); webView.clearHistory(); } catch (RuntimeException e) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "新建标签页时重置旧视图失败", e);
+            }
         }
         currentTabIndex = 0;
         openConfiguredHome();
@@ -11819,7 +11862,9 @@ public final class MainActivity extends Activity implements Runnable {
                     JSONArray fields = new JSONArray(decoded instanceof String ? (String) decoded : String.valueOf(decoded));
                     if (username.getText().length() == 0) username.setText(fields.optString(0, ""));
                     if (password.getText().length() == 0) password.setText(fields.optString(1, ""));
-                } catch (Exception ignored) {}
+                } catch (Exception e) {
+                    if (BuildConfig.DEBUG) Log.w(TAG, "解析自动填充字段失败", e);
+                }
             }
         });
     }
@@ -11926,7 +11971,9 @@ public final class MainActivity extends Activity implements Runnable {
                         Object decoded = new JSONTokener(value == null ? "{}" : value).nextValue();
                         JSONObject state = new JSONObject(decoded instanceof String ? (String) decoded : String.valueOf(decoded));
                         filled = state.optBoolean("filled", false);
-                    } catch (Exception ignored) {}
+                    } catch (Exception e) {
+                        if (BuildConfig.DEBUG) Log.w(TAG, "解析填充状态失败", e);
+                    }
                     if (filled) toast(automatic ? "已自动填充，请确认后登录" : "已填充，请确认后登录");
                     else if (!automatic) toast("当前页面没有可安全填充的登录密码框");
                 }
@@ -12324,18 +12371,32 @@ public final class MainActivity extends Activity implements Runnable {
         try {
             CookieManager.getInstance().removeAllCookies(null);
             CookieManager.getInstance().flush();
-        } catch (RuntimeException ignored) {}
-        try { WebStorage.getInstance().deleteAllData(); } catch (RuntimeException ignored) {}
+        } catch (RuntimeException e) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "退出时清理 Cookie 失败", e);
+        }
+        try { WebStorage.getInstance().deleteAllData(); } catch (RuntimeException e) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "退出时清理 WebStorage 失败", e);
+        }
         for (BrowserTab tab : tabs) if (tab.liveView != null) {
-            try { tab.liveView.clearCache(true); } catch (RuntimeException ignored) {}
-            try { tab.liveView.clearFormData(); } catch (RuntimeException ignored) {}
-            try { tab.liveView.clearHistory(); } catch (RuntimeException ignored) {}
+            try { tab.liveView.clearCache(true); } catch (RuntimeException e) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "退出时清理标签页缓存失败", e);
+            }
+            try { tab.liveView.clearFormData(); } catch (RuntimeException e) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "退出时清理表单数据失败", e);
+            }
+            try { tab.liveView.clearHistory(); } catch (RuntimeException e) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "退出时清理标签页历史失败", e);
+            }
         }
         if (dataStore != null) dataStore.clearHistory();
         if (dataStore != null) dataStore.clearSession();
         if (siteSettingsStore != null) siteSettingsStore.clearAll();
-        try { GeolocationPermissions.getInstance().clearAll(); } catch (RuntimeException ignored) {}
-        try { WebViewDatabase.getInstance(this).clearHttpAuthUsernamePassword(); } catch (RuntimeException ignored) {}
+        try { GeolocationPermissions.getInstance().clearAll(); } catch (RuntimeException e) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "退出时清理地理位置授权失败", e);
+        }
+        try { WebViewDatabase.getInstance(this).clearHttpAuthUsernamePassword(); } catch (RuntimeException e) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "退出时清理 HTTP 认证凭据失败", e);
+        }
     }
 
     private void showCommunityNoticeOnFirstLaunch(Bundle state) {
@@ -12729,7 +12790,9 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void applyThemeSignal() {
         try { getTheme().applyStyle(nightMode ? R.style.AppThemeSignalDark : R.style.AppThemeSignalLight, true); }
-        catch (RuntimeException ignored) {}
+        catch (RuntimeException e) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "应用主题信号失败", e);
+        }
     }
 
     /**
@@ -12929,7 +12992,8 @@ public final class MainActivity extends Activity implements Runnable {
         if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
             try {
                 WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, enabled);
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException e) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "设置页面算法反色失败", e);
             }
         }
         // Android 10-12 WebView builds commonly expose the support-library feature flag but
@@ -12938,7 +13002,8 @@ public final class MainActivity extends Activity implements Runnable {
         if (Build.VERSION.SDK_INT >= 29) {
             try {
                 settings.setForceDark(enabled ? WebSettings.FORCE_DARK_ON : WebSettings.FORCE_DARK_OFF);
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException e) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "设置页面强制深色失败", e);
             }
         }
         target.postInvalidateOnAnimation();
@@ -13669,7 +13734,9 @@ public final class MainActivity extends Activity implements Runnable {
         fileChooserCallback = null;
         fileChooserView = null;
         fileChooserDocumentUrl = "";
-        if (callback != null) try { callback.onReceiveValue(result); } catch (RuntimeException ignored) {}
+        if (callback != null) try { callback.onReceiveValue(result); } catch (RuntimeException e) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "回传文件选择结果失败", e);
+        }
     }
 
     /** System font scale as a WebView text-zoom percentage (100 = default). */
@@ -13880,7 +13947,9 @@ public final class MainActivity extends Activity implements Runnable {
                         } catch (Exception e) { failure = e; }
                         finally {
                             java.util.Arrays.fill(password, '\0');
-                            if (output != null) try { output.close(); } catch (Exception ignored) {}
+                            if (output != null) try { output.close(); } catch (Exception e) {
+                                if (BuildConfig.DEBUG) Log.w(TAG, "关闭备份输出流失败", e);
+                            }
                         }
                         final Exception result = failure;
                         uiHandler.post(new Runnable() {
@@ -13987,7 +14056,9 @@ public final class MainActivity extends Activity implements Runnable {
                 } catch (Exception e) { failure = e; }
                 finally {
                     java.util.Arrays.fill(password, '\0');
-                    if (input != null) try { input.close(); } catch (Exception ignored) {}
+                    if (input != null) try { input.close(); } catch (Exception e) {
+                        if (BuildConfig.DEBUG) Log.w(TAG, "关闭备份输入流失败", e);
+                    }
                 }
                 final Exception error = failure;
                 final String vaultJson = passwords;
@@ -14249,7 +14320,9 @@ public final class MainActivity extends Activity implements Runnable {
         } else if (requestCode == FILE_CHOOSER_REQUEST && fileChooserCallback != null) {
             Uri[] result = null;
             try { result = WebChromeClient.FileChooserParams.parseResult(resultCode, data); }
-            catch (RuntimeException ignored) {}
+            catch (RuntimeException e) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "解析文件选择结果失败", e);
+            }
             WebView chooserView = fileChooserView;
             String current = chooserView == null ? null : chooserView.getUrl();
             if (chooserView == null || chooserView != webView || activityDestroyed ||
