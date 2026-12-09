@@ -1,0 +1,239 @@
+# emptycatch_allowlist.txt — G-17 空 catch 台账（M2/W3 逐条消账；L0 在 r6 批 1 收口时 resync 过）。
+# gate-r6 S11：非空 catch 数 == 本文件非注释行数；且**逐条校验落点**（path 存在 + 该行确实是空 catch 起始行）。
+# 格式：path:line  # 理由 / TODO: 加日志。多行 catch 只登记起始行（不要登记它的闭合括号行）。
+# 行号随代码漂移，lane 改完代码必须重建自己那一段（见 PLAN-r6 批 2 工单）。
+
+# WebViewGlueCommunicator.java
+app/src/main/java/androidx/webkit/internal/WebViewGlueCommunicator.java:96  # 保留：探测类调用，失败即忽略
+app/src/main/java/androidx/webkit/internal/WebViewGlueCommunicator.java:182  # 保留：探测类调用，失败即忽略
+
+# AdBlockRuleLoader.java
+app/src/main/java/com/xinyv/median/AdBlockRuleLoader.java:55  # TODO: 加日志
+
+# AdPickerScript.java
+app/src/main/java/com/xinyv/median/AdPickerScript.java:24  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdPickerScript.java:36  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdPickerScript.java:37  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdPickerScript.java:37  # TODO: 加日志
+
+# AdaptiveDownloadService.java
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:681  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:866  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:906  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:939  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:943  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1047  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1091  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1119  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1132  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1228  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1243  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1383  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1423  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1461  # TODO: 加日志
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1464  # TODO: 加日志
+
+# BackgroundExecutor.java
+app/src/main/java/com/xinyv/median/BackgroundExecutor.java:39  # TODO: 加日志
+
+# BookmarkFolderStore.java
+app/src/main/java/com/xinyv/median/BookmarkFolderStore.java:201  # TODO: 加日志
+
+# BrowserDataStore.java
+app/src/main/java/com/xinyv/median/BrowserDataStore.java:347  # TODO: 加日志
+app/src/main/java/com/xinyv/median/BrowserDataStore.java:513  # TODO: 加日志
+
+# ConnectionPreconnectScript.java
+app/src/main/java/com/xinyv/median/ConnectionPreconnectScript.java:39  # TODO: 加日志
+
+# CookieFlushScheduler.java
+app/src/main/java/com/xinyv/median/CookieFlushScheduler.java:50  # TODO: 加日志
+
+# CredentialAutofill.java
+app/src/main/java/com/xinyv/median/CredentialAutofill.java:11  # TODO: 加日志
+app/src/main/java/com/xinyv/median/CredentialAutofill.java:46  # TODO: 加日志
+
+# DownloadCenterActivity.java
+app/src/main/java/com/xinyv/median/DownloadCenterActivity.java:399  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/DownloadCenterActivity.java:682  # 保留：探测类调用，失败即忽略
+
+# DownloadDirectory.java
+app/src/main/java/com/xinyv/median/DownloadDirectory.java:121  # TODO: 加日志
+
+# DownloadFileTypes.java
+app/src/main/java/com/xinyv/median/DownloadFileTypes.java:47  # TODO: 加日志
+
+# DownloadStore.java
+app/src/main/java/com/xinyv/median/DownloadStore.java:349  # TODO: 加日志
+
+# ErrorPage.java
+app/src/main/java/com/xinyv/median/ErrorPage.java:69  # TODO: 加日志
+
+# ExternalDownloadIntents.java
+app/src/main/java/com/xinyv/median/ExternalDownloadIntents.java:74  # TODO: 加日志
+
+# FilterSubscriptionStore.java
+app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java:157  # TODO: 加日志
+app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java:186  # TODO: 加日志
+app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java:368  # TODO: 加日志
+
+# HomeImageStore.java
+app/src/main/java/com/xinyv/median/HomeImageStore.java:107  # TODO: 加日志
+app/src/main/java/com/xinyv/median/HomeImageStore.java:120  # TODO: 加日志
+app/src/main/java/com/xinyv/median/HomeImageStore.java:133  # TODO: 加日志
+app/src/main/java/com/xinyv/median/HomeImageStore.java:135  # TODO: 加日志
+
+# MainActivity.java
+app/src/main/java/com/xinyv/median/MainActivity.java:2434  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:2489  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:2501  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:2612  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:3181  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:3397  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:3425  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:3485  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:3514  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:3592  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:3783  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:3803  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:3830  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:4275  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:4279  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:4558  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:4689  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:4832  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:4888  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:4961  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:7980  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:8209  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:8308  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:9414  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:9452  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:9613  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:9827  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:9858  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:10091  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:10134  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:10220  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:10338  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:10606  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:11018  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:11553  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:11554  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:11822  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:11929  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:12198  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:12327  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:12328  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:12330  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:12331  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:12332  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:12337  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:12338  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:12462  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:12464  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:12549  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:12732  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:12932  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:12941  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:13672  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:13883  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:13990  # 保留：探测类调用，失败即忽略
+app/src/main/java/com/xinyv/median/MainActivity.java:14252  # 保留：探测类调用，失败即忽略
+
+# MediaManifestParser.java
+app/src/main/java/com/xinyv/median/MediaManifestParser.java:104  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MediaManifestParser.java:130  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MediaManifestParser.java:143  # TODO: 加日志
+
+# MediaProbeScript.java
+app/src/main/java/com/xinyv/median/MediaProbeScript.java:22  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MediaProbeScript.java:23  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MediaProbeScript.java:28  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MediaProbeScript.java:29  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MediaProbeScript.java:29  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MediaProbeScript.java:48  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MediaProbeScript.java:50  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MediaProbeScript.java:51  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MediaProbeScript.java:52  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MediaProbeScript.java:55  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MediaProbeScript.java:55  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MediaProbeScript.java:56  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MediaProbeScript.java:57  # TODO: 加日志
+
+# NavigationConnectionHints.java
+app/src/main/java/com/xinyv/median/NavigationConnectionHints.java:66  # TODO: 加日志
+app/src/main/java/com/xinyv/median/NavigationConnectionHints.java:170  # TODO: 加日志
+
+# NetworkSecurity.java
+app/src/main/java/com/xinyv/median/NetworkSecurity.java:42  # TODO: 加日志
+
+# OfflinePageStore.java
+app/src/main/java/com/xinyv/median/OfflinePageStore.java:149  # TODO: 加日志
+
+# PasswordVault.java
+app/src/main/java/com/xinyv/median/PasswordVault.java:238  # TODO: 加日志
+
+# PrivateActivity.java
+app/src/main/java/com/xinyv/median/PrivateActivity.java:199  # TODO: 加日志
+app/src/main/java/com/xinyv/median/PrivateActivity.java:563  # TODO: 加日志
+app/src/main/java/com/xinyv/median/PrivateActivity.java:681  # TODO: 加日志
+app/src/main/java/com/xinyv/median/PrivateActivity.java:695  # TODO: 加日志
+app/src/main/java/com/xinyv/median/PrivateActivity.java:730  # TODO: 加日志
+app/src/main/java/com/xinyv/median/PrivateActivity.java:741  # TODO: 加日志
+app/src/main/java/com/xinyv/median/PrivateActivity.java:751  # TODO: 加日志
+app/src/main/java/com/xinyv/median/PrivateActivity.java:770  # TODO: 加日志
+app/src/main/java/com/xinyv/median/PrivateActivity.java:790  # TODO: 加日志
+
+# QrScannerPage.java
+app/src/main/java/com/xinyv/median/QrScannerPage.java:38  # TODO: 加日志
+app/src/main/java/com/xinyv/median/QrScannerPage.java:79  # TODO: 加日志
+
+# RendererWatchdog.java
+app/src/main/java/com/xinyv/median/RendererWatchdog.java:43  # TODO: 加日志
+
+# ScriptValueStore.java
+app/src/main/java/com/xinyv/median/ScriptValueStore.java:68  # TODO: 加日志
+
+# SearchEngineStore.java
+app/src/main/java/com/xinyv/median/SearchEngineStore.java:104  # TODO: 加日志
+
+# SiteSettingsStore.java
+app/src/main/java/com/xinyv/median/SiteSettingsStore.java:229  # TODO: 加日志
+
+# StartupDataLoader.java
+app/src/main/java/com/xinyv/median/StartupDataLoader.java:105  # TODO: 加日志
+app/src/main/java/com/xinyv/median/StartupDataLoader.java:128  # TODO: 加日志
+app/src/main/java/com/xinyv/median/StartupDataLoader.java:144  # TODO: 加日志
+app/src/main/java/com/xinyv/median/StartupDataLoader.java:185  # TODO: 加日志
+
+# UrlStoragePolicy.java
+app/src/main/java/com/xinyv/median/UrlStoragePolicy.java:17  # TODO: 加日志
+
+# UserScriptNetwork.java
+app/src/main/java/com/xinyv/median/UserScriptNetwork.java:112  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptNetwork.java:123  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptNetwork.java:406  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptNetwork.java:421  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptNetwork.java:453  # TODO: 加日志
+
+# UserScriptStore.java
+app/src/main/java/com/xinyv/median/UserScriptStore.java:527  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:637  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:647  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:806  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:963  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:964  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:966  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:969  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:970  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:971  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:972  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:973  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:978  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:978  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:986  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:986  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:986  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:987  # TODO: 加日志
+app/src/main/java/com/xinyv/median/UserScriptStore.java:988  # TODO: 加日志

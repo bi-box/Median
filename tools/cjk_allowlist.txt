@@ -1,0 +1,16 @@
+# cjk_allowlist.txt — E-19 中文文案外置的例外台账（W2 建骨架，W1/M3 追加；返修 r1 收敛）。
+# 口径：Java 字符串字面量里原则上不得出现裸 CJK；确有理由保留的，在此登记，
+#       每行必须带 # 理由（gate-r6 S1/S3 会校验）。
+# 三种形式（优先级：行号 > 正则 > 整文件）：
+#   path/to/X.java:123      # 理由   行号（冒号后全是数字才当行号）
+#   path/to/X.java:/正则/   # 理由   正则（/…/ 或 ~…~ 包裹均可，也可裸写不带分隔符）
+#   path/to/X.java          # 理由   整文件登记（无冒号，等价于正则 .*；只用于「整文件皆保留」的静态类）
+# 收敛口径（返修 r1）：W1 原 78 条逐行号 → 6 条整文件；这 6 个静态类的全部字面量都是
+# HTML/JS/SVG/报告常量（无 Context），新增字面量默认同理由保留，且行号漂移不再假红。
+# 提交前必跑：bash tools/check_cjk_literals.py --check --allowlist tools/cjk_allowlist.txt --files <改动文件>
+app/src/main/java/com/xinyv/median/HomePage.java  # 主页 HTML/JS 由静态方法生成（无 Context）；文案进 JS 会变 #，按 PLAN-r6 §三.2 ③ 保留常量
+app/src/main/java/com/xinyv/median/ErrorPage.java  # 本地错误页 HTML（静态生成、无 Context），文案与页面一起渲染给用户
+app/src/main/java/com/xinyv/median/LogoMarkup.java  # Logo 标记解析/渲染文案（静态解析器，无 Context）；LogoMarkupSelfTest 用裸 javac 编译该类，R.string 会编译失败
+app/src/main/java/com/xinyv/median/MediaResourceSniffer.java  # 媒体类型判定值 kind 同时是 MainActivity 列表显示文本；静态类无 Context，改资源需动 MainActivity
+app/src/main/java/com/xinyv/median/QrScannerPage.java  # 扫码页 HTML/JS（静态生成、无 Context），失败提示在 WebView 内渲染
+app/src/main/java/com/xinyv/median/TlsInspector.java  # TLS 诊断报告格式化器（静态、无 Context），文本由 MainActivity 的 sheet 展示
