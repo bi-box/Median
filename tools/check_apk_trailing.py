@@ -8,8 +8,13 @@
 
   residual_after_cd = filesize - (EOCD offset + EOCD 长度)
   residual_before_cd = cd_offset - last_entry_end - signing_block_size
+  inner_gap         = Σ 相邻条目之间的空洞（按本地头偏移排序后累计）
 
-任一 > 64 KB 即 FAIL（历史异常件残余 477–537 KB；正常件两处都是 0）。
+任一 > 64 KB 即 FAIL（历史异常件残余 477–537 KB；正常件三处都是 0）。
+
+inner_gap 是 2026-12-09 补的口径：zipflinger 的旧字节这次被写成了**条目之间的空洞**（r6 实测：
+正常件 570 KB，异常件 1,160,672 B，而 after_cd / before_cd 都是 0 —— 547,506 B 全在
+`classes.dex` 与 `classes6.dex` 之间）。只算「最后条目 → 中央目录」会漏掉这种形态。
 
 用法: check_apk_trailing.py <apk>...   → 0 干净 / 1 有残余 / 2 用法或解析错误
 """
@@ -55,6 +60,7 @@ def main(argv):
         residual_after_cd = len(data) - eocd_end
 
         last_entry_end = 0
+        spans = []
         pos = cd_offset
         while pos + 46 <= len(data) and data[pos:pos + 4] == CD_SIG:
             (name_len, extra_len, comment_len_cd, disk_start) = struct.unpack(
@@ -68,7 +74,15 @@ def main(argv):
             comp_size = struct.unpack("<I", data[local_offset + 18:local_offset + 22])[0]
             end = local_offset + 30 + lh_name + lh_extra + comp_size
             last_entry_end = max(last_entry_end, end)
+            spans.append((local_offset, end))
             pos += 46 + name_len + extra_len + comment_len_cd
+
+        # 条目之间的空洞：正常件为 0（zipalign 的填充落在本地头 extra 里，不算空洞）
+        inner_gap = 0
+        spans.sort()
+        for prev, cur in zip(spans, spans[1:]):
+            if cur[0] > prev[1]:
+                inner_gap += cur[0] - prev[1]
 
         gap = cd_offset - last_entry_end
         signing = 0
@@ -86,10 +100,12 @@ def main(argv):
             problems.append("中央目录之后残留 %d B" % residual_after_cd)
         if residual_before_cd > LIMIT:
             problems.append("最后一个条目与中央目录之间残留 %d B" % residual_before_cd)
+        if inner_gap > LIMIT:
+            problems.append("条目之间有空洞 %d B" % inner_gap)
         state = "FAIL" if problems else "PASS"
-        print("%s  %s  size=%d entries_end=%d cd=%d signblock=%d after_cd=%d before_cd=%d%s"
+        print("%s  %s  size=%d entries_end=%d cd=%d signblock=%d after_cd=%d before_cd=%d inner_gap=%d%s"
               % (state, path, len(data), last_entry_end, cd_offset, signing,
-                 residual_after_cd, residual_before_cd,
+                 residual_after_cd, residual_before_cd, inner_gap,
                  ("  ← " + "；".join(problems)) if problems else ""))
         if problems:
             bad = 1
