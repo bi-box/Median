@@ -914,6 +914,8 @@ public final class MainActivity extends Activity implements Runnable {
         if (!restoreTabs || dataStore == null || webView == null) return false;
         List<BrowserDataStore.SessionTab> saved = dataStore.restoreSession();
         if (saved.isEmpty()) return false;
+        // A restored session is a navigation too: nothing typed before it may own the omnibox.
+        resetAddressEditing();
         tabs.clear();
         for (BrowserDataStore.SessionTab item : saved) {
             BrowserTab restored = new BrowserTab();
@@ -1056,6 +1058,10 @@ public final class MainActivity extends Activity implements Runnable {
         addressPill.setPadding(dp(4), 0, dp(4), 0);
         addressPill.setBackground(roundRect(Theme.field(nightMode), 999));
         addressPill.setElevation(0.5f * getResources().getDisplayMetrics().density);
+        // 地址栏是 chrome 上唯一没有可读名字的控件：读屏只剩一句输入框提示音，UI 自动化也找不到它。
+        // 名字给在外层 pill 上而不是 EditText 上：后者会把 content-desc 当成整段文本念出来，
+        // 顶掉当前的网址。
+        addressPill.setContentDescription("地址栏");
 
         shieldButton = iconButton(BrowserIconView.SHIELD, "保护与脚本");
         addressPill.addView(shieldButton, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
@@ -1264,16 +1270,32 @@ public final class MainActivity extends Activity implements Runnable {
             @Override public void onClick(View v) { openConfiguredHome(); }
         });
         home.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) { newTab(); return true; }
+            @Override public boolean onLongClick(View v) {
+                if (consumeLongPressHint()) toast("长按可直接新建标签页，主菜单里也有同一项");
+                newTab();
+                return true;
+            }
         });
         tabButton.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showTabs(); }
         });
         tabButton.setOnLongClickListener(new View.OnLongClickListener() {
-            @Override public boolean onLongClick(View v) { newTab(); return true; }
+            @Override public boolean onLongClick(View v) {
+                if (consumeLongPressHint()) toast("长按可直接新建标签页，主菜单里也有同一项");
+                newTab();
+                return true;
+            }
         });
         menu.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) { showMainMenu(); }
+        });
+        // 光标本来就在地址栏里时，第二次点不会再触发 selectAllOnFocus，于是新输入会追加到旧地址
+        // 后面拼成一条假 URL（A-05 的相邻症状）。只要当前不是用户编辑态，点一下就整段选中，
+        // 让下一键输入替掉它；用户已在自己输入（dirty）时不动光标，免得抢走他正在改的那一段。
+        addressBar.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (!addressBarEdited) addressBar.selectAll();
+            }
         });
         applyChromeTheme();
     }
@@ -4035,12 +4057,14 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void goBackWebView(WebView target) {
+        if (target == webView) resetAddressEditing();
         clearMainFrameNavigation(target);
         prepareHistoryConnectionHints(target, -1);
         target.goBack();
     }
 
     private void goForwardWebView(WebView target) {
+        if (target == webView) resetAddressEditing();
         clearMainFrameNavigation(target);
         prepareHistoryConnectionHints(target, 1);
         target.goForward();
@@ -4089,6 +4113,16 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private boolean handleNavigation(WebView source, String url) {
+        return handleNavigation(source, url, false);
+    }
+
+    /**
+     * @param userTypedCommand the same internal URL, but typed into the omnibox by the user
+     *     instead of emitted by a document. {@link InternalNavigationPolicy} only trusts the
+     *     built-in homepage because a webpage could otherwise forge a command; an explicit
+     *     keystroke-and-Enter is that trust decision already (D-09: median://bookmark-new).
+     */
+    private boolean handleNavigation(WebView source, String url, boolean userTypedCommand) {
         if (url == null) return false;
         if (!startupReady && url.startsWith("median://")) {
             requireStartupReady();
@@ -4097,7 +4131,7 @@ public final class MainActivity extends Activity implements Runnable {
         Uri parsed;
         try { parsed = Uri.parse(url); } catch (RuntimeException ignored) { return true; }
         if ("median".equalsIgnoreCase(parsed.getScheme())) {
-            if (!InternalNavigationPolicy.canHandleCommand(
+            if (!userTypedCommand && !InternalNavigationPolicy.canHandleCommand(
                     source != null && trustedHomeViews.contains(source),
                     source != null && customHomeViews.contains(source))) {
                 // Internal schemes from ordinary webpages are blocked silently. A legitimate
@@ -4117,6 +4151,11 @@ public final class MainActivity extends Activity implements Runnable {
                 loadInput(uri.getQueryParameter("url"));
             } else if ("bookmarks".equals(host)) {
                 openBookmarkManager(null);
+            } else if ("bookmark-new".equals(host)) {
+                // D-09 cross-lane contract: the homepage empty state links straight here, so the
+                // user lands in the editor instead of a list page plus a second tap. The protocol
+                // string is fixed as median://bookmark-new on both sides; no variants.
+                if (bookmarkFolders != null) showBookmarkEditor(null, "", "", BookmarkFolderStore.ROOT);
             } else if ("folders".equals(host)) {
                 openBookmarkManager(null);
             } else if ("folder".equals(host)) {
@@ -4424,7 +4463,7 @@ public final class MainActivity extends Activity implements Runnable {
     private void loadInput(String input) {
         if (input == null) return;
         // Any navigation retires the candidate list: the rows describe the page we are leaving.
-        hideAddressSuggestions();
+        resetAddressEditing();
         if (!startupReady) {
             pendingStartupInput = input;
             return;
@@ -4432,6 +4471,14 @@ public final class MainActivity extends Activity implements Runnable {
         startupSessionPending = false;
         String text = input.trim();
         if (text.length() == 0) return;
+        if (text.regionMatches(true, 0, "median://", 0, 9)) {
+            // A command typed into the omnibox is the user speaking directly, not a page forging
+            // a jump, so it goes through the same dispatch with the user-typed provenance set.
+            handleNavigation(webView, text, true);
+            // We did not navigate: put the omnibox back on the page that is still on screen.
+            updateAddressBar();
+            return;
+        }
         boolean explicitHttp = OmniboxInput.isExplicitHttpUrl(text);
         if (explicitHttp) {
             try { text = NetworkSecurity.parseHttpUrl(text).toString(); }
@@ -4588,7 +4635,7 @@ public final class MainActivity extends Activity implements Runnable {
         final List<String> order = homeShortcutOrder();
         Collections.sort(result, new java.util.Comparator<HomePage.Shortcut>() {
             @Override public int compare(HomePage.Shortcut a, HomePage.Shortcut b) {
-                // 排过序的按偏好下标优先；没列进偏好（新收藏、旧安装）的按 createdAt 降序追加。
+                // 排过序的按偏好下标优先；没列进偏好（新书签、旧安装）的按 createdAt 降序追加。
                 int left = order.indexOf(homeShortcutKey(a));
                 int right = order.indexOf(homeShortcutKey(b));
                 if (left >= 0 || right >= 0) {
@@ -4724,7 +4771,7 @@ public final class MainActivity extends Activity implements Runnable {
                 prefs.getBoolean("home_show_search", true),
                 prefs.getBoolean("home_show_engines", true),
                 prefs.getBoolean("home_show_shortcuts", true),
-                prefs.getBoolean("home_show_corner", true),
+                prefs.getBoolean("home_show_corner", false),
                 prefs.getBoolean("home_show_clock", false),
                 customHtmlEnabled,
                 homeImages != null && homeImages.has(HomeImageStore.Kind.WALLPAPER),
@@ -5830,7 +5877,7 @@ public final class MainActivity extends Activity implements Runnable {
                 "标签页工具",
                 "书签与历史",
                 "下载中心",
-                bookmarked ? "管理当前收藏" : "收藏当前页面",
+                bookmarked ? "管理当前书签" : "添加书签",
                 "保护与脚本",
                 "桌面网站",
                 "主题\n" + ThemeMode.label(themeMode),
@@ -5845,8 +5892,8 @@ public final class MainActivity extends Activity implements Runnable {
                 BrowserIconView.DESKTOP, BrowserIconView.APPEARANCE, BrowserIconView.SHIELD,
                 BrowserIconView.PAGE_TOOLS, BrowserIconView.QR, BrowserIconView.PRIVATE
         };
-        // 收藏当前页面 / 页面工具 需要一张真实网页；在主页或内部页上直接置灰，
-        // 而不是让用户点了以后收到「当前页面不能收藏」这类事后报错。
+        // 添加书签 / 页面工具 需要一张真实网页；在主页或内部页上直接置灰，
+        // 而不是让用户点了以后收到「当前页面不能添加书签」这类事后报错。
         final boolean pageActionsAvailable = isNetworkPage(currentPageUrl);
         int[] kinds = new int[] {
                 SHEET_ROW_ACTION, SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE, SHEET_ROW_NAVIGATE,
@@ -5934,7 +5981,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showBrowserLibrary(final Runnable backAction) {
         String[] items = new String[] {
-                "收藏与文件夹（" + dataStore.bookmarks().size() + "）\n自定义网站、重命名与多级文件夹",
+                "书签与文件夹（" + dataStore.bookmarks().size() + "）\n自定义网站、重命名与多级文件夹",
                 "历史记录（" + dataStore.historyCount() + "）\n日期分组、搜索与单条管理",
                 "离线页面（" + services.offlinePages().getAll().size() + "）",
                 "导出书签备份",
@@ -6032,8 +6079,8 @@ public final class MainActivity extends Activity implements Runnable {
         header.addView(title, new LinearLayout.LayoutParams(0, dp(54), 1f));
         // Creating bookmarks, creating subfolders and renaming/deleting the current folder all
         // live behind one icon so the header keeps the reachable width the history page has.
-        BrowserIconView manage = iconButton(BrowserIconView.MENU, "收藏管理");
-        BrowserIconView close = iconButton(BrowserIconView.CLOSE, "关闭收藏页");
+        BrowserIconView manage = iconButton(BrowserIconView.MENU, "书签管理");
+        BrowserIconView close = iconButton(BrowserIconView.CLOSE, "关闭书签页");
         manage.setTintColor(pageText);
         close.setTintColor(pageText);
         header.addView(manage, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
@@ -6056,7 +6103,7 @@ public final class MainActivity extends Activity implements Runnable {
         search.setBackgroundColor(Color.TRANSPARENT);
         search.setPadding(0, 0, dp(6), 0);
         searchPill.addView(search, new LinearLayout.LayoutParams(0, dp(Theme.ICON_TARGET_DP), 1f));
-        BrowserIconView runSearch = iconButton(BrowserIconView.SEARCH, "搜索收藏");
+        BrowserIconView runSearch = iconButton(BrowserIconView.SEARCH, "搜索书签");
         runSearch.setTintColor(pageText);
         searchPill.addView(runSearch, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
@@ -6084,7 +6131,7 @@ public final class MainActivity extends Activity implements Runnable {
         empty.addView(emptyHint, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         final TextView emptyAction = new TextView(this);
-        emptyAction.setText("新建收藏");
+        emptyAction.setText("新建书签");
         emptyAction.setTextColor(WHITE);
         emptyAction.setTextSize(15f);
         emptyAction.setGravity(Gravity.CENTER);
@@ -6096,7 +6143,7 @@ public final class MainActivity extends Activity implements Runnable {
         emptyAction.setClickable(true);
         emptyAction.setFocusable(true);
         emptyAction.setMinimumHeight(dp(44));
-        emptyAction.setContentDescription("新建收藏");
+        emptyAction.setContentDescription("新建书签");
         LinearLayout.LayoutParams emptyActionParams = new LinearLayout.LayoutParams(dp(148), dp(44));
         emptyActionParams.setMargins(0, dp(14), 0, 0);
         empty.addView(emptyAction, emptyActionParams);
@@ -6194,7 +6241,7 @@ public final class MainActivity extends Activity implements Runnable {
                 labels.addView(secondary, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(23)));
                 root.addView(labels, new LinearLayout.LayoutParams(0, dp(58), 1f));
-                more = iconButton(BrowserIconView.MENU, "收藏操作");
+                more = iconButton(BrowserIconView.MENU, "书签操作");
                 more.setTintColor(pageText);
                 more.setFocusable(false);
                 root.addView(more, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
@@ -6286,7 +6333,7 @@ public final class MainActivity extends Activity implements Runnable {
                 String query = state.query;
                 String folderId = state.folderId;
                 BookmarkFolderStore.Folder current = bookmarkFolders.folder(folderId);
-                String folderName = current == null ? "收藏与文件夹" : current.name;
+                String folderName = current == null ? "书签与文件夹" : current.name;
                 ArrayList<BookmarkFolderStore.Folder> folders = new ArrayList<BookmarkFolderStore.Folder>();
                 ArrayList<BrowserDataStore.Bookmark> bookmarks = new ArrayList<BrowserDataStore.Bookmark>();
                 if (query.length() == 0) {
@@ -6311,9 +6358,9 @@ public final class MainActivity extends Activity implements Runnable {
                 empty.setVisibility(noItems ? View.VISIBLE : View.GONE);
                 emptyHint.setText(query.length() == 0
                         ? (current == null
-                                ? "还没有收藏\n点下面的按钮添加第一个收藏"
-                                : "“" + folderName + "”里还没有内容\n可以新建收藏，或把已有收藏移动到这里")
-                        : "没有匹配“" + query + "”的收藏");
+                                ? "还没有书签\n点下面的按钮添加第一个书签"
+                                : "“" + folderName + "”里还没有内容\n可以新建书签，或把已有书签移动到这里")
+                        : "没有匹配“" + query + "”的书签");
                 emptyAction.setVisibility(query.length() == 0 ? View.VISIBLE : View.GONE);
                 title.setText(query.length() == 0
                         ? folderName + " · 共 " + (folders.size() + bookmarks.size()) + " 条"
@@ -6415,11 +6462,11 @@ public final class MainActivity extends Activity implements Runnable {
         ArrayList<String> labels = new ArrayList<String>();
         ArrayList<Integer> iconList = new ArrayList<Integer>();
         ArrayList<Integer> kindList = new ArrayList<Integer>();
-        labels.add("新建收藏网站\n无需先打开网页"); iconList.add(BrowserIconView.PLUS); kindList.add(SHEET_ROW_ACTION);
+        labels.add("新建书签\n无需先打开网页"); iconList.add(BrowserIconView.PLUS); kindList.add(SHEET_ROW_ACTION);
         labels.add("新建子文件夹"); iconList.add(BrowserIconView.STORAGE); kindList.add(SHEET_ROW_ACTION);
         if (current != null) {
             labels.add("当前文件夹设置\n重命名与主页显示"); iconList.add(BrowserIconView.SETTINGS); kindList.add(SHEET_ROW_ACTION);
-            labels.add("删除当前文件夹\n子文件夹一并删除，网站移回全部收藏"); iconList.add(BrowserIconView.CLOSE); kindList.add(SHEET_ROW_ACTION);
+            labels.add("删除当前文件夹\n子文件夹一并删除，网站移回全部书签"); iconList.add(BrowserIconView.CLOSE); kindList.add(SHEET_ROW_ACTION);
         }
         String[] items = labels.toArray(new String[labels.size()]);
         int[] icons = new int[iconList.size()];
@@ -6430,7 +6477,7 @@ public final class MainActivity extends Activity implements Runnable {
         }
         // The page keeps its scroll position across this round trip (bookmarkPageRememberScroll).
         dismissOverlayForNavigation();
-        showActionSheet("收藏管理", bookmarkFolders.path(folderId), items, icons, kinds, null,
+        showActionSheet("书签管理", bookmarkFolders.path(folderId), items, icons, kinds, null,
                 new Runnable() { @Override public void run() { showBookmarkFolder(folderId); } },
                 new SheetHandler() {
                     @Override public void onItem(int which) {
@@ -6461,7 +6508,7 @@ public final class MainActivity extends Activity implements Runnable {
                 "上移",
                 "下移",
                 item.folder ? "编辑文件夹\n名称与主页显示" : "编辑名称、网址与文件夹",
-                item.folder ? "从主页移除\n文件夹与其中的书签都会保留" : "移除\n删除这条收藏后从主页消失"
+                item.folder ? "从主页移除\n文件夹与其中的书签都会保留" : "移除\n删除这条书签后从主页消失"
         };
         int[] icons = new int[] {
                 BrowserIconView.MENU, BrowserIconView.MENU, BrowserIconView.MENU,
@@ -6518,7 +6565,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     /**
      * 「移除」：文件夹只关掉主页显示（书签与文件夹都不删）；书签没有单独的主页标记——
-     * 主页快捷栏就是「全部收藏」层，所以只能删除收藏，删前必须确认。
+     * 主页快捷栏就是「全部书签」层，所以只能删除书签，删前必须确认。
      */
     private void removeHomeShortcut(final HomePage.Shortcut item) {
         if (item == null || dataStore == null) return;
@@ -6532,8 +6579,8 @@ public final class MainActivity extends Activity implements Runnable {
             toast("已从主页移除「" + folder.name + "」");
             return;
         }
-        new AlertDialog.Builder(this).setTitle("移除这条收藏？")
-                .setMessage(item.title + "\n主页快捷栏展示的是「全部收藏」里的书签，移除需要删除这条收藏。")
+        new AlertDialog.Builder(this).setTitle("移除这条书签？")
+                .setMessage(item.title + "\n主页快捷栏展示的是「全部书签」里的书签，移除需要删除这条书签。")
                 .setPositiveButton("删除", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         dataStore.removeBookmark(item.url);
@@ -6574,7 +6621,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showBookmarkActions(final BrowserDataStore.Bookmark item, final String returnFolder) {
         showActionSheet(item.title, item.url,
-                new String[] { "打开网站", "编辑名称、网址与文件夹", "删除收藏" },
+                new String[] { "打开网站", "编辑名称、网址与文件夹", "删除书签" },
                 new int[] { BrowserIconView.SEARCH, BrowserIconView.SETTINGS, BrowserIconView.CLOSE },
                 new int[] { SHEET_ROW_ACTION, SHEET_ROW_NAVIGATE, SHEET_ROW_ACTION }, null,
                 new Runnable() { @Override public void run() { showBookmarkFolder(returnFolder); } },
@@ -6589,7 +6636,7 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void confirmDeleteBookmark(final BrowserDataStore.Bookmark item, final String returnFolder) {
-        new AlertDialog.Builder(this).setTitle("删除收藏？").setMessage(item.title)
+        new AlertDialog.Builder(this).setTitle("删除书签？").setMessage(item.title)
                 .setPositiveButton("删除", new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         dataStore.removeBookmark(item.url);
@@ -6709,7 +6756,7 @@ public final class MainActivity extends Activity implements Runnable {
                 if (name.length() == 0) name = hostOf(normalized);
                 if (state.existing == null) {
                     BrowserDataStore.Bookmark added = dataStore.addBookmark(name, normalized);
-                    if (added == null) { showFormError(error, "这个网址已经收藏"); return; }
+                    if (added == null) { showFormError(error, "这个网址已经添加为书签"); return; }
                     bookmarkFolders.setParentForUrl(added.url, state.folderId);
                 } else {
                     if (!dataStore.updateBookmark(state.existing.url, name, normalized)) {
@@ -6729,7 +6776,7 @@ public final class MainActivity extends Activity implements Runnable {
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { dismissOverlay(); }
         });
-        showFormSheet(state.existing == null ? "新建收藏网站" : "编辑收藏",
+        showFormSheet(state.existing == null ? "新建书签" : "编辑书签",
                 bookmarkFolders.path(state.folderId), form, cancelAction, cancelAction);
     }
 
@@ -6752,7 +6799,7 @@ public final class MainActivity extends Activity implements Runnable {
             }
         });
         String[] names = new String[folders.size() + 1];
-        names[0] = "全部收藏（主页快捷栏）";
+        names[0] = "全部书签（主页快捷栏）";
         int checked = 0;
         for (int i = 0; i < folders.size(); i++) {
             names[i + 1] = bookmarkFolders.path(folders.get(i).id);
@@ -6762,7 +6809,7 @@ public final class MainActivity extends Activity implements Runnable {
         final Runnable reopenEditor = new Runnable() {
             @Override public void run() { showBookmarkEditorSheet(state); }
         };
-        showChoiceSheet("选择文件夹", "收藏会保存到这个文件夹", names, checked,
+        showChoiceSheet("选择文件夹", "书签会保存到这个文件夹", names, checked,
                 reopenEditor, reopenEditor, new ChoiceHandler() {
             @Override public void onChoice(int index) {
                 state.folderId = index == 0 ? BookmarkFolderStore.ROOT : folders.get(index - 1).id;
@@ -6984,7 +7031,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showBookmarkFolderActions(final BookmarkFolderStore.Folder folder) {
         showActionSheet(folder.name, bookmarkFolders.path(folder.id),
-                new String[] { "重命名与主页显示", "删除文件夹\n子文件夹会删除，网站移回全部收藏" },
+                new String[] { "重命名与主页显示", "删除文件夹\n子文件夹会删除，网站移回全部书签" },
                 new int[] { BrowserIconView.SETTINGS, BrowserIconView.CLOSE },
                 new int[] { SHEET_ROW_NAVIGATE, SHEET_ROW_ACTION }, null,
                 new Runnable() { @Override public void run() { showBookmarkFolder(folder.id); } },
@@ -7006,7 +7053,7 @@ public final class MainActivity extends Activity implements Runnable {
         int bookmarks = bookmarkFolders.bookmarkCountInTree(folder.id);
         StringBuilder message = new StringBuilder("“").append(folder.name).append("”会被删除");
         if (nested > 0) message.append("，同时删除 ").append(nested).append(" 个子文件夹");
-        if (bookmarks > 0) message.append("。其中 ").append(bookmarks).append(" 个网站不会删除，会移回全部收藏");
+        if (bookmarks > 0) message.append("。其中 ").append(bookmarks).append(" 个网站不会删除，会移回全部书签");
         message.append("。");
         new AlertDialog.Builder(this).setTitle("删除文件夹？").setMessage(message.toString())
                 .setPositiveButton("删除", new DialogInterface.OnClickListener() {
@@ -8686,7 +8733,7 @@ public final class MainActivity extends Activity implements Runnable {
                 "脚本与拦截\n过滤器、规则和脚本",
                 "隐私与数据\n密码库、权限与数据",
                 "下载设置\n目录与下载策略",
-                "性能模式\n当前：" + modeLabel(),
+                "性能调度\n当前：" + modeLabel(),
                 "关于 Median\n版本信息与社区"
         };
         int[] icons = new int[] {
@@ -9843,7 +9890,7 @@ public final class MainActivity extends Activity implements Runnable {
                 performanceModeRow("流畅模式", MODE_PERFORMANCE),
                 performanceModeRow("标准模式", MODE_STANDARD),
                 performanceModeRow("低功耗模式", MODE_POWER_SAVE),
-                "广告拦截与跳转保护\n始终开启，不受性能模式影响",
+                "广告拦截与跳转保护\n始终开启，不受性能调度影响",
                 "立即释放后台网页内存"
         };
         int[] icons = new int[] { BrowserIconView.SPEED, BrowserIconView.HOME, BrowserIconView.SHIELD, BrowserIconView.SHIELD, BrowserIconView.STORAGE };
@@ -10822,6 +10869,20 @@ public final class MainActivity extends Activity implements Runnable {
         showTabs();
     }
 
+    /** A-15: the bottom-bar long press is a hidden shortcut (the main menu has the same row). */
+    private static final String LONG_PRESS_NEW_TAB_HINT_SEEN = "long_press_new_tab_hinted";
+
+    /**
+     * A-15: explains the long-press shortcut exactly once. A toast on every long press would be
+     * noise for someone who already knows it, so the pref records that the hint was delivered.
+     */
+    private boolean consumeLongPressHint() {
+        if (prefs == null) return false;
+        if (prefs.getBoolean(LONG_PRESS_NEW_TAB_HINT_SEEN, false)) return false;
+        prefs.edit().putBoolean(LONG_PRESS_NEW_TAB_HINT_SEEN, true).apply();
+        return true;
+    }
+
     private void newTab() {
         if (!requireStartupReady()) return;
         if (tabs.size() >= MAX_TABS) { toast("最多允许 " + MAX_TABS + " 个标签页"); return; }
@@ -10841,8 +10902,9 @@ public final class MainActivity extends Activity implements Runnable {
         // The find bar belongs to the tab it was opened on; switching tabs must retire it,
         // otherwise its FindListener stays attached to the previous WebView.
         dismissFindBar();
-        // The suggestion strip belongs to the omnibox text it was built from, not to a tab.
-        hideAddressSuggestions();
+        // The suggestion strip belongs to the omnibox text it was built from, not to a tab; a tab
+        // switch is a navigation, so it also ends the edit mode (A-05).
+        resetAddressEditing();
         if (index < 0 || index >= tabs.size()) return;
         BrowserTab previous = currentTabIndex >= 0 && currentTabIndex < tabs.size() ? tabs.get(currentTabIndex) : null;
         BrowserTab targetTab = tabs.get(index);
@@ -13210,6 +13272,21 @@ public final class MainActivity extends Activity implements Runnable {
         } finally {
             addressBarSyncing = false;
         }
+    }
+
+    /**
+     * A-05 second branch: every navigation the chrome itself starts (back, forward, tab switch,
+     * session restore, bookmark open, loadInput) runs through here first. Typed input is either
+     * delivered to that navigation or dropped, so the edit mode ends: dirty goes back to false and
+     * the suggestion strip closes. Without this the omnibox keeps showing the abandoned text until
+     * something clears its focus, and {@link #updateAddressBar()} keeps refusing to write the URL
+     * the user is actually looking at.
+     */
+    private void resetAddressEditing() {
+        addressBarEdited = AddressBarSync.dirtyAfterNavigation(addressBarEdited, true);
+        if (addressBar == null) return;
+        if (!AddressBarSync.showsSuggestions(addressBar.hasFocus(), addressBarEdited))
+            hideAddressSuggestions();
     }
 
     /**
