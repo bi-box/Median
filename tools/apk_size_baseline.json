@@ -17,18 +17,18 @@
     "  ∀ baseline 只由 `python3 tools/apk_size_baseline.py --write` 生成（干净重建后跑），且改动必进提交评审。",
     "",
     "重算入口（唯一合法）：python3 tools/apk_size_baseline.py --write",
-    "    最近重算：2026-12-10（tools/apk_size_baseline.py --write，apk=782500 B）"
+    "    最近重算：2026-12-10（tools/apk_size_baseline.py --write，apk=793326 B）"
   ],
   "apk": "app/build/outputs/apk/debug/app-debug.apk",
   "strings_xml": "app/src/main/res/values/strings.xml",
   "baseline": {
     "resources.arsc": {
-      "baseline": 194660,
+      "baseline": 200480,
       "tol": 0.03,
-      "chars": 52304
+      "chars": 55596
     },
     "dex_total": {
-      "baseline": 584209,
+      "baseline": 589215,
       "tol": 0.03
     },
     "other": {
