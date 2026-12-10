@@ -117,6 +117,14 @@ public final class ErrorPageUrlSyncSelfTest {
                 ErrorPageUrlSync.backStepsToPreviousDocument(
                         Arrays.asList("data:text/html;charset=utf-8;base64,", "data:text/html;charset=utf-8;base64,"),
                         1, null));
+        // An uncommitted failure leaves the recorded slot index pointing at the *previous* document
+        // (historyIndex() has not advanced yet). The walk must not trust that index: the previous
+        // document is the destination, not something to skip.
+        expectSteps("back-from-error-page-when-failure-did-not-commit", 1,
+                ErrorPageUrlSync.backStepsToPreviousDocument(
+                        Arrays.asList("data:text/html;charset=utf-8;base64,", REAL,
+                                "data:text/html;charset=utf-8;base64,"),
+                        2, ErrorPageUrlSync.withFailure(null, 1, FAILED)));
         expectSteps("back-steps-need-history", 0, ErrorPageUrlSync.backStepsToPreviousDocument(null, 3, slots));
 
         System.out.println("ErrorPageUrlSyncSelfTest passed (" + checks + " assertions)");

@@ -77,13 +77,17 @@ public final class ErrorPageUrlSync {
     /**
      * How many history entries the error page's own 「返回上一页」 button has to step back.
      *
-     * <p>{@code showErrorPage} renders the failure into a <em>new</em> history entry stacked on the
-     * navigation that failed, and a retry stacks another failed-entry/error-document pair. One plain
-     * step therefore lands on the failed URL, replays the request, fails again and paints the same
-     * error page: the button looks dead. The walk skips both kinds of entry — slots recorded as
-     * failed in {@code failedByIndex}, and the local error documents rendered directly on top of such
-     * a slot (a {@code data:} history entry). The local home document is not an error document, so it
-     * remains a valid destination.
+     * <p>{@code showErrorPage} renders the failure into a local error document. Depending on whether
+     * the failed navigation committed a history entry of its own, the history around it looks like
+     * {@code [real, failed, error-document]} or {@code [real, error-document]}, and a retry stacks
+     * another pair. One plain step therefore lands on the failed URL, replays the request, fails
+     * again and paints the same error page: the button looks dead.
+     *
+     * <p>The walk is URL-based on purpose: the slot index recorded at failure time is not reliable
+     * (an uncommitted failure leaves {@code historyIndex()} pointing at the previous document), so
+     * every entry whose URL is a recorded failure is skipped, together with the local {@code data:}
+     * documents above it. The local home document is a {@code data:} entry too, but it is the
+     * oldest entry, so it stays a valid destination (see the self-test scenarios).
      *
      * @param historyUrls   history URLs of one WebView, oldest first
      * @param currentIndex  the history slot that shows the error page
@@ -94,25 +98,17 @@ public final class ErrorPageUrlSync {
                                                  Map<Integer, String> failedByIndex) {
         if (historyUrls == null || currentIndex <= 0) return 0;
         for (int i = currentIndex - 1; i >= 0; i--) {
-            if (isFailedSlot(failedByIndex, i)) continue;
-            if (isErrorDocument(historyUrls, failedByIndex, i)) continue;
+            String url = i < historyUrls.size() ? historyUrls.get(i) : null;
+            if (url == null) continue;
+            if (isRecordedFailure(failedByIndex, url)) continue;
+            if (url.startsWith("data:") && i > 0) continue;
             return currentIndex - i;
         }
         return 0;
     }
 
-    private static boolean isFailedSlot(Map<Integer, String> failedByIndex, int index) {
-        return failedByIndex != null && failedByIndex.containsKey(Integer.valueOf(index));
-    }
-
-    /**
-     * The local error document is a {@code data:} history entry, and it always sits directly on top
-     * of the slot whose navigation failed.
-     */
-    private static boolean isErrorDocument(List<String> historyUrls, Map<Integer, String> failedByIndex,
-                                          int index) {
-        String url = index < historyUrls.size() ? historyUrls.get(index) : null;
-        return url != null && url.startsWith("data:") && isFailedSlot(failedByIndex, index - 1);
+    private static boolean isRecordedFailure(Map<Integer, String> failedByIndex, String url) {
+        return failedByIndex != null && failedByIndex.containsValue(url);
     }
 
     /**
