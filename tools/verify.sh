@@ -17,5 +17,9 @@ if ! python3 tools/check_apk_trailing.py "$APK"; then
   bash gradlew --no-daemon assembleDebug "$@"
   python3 tools/check_apk_trailing.py "$APK"
 fi
+# 分项体积判据（G-19 兑底，同 gate.sh build 配方）：arsc 增长须由新增字符串解释（90 B/条），
+# dex_total/other ≤ baseline*1.03。基线与判定式见 tools/apk_size_baseline.json；
+# 重算入口：python3 tools/apk_size_baseline.py --write（见 CONTRIBUTING.md「APK 体积与残余」）。
+python3 tools/check_apk_size.py --baseline tools/apk_size_baseline.json
 sha256sum app/build/outputs/apk/debug/app-debug.apk app/build/outputs/bundle/release/app-release.aab
 echo 'Verification passed.'

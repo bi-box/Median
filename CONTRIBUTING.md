@@ -32,6 +32,33 @@ python3 tools/check_apk_trailing.py app/build/outputs/apk/debug/app-debug.apk
 
 它按 zip 结构精确算三处残余：`after_cd`（中央目录之后）、`before_cd`（最后条目与中央目录之间，已扣掉 4 KB v2 签名块）、`inner_gap`（**条目之间的空洞**，AGP 实测几乎都是这个形态）。任一 > 64 KB 即 FAIL；正常件三处都是 0，小对齐空洞（~32–52 KB）不算问题。
 
+**第四个口径：条目未压缩（`uncompressed_entries`）**。AGP 偶发把大条目整段 STORED 写出（异常件 ~1.13 MB，三处残余全 0）——除 `resources.arsc` 外（AGP 自 API 30 起合法 STORED arsc），任何未压缩体 ≥ 4 KB 且 csize ≥ usize 的条目都判 FAIL。判别力自证：`bash tools/tests/apk_trailing_detect_test.sh`（6 形态：clean/gap/inner_gap 阈值边界/未压缩/4 KB 阈值边界）。
+
+**分项体积判据（替代旧的 700 KB 绝对线）**：
+
+```bash
+python3 tools/check_apk_size.py --baseline tools/apk_size_baseline.json
+```
+
+把 APK 按中央目录 csize 分成 `resources.arsc` / `dex_total`（Σ classes*.dex）/ `other` 三项。判定式（r7 批 1 裁定）：
+
+- `resources.arsc`：`now ≤ baseline + max(0, now_chars − chars) × 3.5 × 1.03`
+  —— arsc 的增长必须由**新增文案字符数**解释（按字符不按条数：2026-12-10 实测 3.286 B/字符 ≈ UTF-16 + 字符串池对齐；
+  按条数的 90 B/key 模型会把长文案判成未解释膨胀，是假红）
+  （正常件 110,564 B / 737 key × 2 locale ≈ 75 B/key/locale，取 90 留余量）；
+  未解释的 arsc 增长会红，不会被百分比 tol 吸收。`chars`（values + values-en 全部 `<string>` 文本体字符总数）与 `strings_count` 记在基线 JSON 里。
+- `dex_total` / `other`：`now ≤ baseline × 1.03`。
+- 体积变小不判红，只打印。
+
+**strings.xml 增减后必须重算基线**，唯一合法入口：
+
+```bash
+bash ./gradlew --no-daemon clean assembleDebug      # 或 bash .pi/plans/median-fe-r1/infra/build.sh apk
+python3 tools/apk_size_baseline.py --write          # 重算三个分项 + strings_count + chars 并写回
+```
+
+收口 commit 惯例：`chore(gate): 重算 APK 体积分项基线`。基线来源与判定式全文见 `tools/apk_size_baseline.json` 的 `_comment`。
+
 **成因**：AGP 增量打包（zipflinger 复用旧 APK 做 in-place 更新）在令 dex 重写/重排的序列下（中段注释增删、class 增删、asset 增删、强制 dex 重合并），把被替换的大 dex 旧字节留成 free zone 且未回收，于是文件里多出 ~544 KB 空洞。**粘性**：把源码还原再增量构建不会自愈。取证见 `.pi/plans/median-fe-r1/findings/r5-G19-forensics.md`（含勘误：早期「未复现」是旧检测器漏了 `inner_gap` 口径）。
 
 **自愈配方**（清三处中间件后不 clean 重建一次）：
@@ -47,4 +74,4 @@ python3 tools/check_apk_trailing.py app/build/outputs/apk/debug/app-debug.apk
 
 **为什么与 AGP 版本无关**：8.10.1 与 8.13.1 的触发率统计上不可区分（18/24 vs 19/24），升级既不引入也不修复，别把 G-19 当升级回归处理。
 
-**门禁在哪**：`tools/verify.sh`、`.github/workflows/android.yml` 与 gate 的 build 步都会跑检测并自动自愈一次，复检仍 FAIL 才红；检测器自身的判别力见 `bash tools/tests/apk_trailing_detect_test.sh`。release 产物（`./build.sh --release`）与 AAB 不在该门禁口径内。
+**门禁在哪**：`tools/verify.sh`、`.github/workflows/android.yml` 与 gate 的 build 步都会跑检测（残余 + 分项体积）并自动自愈一次，复检仍 FAIL 才红；检测器自身的判别力见 `bash tools/tests/apk_trailing_detect_test.sh`。release 产物（`./build.sh --release`）与 AAB 不在该门禁口径内。

@@ -574,7 +574,10 @@ fi
 require_text 'BACKGROUNDEXECUTOR-04' 'ThreadFactory factory = new ThreadFactory()' app/src/main/java/com/xinyv/median/BackgroundExecutor.java
 pin_impl 'MAINACTIVITY-70' '删除当前文件夹' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: UI 文案
 pin_impl 'MAINACTIVITY-71' 'confirmDeleteBookmarkFolder(current, false)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部调用形状
-pin_impl 'MAINACTIVITY-72' '粘贴链接或脚本代码安装' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: UI 文案
+# r7 / E-19c：该文案已外置到 res（menu_script_row_paste）。pin 中文串会随外置恒红（r6 同款教训），
+# 改成 pin「Java 里引用该 key」+「strings.xml 里有该 key」，语义仍是「这一行 UI 入口存在且文案取资源」。
+pin_impl 'MAINACTIVITY-72' 'R.string.menu_script_row_paste' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 文案已外置
+pin_impl 'STRINGS-72' 'name="menu_script_row_paste"' app/src/main/res/values/strings.xml  # impl: 资源 key 存在
 require_text 'MAINACTIVITY-73' 'UserScriptInstallPolicy.MAX_FETCH_ATTEMPTS' app/src/main/java/com/xinyv/median/MainActivity.java
 if rg -n 'STOREPASS.*android|KEYPASS.*android|median-debug\.p12|keytool.*-storepass android' --glob '!CHANGELOG.md' --glob '!UPGRADE_NOTES.md' --glob '!tools/static_checks.sh' --glob '!out/**' --glob '!_oldsource/**' .; then
   fail "GUARD-37" 'Weak or auto-generated release signing material found.'

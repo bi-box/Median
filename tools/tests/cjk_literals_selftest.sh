@@ -72,5 +72,41 @@ if python3 "$CHK" --check --allowlist "$td/allow_num.txt" --files "$td/E.java" 2
   ok "含数字的正则按正则生效（R6-Seed-2 放行，页面仍报）"
 else bad "含数字正则被误判成行号或全文件放行"; fi
 
-echo "---- selftest PASS=$pass FAIL=$fail ----"
-[[ $fail -eq 0 ]]
+# 8 字符串里的 `/*` 不得把后续整段当块注释（2026-12-10 修：旧实现在这里吞掉 87 行）
+cat > "$td/D.java" <<'EOF2'
+class D {
+  void f() { intent.setType("*/*"); }
+  String a = "中文一";
+  String b = "Accept: */* 中文二";
+  String c = "a*/*b 中文三";
+}
+EOF2
+n=$(python3 "$CHK" --list --files "$td/D.java" 2>/dev/null | grep -c 'D.java:')
+if [[ $n -eq 3 ]]; then ok "字符串里的 /* 不再吞行（D.java 命中 3 条）"
+else bad "字符串里的 /* 仍吞行（D.java 命中 $n 条，应为 3）"; fi
+# 9 真块注释里的中文仍不误报；转义 \\u4e2d 不算；字符常量不算
+cat > "$td/E.java" <<'EOF2'
+class E {
+  /* 真块注释 中文 */
+  String e = "\u4e2d\u6587";
+  char c = '中';
+  String s = "唯一中文";
+}
+EOF2
+n=$(python3 "$CHK" --list --files "$td/E.java" 2>/dev/null | grep -c 'E.java:')
+if [[ $n -eq 1 ]]; then ok "块注释/\\u 转义/字符常量仍不误报（E.java 命中 1 条）"
+else bad "块注释/转义/字符常量误报或漏报（E.java 命中 $n 条，应为 1）"; fi
+# 10 `//`/`*/` 出现在字符串里也不算注释
+cat > "$td/F.java" <<'EOF2'
+class F {
+  String a = "// 不是注释 中文一";
+  String b = "*/ 也不是 中文二";
+}
+EOF2
+n=$(python3 "$CHK" --list --files "$td/F.java" 2>/dev/null | grep -c 'F.java:')
+if [[ $n -eq 2 ]]; then ok "字符串里的 // 与 */ 不算注释（F.java 命中 2 条）"
+else bad "字符串里的 // 与 */ 被当注释（F.java 命中 $n 条，应为 2）"; fi
+
+echo "---- PASS=$pass FAIL=$fail ----"
+[[ $fail -gt 0 ]] && exit 1
+exit 0

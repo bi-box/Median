@@ -1,0 +1,33 @@
+{
+  "_comment": [
+    "G-19 分项体积基线（r7-W5，2026-12-10）。基准来源：当前 HEAD 干净重建（gradlew clean assembleDebug），",
+    "app-debug.apk = 695,157 B，三处残余全 0（见 findings/IMPL-r7-gate-tools.md）。分项按中央目录 csize 统计：",
+    "  dex_total = Σ classes*.dex = 575,236 B；resources.arsc = 110,564 B；other = 其余 csize 之和 = 3,631 B。",
+    "判定式（PLAN-r7 §三.9 + r7 批 1 裁定）：",
+    "  resources.arsc: now <= (baseline + max(0, now_strings - strings_count) * 90) * 1.03",
+    "    —— arsc 增长必须由 strings.xml 的新增条目解释（90 B/字符串是实测上限：r6 实测 110,564 B/737 条×2 locale ≈ 75 B，取 90 留余量）；",
+    "       strings_count 是写基线时的 <string> 条数（737）。未解释的 arsc 增长会红，不会被百分比 tol 吸收。",
+    "  dex_total / other: now <= baseline * 1.03。",
+    "  体积变小不判红，只打印。",
+    "重算入口（唯一合法）：python3 tools/apk_size_baseline.py --write（干净重建后跑），见 CONTRIBUTING.md。",
+    "    最近重算：2026-12-10（tools/apk_size_baseline.py --write，apk=747417 B）"
+  ],
+  "apk": "app/build/outputs/apk/debug/app-debug.apk",
+  "strings_xml": "app/src/main/res/values/strings.xml",
+  "baseline": {
+    "resources.arsc": {
+      "baseline": 163532,
+      "strings_count": 2142,
+      "tol": 0.03,
+      "chars": 43825
+    },
+    "dex_total": {
+      "baseline": 580254,
+      "tol": 0.03
+    },
+    "other": {
+      "baseline": 3631,
+      "tol": 0.03
+    }
+  }
+}

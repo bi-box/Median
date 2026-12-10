@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
-# check_apk_trailing.py 的自证：干净夹具必须 PASS；三种残余形态（inner_gap / before_cd / after_cd）注入后必须 FAIL。
+# check_apk_trailing.py 的自证：干净夹具必须 PASS；四种残余形态（inner_gap / before_cd / after_cd /
+# uncompressed STORED）注入后必须 FAIL。
 #   A: 条目之间有空洞（r6 实测形态：G-19 的旧字节被写成 classes.dex 与 classes6.dex 之间的 541,782 B）；
 #      A2 按 64 KB 阈值卡边界：32 KB / 65,536 B 必须 PASS，65,537 B 必须 FAIL（防误报、防阈值漂移）
 #   B: 最后一个条目与中央目录之间残余（r1/r4 形态）
 #   C: 中央目录之后残余
+#   D: 大条目整段 STORED（BACKLOG-r6 §七：异常件 ~1.13 MB，inner_gap/after/before 全 0）；
+#      D2 卡 4 KB 阈值：STORED 2 KB 必须 PASS，4 KB 必须 FAIL；resources.arsc STORED 不算（合法）
 # 口径：**夹具自建**，不拿 app/build 里的产物当「正常样本」——r6 实测过构建产物本身就可能带残余，
 # 用产物当夹具等于「拿坏样本证明检测器正常」（r6 事故：正常件 570 KB，异常件 1,160,672 B 而旧口径全 PASS）。
 # 没有 python3 时诚实 SKIP（exit 2）；本脚本在 gate.sh build 步之后跑，CI 静态门不跑它。
@@ -25,8 +28,6 @@ clean = os.path.join(tmp, "clean.apk")
 with zipfile.ZipFile(clean, "w", zipfile.ZIP_DEFLATED) as z:
     z.writestr("AndroidManifest.xml", b"<manifest/>" * 50)
     z.writestr("classes.dex", b"dex\n038\0" + b"\x00" * 4000)
-
-data = open(clean, "rb").read()
 
 
 def cd_entries(blob):
@@ -61,7 +62,26 @@ def insert_at(blob, offset, padding):
     return bytes(out)
 
 
-# A: 条目之间开 400 KB 空洞（第二个条目整体后移）
+data = open(clean, "rb").read()
+
+# D: 大条目整段 STORED（未压缩）—— r6 观测的「entries 未压缩 ~1.13 MB」形态。
+#     大资源条目 STORED 且 ≥ 4 KB 必须 FAIL；resources.arsc STORED 属合法（AGP API 30+），不计。
+stored = os.path.join(tmp, "stored.apk")
+with zipfile.ZipFile(stored, "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("AndroidManifest.xml", b"<manifest/>" * 50)
+    z.writestr("classes.dex", b"dex\n038\0" + b"\x00" * 4000)
+    z.writestr("res/raw/big_blob.bin", b"B" * 65536, compress_type=zipfile.ZIP_STORED)
+arsc_stored = os.path.join(tmp, "arsc_stored.apk")
+with zipfile.ZipFile(arsc_stored, "w", zipfile.ZIP_DEFLATED) as z:
+    z.writestr("AndroidManifest.xml", b"<manifest/>" * 50)
+    z.writestr("classes.dex", b"dex\n038\0" + b"\x00" * 4000)
+    z.writestr("resources.arsc", b"A" * 65536, compress_type=zipfile.ZIP_STORED)
+# D2: STORED 零碎条目卡 4 KB 阈值：2 KB 必须 PASS，4 KB 必须 FAIL
+for name, size in (("stored_under", 2048), ("stored_at_limit", 4096)):
+    p = os.path.join(tmp, name + ".apk")
+    with zipfile.ZipFile(p, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("AndroidManifest.xml", b"<manifest/>" * 50)
+        z.writestr("res/raw/small.bin", b"S" * size, compress_type=zipfile.ZIP_STORED)
 _, _, entries = cd_entries(data)
 first_end = entry_end(data, min(local for _, local in entries))
 open(os.path.join(tmp, "gap.apk"), "wb").write(insert_at(data, first_end, 400000))
@@ -86,12 +106,12 @@ python3 tools/check_apk_trailing.py "$TMP/clean.apk" >/dev/null \
   || { echo "FAIL [APK-TRAILING-01] 干净夹具被判成有残余（恒红，无判别力）" >&2; exit 1; }
 
 # 亚阈值/等于阈值的 inner_gap 必须 PASS（否则所有带对齐空洞的正常包都会被误判）
-for case in gap_under gap_at_limit; do
+for case in gap_under gap_at_limit stored_under arsc_stored; do
   python3 tools/check_apk_trailing.py "$TMP/$case.apk" >/dev/null \
     || { echo "FAIL [APK-TRAILING-03] $case（inner_gap ≤ 64 KB）被判成有残余（阈值过严→误报）" >&2; exit 1; }
 done
 
-for case in gap gap_over_limit before_cd after_cd; do
+for case in gap gap_over_limit before_cd after_cd stored stored_at_limit; do
   if python3 tools/check_apk_trailing.py "$TMP/$case.apk" >/dev/null 2>&1; then
     echo "FAIL [APK-TRAILING-02] $case 形态注入后检测器仍判 PASS（漏报）" >&2; exit 1
   fi
@@ -105,4 +125,4 @@ if [[ -f $APK ]]; then
     || echo "info: 当前构建产物带残余（不改变本自证结论；gate.sh build 的 700 KB 断言会拦住）"
 fi
 
-echo "APK trailing-residual detector passed (clean PASS / gap FAIL / gap_under+gap_at_limit PASS / gap_over_limit+before_cd+after_cd FAIL)"
+echo "APK trailing-residual detector passed (clean PASS / gap FAIL / gap_under+gap_at_limit+stored_under+arsc_stored PASS / gap_over_limit+before_cd+after_cd+stored+stored_at_limit FAIL)"

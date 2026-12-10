@@ -82,6 +82,17 @@ final class AdBlockStartupBehaviorHarness {
     void refreshCosmeticFilters() { cosmeticRefreshes++; }
     void reloadWebView(WebView view) { reloads++; }
     void toast(String message) { notifications++; }
+    // r7/E-19：onAdBlockRulesLoaded / onAdBlockRulesLoadFailed 的提示文案已外置成
+    // getString(R.string.…)；本 harness 裸 javac 编译（无 Android SDK、无 R 类），
+    // 但只断言 notifications 计数、不断言文案 ⇒ 这里给占位 R 与 getString 桩，断言语义不变。
+    static final class R {
+        static final class string {
+            static final int menu_filter_toast_compiled = 0;
+            static final int menu_filter_toast_load_failed = 0;
+        }
+    }
+    String getString(int id) { return "res:" + id; }
+    String getString(int id, Object... args) { return "res:" + id; }
     void loadInput(String input) { navigation(input, "direct"); }
     boolean isHomeUrl(String url) { return url != null && url.startsWith(HOME_URL); }
     boolean isQrScannerUrl(String url) { return url != null && url.endsWith("/scan"); }

@@ -16,74 +16,108 @@ STRING = re.compile(r'"((?:[^"\\]|\\.)*)"')
 ALLOWLINE = re.compile(r'^(\S+?)(?::(\d+))?\s*#\s*(.+)$')
 
 
-def strip_non_strings(line):
-    """把一行里不属于字符串字面量的部分替换成空格，返回剩余的「字符串内容」片段列表。
-
-    处理 // 行注释、'x' 字符常量、\" 转义。块注释由调用方按跨行状态处理。
-    """
-    out = []
-    i, n = 0, len(line)
-    in_str = False
-    buf = []
-    while i < n:
-        c = line[i]
-        if in_str:
-            if c == '\\' and i + 1 < n:
-                buf.append(line[i:i + 2]); i += 2; continue
-            if c == '"':
-                out.append(''.join(buf)); buf = []; in_str = False; i += 1; continue
-            buf.append(c); i += 1; continue
-        if c == '"':
-            in_str = True; i += 1; continue
-        if c == "'":  # 字符常量：跳过内容（含 \' 转义）
-            i += 1
-            while i < n:
-                if line[i] == '\\':
-                    i += 2; continue
-                if line[i] == "'":
-                    i += 1; break
-                i += 1
-            continue
-        if c == '/' and i + 1 < n and line[i + 1] == '/':
-            break  # 行注释：剩余全跳过
-        i += 1
-    if in_str:  # 未闭合字符串（不该出现在合法 Java 里）：保守按有内容处理
-        out.append(''.join(buf))
-    return out
-
-
 def find_literals(path):
-    """返回 [(line_no, literal_content)]：该文件字符串字面量里含 CJK 的条目。"""
+    """返回 [(line_no, literal_content)]：该文件字符串字面量里含 CJK 的条目。
+
+    单遍字符扫描（2026-12-10 重写）：注释/字符串/字符常量三态在**同一台状态机**里判，
+    不再先按行做 `/*` 预切。旧实现在 `intent.setType("*/*")`、`Accept: */*` 这类行上
+    会把字符串里的 `/`+`*` 当成块注释开头，此后一直处于 in_block，直到遇到下一个 `*/`
+    才恢复——中间整段字符串被跳过（实测 MainActivity 有 4 个区段、87 行含 CJK 的字面量漏判，
+    导致 E-19 基线 643 偏小）。字符串里的 `/*`、`*/`、`//` 一律不是注释。
+    Java 15 的文本块（三个双引号包裹）按字符串处理。
+    """
     hits = []
     try:
         with open(path, encoding="utf-8", errors="replace") as f:
-            lines = f.read().splitlines()
+            text = f.read()
     except OSError as e:
         print("error: 无法读取 %s: %s" % (path, e), file=sys.stderr)
         sys.exit(2)
+    i, n = 0, len(text)
+    line = 1
+    buf = []
+    in_str = False
+    in_char = False
     in_block = False
-    for no, line in enumerate(lines, 1):
+    in_line_comment = False
+    while i < n:
+        c = text[i]
+        if c == '\n':
+            if in_str:            # 未闭合字符串跨行（非法 Java，但保守按有内容处理）
+                hits.append((line, ''.join(buf)))
+                buf = []
+                in_str = False
+            in_char = False
+            in_line_comment = False
+            line += 1
+            i += 1
+            continue
+        if in_line_comment:
+            i += 1
+            continue
         if in_block:
-            end = line.find('*/')
-            if end < 0:
+            if c == '*' and i + 1 < n and text[i + 1] == '/':
+                in_block = False
+                i += 2
                 continue
-            line = line[end + 2:]
-            in_block = False
-        # 去掉本行内完整闭合的 /* */（跨行块注释开头交由 in_block 处理）
-        while True:
-            start = line.find('/*')
-            if start < 0:
-                break
-            end = line.find('*/', start + 2)
-            if end < 0:
-                line = line[:start]
+            i += 1
+            continue
+        if in_str:
+            if c == '\\' and i + 1 < n:
+                # 转义：只保留转义序列占位，避免 \u4e2d 被当成汉字
+                nxt = text[i + 1]
+                if nxt == 'u' and i + 5 < n:   # \uXXXX：不是字面汉字
+                    buf.append(' ')
+                else:
+                    buf.append(nxt)
+                i += 2
+                continue
+            if c == '"':
+                # 文本块结束（"""）或普通字符串结束
+                if text.startswith('\"\"\"', i):
+                    i += 3
+                else:
+                    i += 1
+                hits.append((line, ''.join(buf)))
+                buf = []
+                in_str = False
+                continue
+            buf.append(c)
+            i += 1
+            continue
+        if in_char:
+            if c == '\\' and i + 1 < n:
+                i += 2
+                continue
+            if c == "'":
+                in_char = False
+            i += 1
+            continue
+        if c == '/' and i + 1 < n:
+            if text[i + 1] == '/':
+                in_line_comment = True
+                i += 2
+                continue
+            if text[i + 1] == '*':
                 in_block = True
-                break
-            line = line[:start] + line[end + 2:]
-        for content in strip_non_strings(line):
-            if CJK.search(content):
-                hits.append((no, content))
-    return hits
+                i += 2
+                continue
+        if c == '"':
+            if text.startswith('\"\"\"', i):
+                in_str = True
+                i += 3
+                continue
+            in_str = True
+            i += 1
+            continue
+        if c == "'":
+            in_char = True
+            i += 1
+            continue
+        i += 1
+    if in_str:  # EOF 时仍未闭合：保守按有内容处理
+        hits.append((line, ''.join(buf)))
+    return [(no, content) for no, content in hits if CJK.search(content)]
 
 
 def strip_regex_delims(pat):

@@ -24,3 +24,7 @@ app/src/main/java/com/xinyv/median/PrivateActivity.java:/失败$/  # G-17 诊断
 app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
 app/src/main/java/com/xinyv/median/HomeImageStore.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
 app/src/main/java/com/xinyv/median/DownloadDirectory.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
+# r7 D-批（L0，2026-12-10）：MainActivity 里只进 logcat 的 `Log.w(TAG, "…失败", e)` 文案。
+# 理由同 r6 批 2（W3）口径：只进 logcat、不进用户界面，不属于 E-19「用户可见文案外置」范围；
+# 用「以 失败 结尾」的定点正则登记，避免行号漂移，也不会放过同文件里其他形态的中文字面量。
+app/src/main/java/com/xinyv/median/MainActivity.java:/失败$/  # G-17/r7 诊断日志文案（仅 logcat），非用户可见
