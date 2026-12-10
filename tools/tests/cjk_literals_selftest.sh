@@ -107,6 +107,34 @@ n=$(python3 "$CHK" --list --files "$td/F.java" 2>/dev/null | grep -c 'F.java:')
 if [[ $n -eq 2 ]]; then ok "字符串里的 // 与 */ 不算注释（F.java 命中 2 条）"
 else bad "字符串里的 // 与 */ 被当注释（F.java 命中 $n 条，应为 2）"; fi
 
+# 11 Java 15 文本块（2026-12-10 V2 P2-2：之前换行就把 in_str 清掉，文本块正文全部漏判）
+cat > "$td/G.java" <<'EOF2'
+class G {
+  String tb = """
+     第一行中文
+     第二行 "引号" 中文
+     """;
+  String plain = "普通中文";
+}
+EOF2
+if python3 "$CHK" --list --files "$td/G.java" 2>/dev/null | grep -q '第一行中文'; then ok "文本块正文被抓到"
+else bad "文本块正文漏判（换行不该结束字符串）"; fi
+n=$(python3 "$CHK" --list --files "$td/G.java" 2>/dev/null | grep -c 'G.java:')
+if [[ $n -eq 2 ]]; then ok "文本块 + 普通字符串各 1 条（G.java 命中 2）"
+else bad "文本块口径异常（G.java 命中 $n，应为 2）"; fi
+# 12 文本块里没有中文时不得误报，且其后的普通字符串仍要抓到
+cat > "$td/H.java" <<'EOF2'
+class H {
+  String tb = """
+     no cjk here
+     """;
+  String after = "后面中文";
+}
+EOF2
+n=$(python3 "$CHK" --list --files "$td/H.java" 2>/dev/null | grep -c 'H.java:')
+if [[ $n -eq 1 ]]; then ok "无中文文本块不误报、其后字符串仍抓（H.java 命中 1）"
+else bad "文本块后续解析错位（H.java 命中 $n，应为 1）"; fi
+
 echo "---- PASS=$pass FAIL=$fail ----"
 [[ $fail -gt 0 ]] && exit 1
 exit 0

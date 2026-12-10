@@ -37,12 +37,18 @@ def find_literals(path):
     line = 1
     buf = []
     in_str = False
+    in_textblock = False      # Java 15 文本块：换行不结束字符串，只有 """ 结束
     in_char = False
     in_block = False
     in_line_comment = False
     while i < n:
         c = text[i]
         if c == '\n':
+            if in_textblock:
+                buf.append('\n')      # 文本块里的换行是内容，不是字符串结束
+                line += 1
+                i += 1
+                continue
             if in_str:            # 未闭合字符串跨行（非法 Java，但保守按有内容处理）
                 hits.append((line, ''.join(buf)))
                 buf = []
@@ -73,8 +79,15 @@ def find_literals(path):
                 i += 2
                 continue
             if c == '"':
-                # 文本块结束（"""）或普通字符串结束
-                if text.startswith('\"\"\"', i):
+                if in_textblock:
+                    if text.startswith('\"\"\"', i):
+                        i += 3
+                        in_textblock = False
+                    else:
+                        buf.append(c)
+                        i += 1
+                        continue
+                elif text.startswith('\"\"\"', i):
                     i += 3
                 else:
                     i += 1
@@ -105,6 +118,7 @@ def find_literals(path):
         if c == '"':
             if text.startswith('\"\"\"', i):
                 in_str = True
+                in_textblock = True
                 i += 3
                 continue
             in_str = True

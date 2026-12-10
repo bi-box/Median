@@ -87,7 +87,8 @@ def main():
         print("（--write 才写回）")
         return
     doc["baseline"]["resources.arsc"]["baseline"] = sizes["resources.arsc"]
-    doc["baseline"]["resources.arsc"]["strings_count"] = n_strings
+    # 只写 chars：arsc 判据按字符算，strings_count 无消费方（V2 P2-4），留着会误导。
+    doc["baseline"]["resources.arsc"].pop("strings_count", None)
     doc["baseline"]["resources.arsc"]["chars"] = n_chars
     doc["baseline"]["dex_total"]["baseline"] = sizes["dex_total"]
     doc["baseline"]["other"]["baseline"] = sizes["other"]

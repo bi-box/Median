@@ -44,7 +44,9 @@ python3 tools/check_apk_size.py --baseline tools/apk_size_baseline.json
 
 - `resources.arsc`：`now ≤ baseline + max(0, now_chars − chars) × 3.5 × 1.03`
   —— arsc 的增长必须由**新增文案字符数**解释（按字符不按条数：2026-12-10 实测 3.286 B/字符 ≈ UTF-16 + 字符串池对齐；
-  按条数的 90 B/key 模型会把长文案判成未解释膨胀，是假红）
+  按条数的 90 B/key 模型会把长文案判成未解释膨胀，是假红）。
+  已知局限：`chars` 没有独立复算入口，**报小会放大额度**（报大反而收紧，不会掩盖膨胀）——
+  防伪靠两条：`chars` 只能由 `python3 tools/apk_size_baseline.py --write`（干净重建后）生成，且基线改动必须进提交评审。
   （正常件 110,564 B / 737 key × 2 locale ≈ 75 B/key/locale，取 90 留余量）；
   未解释的 arsc 增长会红，不会被百分比 tol 吸收。`chars`（values + values-en 全部 `<string>` 文本体字符总数）与 `strings_count` 记在基线 JSON 里。
 - `dex_total` / `other`：`now ≤ baseline × 1.03`。
