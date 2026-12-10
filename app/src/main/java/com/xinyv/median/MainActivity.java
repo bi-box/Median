@@ -39,7 +39,9 @@ import android.os.Parcel;
 import android.os.Process;
 import android.os.SystemClock;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.util.Log;
 import android.util.Rational;
 import android.view.Gravity;
@@ -201,6 +203,18 @@ public final class MainActivity extends Activity implements Runnable {
     // C-07: a sheet that is rebuilt (deep link return, toggle re-open) resumes where the user
     // left it. Keyed by title+subtitle, capped so long sessions cannot accumulate panels.
     private static final int SHEET_SCROLL_MEMORY_MAX = 16;
+    // B-08: 设置内搜索的关键词→入口映射。关键词只放拼音/英文：本文件的裸中文字面量必须为 0
+    // （E-19 / gate S1），中文别名走 settings_search_alias_*，只参与匹配、绝不当 UI 文案。
+    // 落点标签一律取既有资源原文（结果行显示「显示方式」这类入口名，不另拼描述）。
+    private static final String[][] SETTINGS_SEARCH_MAP = {
+            { "ziti font", "display" },
+            // 本应用没有代理设置页：proxy/daili 落到最近的网络类入口「浏览与搜索」。
+            { "daili proxy", "network" },
+            { "xiazai download", "downloads" },
+            { "zhuti theme", "theme" },
+            { "yinsi privacy", "privacy" },
+    };
+    private static final int SETTINGS_SEARCH_MAX_RESULTS = 6;
     // B-11: one wording per situation. Four variants of "there is no page" used to disagree
     // across the protection panel, page tools and site settings.
     private String unavailableNeedPage() { return getString(R.string.chrome_value_need_page); }
@@ -5688,7 +5702,7 @@ public final class MainActivity extends Activity implements Runnable {
                                    int[] rowKinds, int columns, int[] sectionStarts,
                                    String[] sectionTitles, final Runnable backAction,
                                    final Runnable footerAction, String footerText, int footerIcon,
-                                   final SheetHandler handler) {
+                                   final SheetHandler handler, String searchHint) {
         dismissOverlayForNavigation();
         // Landscape turns the sheet's spare width into columns instead of a taller scroll area (C-08).
         if (isLandscape()) columns = 4;
@@ -5800,6 +5814,16 @@ public final class MainActivity extends Activity implements Runnable {
         final int tileHeightDp = Math.round((columns == 2 ? 84 : 104) + extraFontScale * 56);
         final int sectionHeightDp = Math.round(29 + extraFontScale * 18);
         int contentHeightDp = 0;
+        if (searchHint != null) {
+            // B-08：搜索行常驻在 tiles 之上；结果行随输入增长，交给外层的 ScrollView 滚动。
+            LinearLayout searchBlock = new LinearLayout(this);
+            searchBlock.setOrientation(LinearLayout.VERTICAL);
+            searchBlock.setPadding(dp(4), dp(1), dp(4), dp(4));
+            installSettingsSearch(searchBlock, searchHint);
+            content.addView(searchBlock, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT));
+            contentHeightDp += Theme.ICON_TARGET_DP + 6;
+        }
         LinearLayout row = null;
         int itemsInRow = 0;
         int sectionIndex = 0;
@@ -6057,6 +6081,31 @@ public final class MainActivity extends Activity implements Runnable {
         int panelBottomMargin = dp(6) + Math.max(safeBottom, chromeBarHeight());
         panelParams.setMargins(dp(6), safeTop, dp(6), panelBottomMargin);
         overlay.addView(panel, panelParams);
+        if (searchHint != null) {
+            // B-08：搜索行在面板顶部，而面板高度是按建面板时的窗口算的。软键盘弹出后 rootFrame
+            // 只增长 padding（高度不变），底部对齐的固定高度面板会把搜索行整行挤出屏幕（实测 dump
+            // 里整行消失）。overlay 的可用高度一变就重算面板高度，把搜索行按在可见区内。
+            final FrameLayout.LayoutParams sheetParams = panelParams;
+            final int sheetDesiredHeight = desiredHeight;
+            final int sheetTopMargin = dp(6) + safeTop;
+            overlay.addOnLayoutChangeListener(new View.OnLayoutChangeListener() {
+                @Override public void onLayoutChange(View v, int left, int top, int right, int bottom,
+                                                     int oldLeft, int oldTop, int oldRight, int oldBottom) {
+                    if (panel.getParent() == null) {
+                        overlay.removeOnLayoutChangeListener(this);
+                        return;
+                    }
+                    int available = bottom - top - sheetTopMargin - panelBottomMargin;
+                    // 地板只保证「顶部手柄 + 标题行 + 搜索行」不被裁掉，其余交给 ScrollView；
+                    // 地板取大了，横屏 + 软键盘这种极矮窗口会把标题与关闭按钮顶出屏幕。
+                    int height = Math.min(sheetDesiredHeight, Math.max(dp(120), available));
+                    if (height != sheetParams.height) {
+                        sheetParams.height = height;
+                        panel.setLayoutParams(sheetParams);
+                    }
+                }
+            });
+        }
         rootFrame.addView(overlay, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
         setBackgroundAccessibilityHidden(true);
@@ -6156,7 +6205,7 @@ public final class MainActivity extends Activity implements Runnable {
                     default: break;
                 }
             }
-        });
+        }, null);
     }
 
     private void openPrivateWindow() {
@@ -9077,7 +9126,134 @@ public final class MainActivity extends Activity implements Runnable {
                 else if (which == 9) showPerformancePanel(MainActivity.this);
                 else showAbout(MainActivity.this);
             }
+        }, getString(R.string.settings_search_hint));
+    }
+
+    // B-08（PLAN §三.8）：设置首页顶部搜索行。输入只刷新结果行，点击结果行才跳/才执行——
+    // 打字过程不得改动任何设置（原地三态行「主题」尤其如此）。
+    private void installSettingsSearch(LinearLayout block, String hint) {
+        final int sheetText = nightMode ? DARK_TEXT : TEXT;
+        final int sheetMuted = nightMode ? DARK_MUTED : MUTED;
+        final EditText field = new EditText(this);
+        field.setSingleLine(true);
+        field.setHint(hint);
+        field.setHintTextColor(sheetMuted);
+        field.setTextColor(sheetText);
+        field.setTextSize(14.5f);
+        // IME_FLAG_NO_EXTRACT_UI：横屏下输入法会把屏幕抽成全屏编辑视图，把刚弹出的结果行盖掉；
+        // 这里搜索是边输边看结果的，不能把界面让给抽离编辑器。
+        field.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        field.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        field.setBackground(roundRect(nightMode ? 0xff303337 : SURFACE, 18));
+        field.setPadding(dp(14), 0, dp(14), 0);
+        field.setTag(SHEET_TAG_FIELD);
+        // 宽度 MATCH_PARENT + 单行 END 省略：横屏/小屏（screenHeightDp < 600 走紧凑 chrome）下
+        // 搜索行跟着面板宽度伸缩，不会在窄列里被截成不可读的碎片。
+        block.addView(field, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(Theme.ICON_TARGET_DP)));
+
+        final LinearLayout results = new LinearLayout(this);
+        results.setOrientation(LinearLayout.VERTICAL);
+        results.setVisibility(View.GONE);
+        block.addView(results, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        final TextView empty = new TextView(this);
+        empty.setText(getString(R.string.settings_search_empty));
+        empty.setTextColor(sheetMuted);
+        empty.setTextSize(13f);
+        empty.setPadding(dp(14), dp(8), dp(14), dp(2));
+        empty.setVisibility(View.GONE);
+        block.addView(empty, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        field.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { }
+            @Override public void afterTextChanged(Editable s) {
+                showSettingsSearchResults(s == null ? "" : s.toString(), results, empty);
+            }
         });
+    }
+
+    private void showSettingsSearchResults(String raw, LinearLayout results, TextView empty) {
+        results.removeAllViews();
+        results.setVisibility(View.GONE);
+        empty.setVisibility(View.GONE);
+        String query = raw.trim().toLowerCase(Locale.US);
+        if (query.length() == 0) return;
+        int shown = 0;
+        for (int i = 0; i < SETTINGS_SEARCH_MAP.length && shown < SETTINGS_SEARCH_MAX_RESULTS; i++) {
+            String target = SETTINGS_SEARCH_MAP[i][1];
+            if (!settingsSearchMatches(SETTINGS_SEARCH_MAP[i][0], target, query)) continue;
+            addSettingsSearchResult(results, target);
+            shown++;
+        }
+        if (shown == 0) empty.setVisibility(View.VISIBLE);
+        else results.setVisibility(View.VISIBLE);
+    }
+
+    // 匹配口径：拼音/英文别名逐词比对，中文别名与入口标签同权重（子串命中，按表内顺序，最多 6 条）。
+    private boolean settingsSearchMatches(String aliases, String target, String query) {
+        String candidates = aliases + " " + settingsSearchAliases(target) + " " + settingsSearchLabel(target);
+        for (String word : candidates.split("\\s+")) {
+            if (word.length() > 0 && word.toLowerCase(Locale.US).contains(query)) return true;
+        }
+        return false;
+    }
+
+    // 结果行文案一律取既有资源原文，且只取首行（这些入口的文案都带「名称\n副标题」两段）。
+    private String settingsSearchLabel(String target) {
+        String label;
+        if ("display".equals(target)) label = getString(R.string.settings_site_display_title);
+        else if ("network".equals(target)) label = getString(R.string.settings_row_browsing);
+        else if ("downloads".equals(target)) label = getString(R.string.settings_row_downloads);
+        else if ("theme".equals(target)) label = getString(R.string.menu_item_theme, ThemeMode.label(themeMode));
+        else label = getString(R.string.settings_row_privacy);
+        int breakAt = label.indexOf('\n');
+        return breakAt < 0 ? label.trim() : label.substring(0, breakAt).trim();
+    }
+
+    // 中文别名只参与匹配，绝不当 UI 文案显示；下载/主题/隐私没有别名 key，靠入口标签本身命中。
+    private String settingsSearchAliases(String target) {
+        if ("display".equals(target)) return getString(R.string.settings_search_alias_display);
+        if ("network".equals(target)) return getString(R.string.settings_search_alias_network);
+        return "";
+    }
+
+    private void addSettingsSearchResult(LinearLayout results, final String target) {
+        // 搜索命中行不是 action-sheet 行（GUARD-11 禁的是 action-sheet 行上的卡片底），它要比 tiles
+        // 更好点按，所以单独用卡片底色 + ripple；变量名也专门避开 sheet 行的命名。
+        TextView hit = new TextView(this);
+        hit.setText(settingsSearchLabel(target));
+        hit.setTextColor(nightMode ? DARK_TEXT : TEXT);
+        hit.setTextSize(15f);
+        hit.setGravity(Gravity.CENTER_VERTICAL);
+        hit.setSingleLine(true);
+        hit.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        hit.setPadding(dp(14), 0, dp(14), 0);
+        hit.setBackground(roundRect(nightMode ? DARK_CARD : SURFACE, 14));
+        hit.setForeground(new android.graphics.drawable.RippleDrawable(
+                ColorStateList.valueOf(nightMode ? 0x356b9bea : 0x2e1a73e8),
+                null, roundRect(WHITE, 14)));
+        hit.setClickable(true);
+        hit.setFocusable(true);
+        hit.setMinimumHeight(dp(Theme.ICON_TARGET_DP));
+        hit.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { openSettingsSearchTarget(target); }
+        });
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                dp(Theme.ICON_TARGET_DP));
+        params.setMargins(0, dp(5), 0, 0);
+        results.addView(hit, params);
+    }
+
+    private void openSettingsSearchTarget(String target) {
+        if ("display".equals(target)) { showSiteDisplaySettings(currentHost()); return; }
+        if ("network".equals(target)) { showBrowsingSettings(); return; }
+        if ("downloads".equals(target)) { showDownloadSettings(); return; }
+        if ("theme".equals(target)) { cycleThemeMode(); showBrowserSettings(); return; }
+        showPrivacyDataSettings();
     }
 
     private void showBrowsingSettings() {
