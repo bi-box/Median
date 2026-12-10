@@ -46,23 +46,23 @@ app/src/main/java/com/xinyv/median/HomeImageStore.java:123  # 保留：finally �
 app/src/main/java/com/xinyv/median/HomeImageStore.java:139  # 保留：finally 里 input.close()，方向值已取出或已在上一个 catch 记日志，关闭失败无可诊断价值
 
 # MainActivity.java
-app/src/main/java/com/xinyv/median/MainActivity.java:2437  # 保留：Activity 销毁时反注册 API33 预测返回回调；重复反注册或回调已失效都无副作用
-app/src/main/java/com/xinyv/median/MainActivity.java:2619  # 保留：configureWebView 里渲染进程 terminate 失败后的兜底 stopLoading；视图已无响应，再失败无可补救
-app/src/main/java/com/xinyv/median/MainActivity.java:3188  # 保留：非当前 WebView 发来的文件选择回调直接回传 null 释放；该视图已脱离，回调失败无副作用
-app/src/main/java/com/xinyv/median/MainActivity.java:4863  # 保留：schedulePageEnhancements 的线程优先级是性能提示，失败不影响正确性；每条导航都会执行，加日志属热路径噪声
-app/src/main/java/com/xinyv/median/MainActivity.java:8266  # 保留：launchExternalQrScanner 逐个探测可用扫码 Activity，失败即尝试下一个候选项（Intent 探测语义）
-app/src/main/java/com/xinyv/median/MainActivity.java:10247  # 保留：installScriptFromUrl 的线程优先级设置；性能提示，失败不影响安装结果
-app/src/main/java/com/xinyv/median/MainActivity.java:10290  # 保留：installScriptFromSource 的线程优先级设置；性能提示，失败不影响安装结果
-app/src/main/java/com/xinyv/median/MainActivity.java:10377  # 保留：submitScriptAsset 抓取脚本资源时的线程优先级设置；性能提示，失败不影响下载结果
-app/src/main/java/com/xinyv/median/MainActivity.java:10496  # 保留：updateUserScripts 检查脚本更新时的线程优先级设置；性能提示，失败不影响更新流程
-app/src/main/java/com/xinyv/median/MainActivity.java:10553  # TODO: 加日志
-app/src/main/java/com/xinyv/median/MainActivity.java:10794  # 保留：tabFaviconBitmap 里 favicon 流读取完成后关闭失败；位图已解码返回，关闭异常无可补救
-app/src/main/java/com/xinyv/median/MainActivity.java:11743  # 保留：destroyWebView 前 stopLoading；视图即将 destroy，失败无副作用
-app/src/main/java/com/xinyv/median/MainActivity.java:11744  # 保留：destroyWebView 前 onPause 停掉计时/媒体；视图即将 destroy，失败无副作用
-app/src/main/java/com/xinyv/median/MainActivity.java:12399  # 保留：dismissFindBar 关闭查找栏时清理查找监听；控件随即隐藏，下次打开会重设监听
-app/src/main/java/com/xinyv/median/MainActivity.java:12677  # 保留：runDocumentStartSelfTest 清理里反注册探针脚本；探针视图即将移除，失败无副作用
-app/src/main/java/com/xinyv/median/MainActivity.java:12679  # 保留：runDocumentStartSelfTest 清理里停掉隐藏探针的加载；探针即将 destroy，失败无副作用
-app/src/main/java/com/xinyv/median/MainActivity.java:12764  # 保留：applyPerformanceMode 的渲染进程优先级是性能提示；失败仅退回默认调度，不影响页面正确性
+app/src/main/java/com/xinyv/median/MainActivity.java:2445  # 保留：Activity 销毁时反注册 API33 预测返回回调；重复反注册或回调已失效都无副作用
+app/src/main/java/com/xinyv/median/MainActivity.java:2627  # 保留：configureWebView 里渲染进程 terminate 失败后的兜底 stopLoading；视图已无响应，再失败无可补救
+app/src/main/java/com/xinyv/median/MainActivity.java:3209  # 保留：非当前 WebView 发来的文件选择回调直接回传 null 释放；该视图已脱离，回调失败无副作用
+app/src/main/java/com/xinyv/median/MainActivity.java:4894  # 保留：schedulePageEnhancements 的线程优先级是性能提示，失败不影响正确性；每条导航都会执行，加日志属热路径噪声
+app/src/main/java/com/xinyv/median/MainActivity.java:8350  # 保留：launchExternalQrScanner 逐个探测可用扫码 Activity，失败即尝试下一个候选项（Intent 探测语义）
+app/src/main/java/com/xinyv/median/MainActivity.java:10345  # 保留：installScriptFromUrl 的线程优先级设置；性能提示，失败不影响安装结果
+app/src/main/java/com/xinyv/median/MainActivity.java:10388  # 保留：installScriptFromSource 的线程优先级设置；性能提示，失败不影响安装结果
+app/src/main/java/com/xinyv/median/MainActivity.java:10475  # 保留：submitScriptAsset 抓取脚本资源时的线程优先级设置；性能提示，失败不影响下载结果
+app/src/main/java/com/xinyv/median/MainActivity.java:10594  # 保留：updateUserScripts 检查脚本更新时的线程优先级设置；性能提示，失败不影响更新流程
+app/src/main/java/com/xinyv/median/MainActivity.java:10651  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MainActivity.java:10892  # 保留：tabFaviconBitmap 里 favicon 流读取完成后关闭失败；位图已解码返回，关闭异常无可补救
+app/src/main/java/com/xinyv/median/MainActivity.java:11844  # 保留：destroyWebView 前 stopLoading；视图即将 destroy，失败无副作用
+app/src/main/java/com/xinyv/median/MainActivity.java:11845  # 保留：destroyWebView 前 onPause 停掉计时/媒体；视图即将 destroy，失败无副作用
+app/src/main/java/com/xinyv/median/MainActivity.java:12500  # 保留：dismissFindBar 关闭查找栏时清理查找监听；控件随即隐藏，下次打开会重设监听
+app/src/main/java/com/xinyv/median/MainActivity.java:12780  # 保留：runDocumentStartSelfTest 清理里反注册探针脚本；探针视图即将移除，失败无副作用
+app/src/main/java/com/xinyv/median/MainActivity.java:12782  # 保留：runDocumentStartSelfTest 清理里停掉隐藏探针的加载；探针即将 destroy，失败无副作用
+app/src/main/java/com/xinyv/median/MainActivity.java:12868  # 保留：applyPerformanceMode 的渲染进程优先级是性能提示；失败仅退回默认调度，不影响页面正确性
 
 # MediaManifestParser.java
 app/src/main/java/com/xinyv/median/MediaManifestParser.java:104  # 保留：Long.parseLong(bandwidth) 遇非数字带宽即省略 kbps 文案，是清单属性探索而非失败；本类由 static_checks 用无 android.jar 的 javac 单独编译，不能引 Log
