@@ -4107,6 +4107,35 @@ public final class MainActivity extends Activity implements Runnable {
         target.goBack();
     }
 
+    /**
+     * The error page's own back button: steps over the failed navigation the error document was
+     * rendered for, and over the error documents of earlier attempts (see
+     * {@link ErrorPageUrlSync#backStepsToPreviousDocument}).
+     *
+     * @return false when the WebView has no earlier real document, so the caller shows the home page
+     */
+    private boolean goBackToPreviousDocument(WebView target) {
+        int steps = errorPageBackSteps(target);
+        if (steps <= 0) return false;
+        if (target == webView) resetAddressEditing();
+        clearMainFrameNavigation(target);
+        prepareHistoryConnectionHints(target, -steps);
+        target.goBackOrForward(-steps);
+        return true;
+    }
+
+    private int errorPageBackSteps(WebView target) {
+        android.webkit.WebBackForwardList list = target == null ? null : target.copyBackForwardList();
+        if (list == null) return 0;
+        List<String> historyUrls = new ArrayList<String>(list.getSize());
+        for (int i = 0; i < list.getSize(); i++) {
+            android.webkit.WebHistoryItem item = list.getItemAtIndex(i);
+            historyUrls.add(item == null ? null : item.getUrl());
+        }
+        return ErrorPageUrlSync.backStepsToPreviousDocument(historyUrls, list.getCurrentIndex(),
+                errorSlotUrls.get(target));
+    }
+
     private void goForwardWebView(WebView target) {
         if (target == webView) resetAddressEditing();
         clearMainFrameNavigation(target);
@@ -8203,12 +8232,11 @@ public final class MainActivity extends Activity implements Runnable {
                     loadInput(failed);
                 } else if (ErrorPage.ACTION_BACK.equals(action)) {
                     errorViews.remove(source);
-                    if (source.canGoBack()) {
-                        goBackWebView(source);
-                        scheduleRestoredHomeRepair(source);
-                    } else {
-                        showHome();
-                    }
+                    // A-05b: the error document is its own history entry stacked on the failed
+                    // navigation, so a plain goBack() replays the request that just failed and
+                    // repaints this page (the button looked dead). Step over the failed entries.
+                    if (goBackToPreviousDocument(source)) scheduleRestoredHomeRepair(source);
+                    else showHome();
                 } else if (ErrorPage.ACTION_HOME.equals(action)) {
                     errorViews.remove(source);
                     showHome();

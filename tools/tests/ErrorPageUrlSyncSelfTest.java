@@ -3,7 +3,9 @@
 
 package com.xinyv.median;
 
+import java.util.Arrays;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -80,7 +82,52 @@ public final class ErrorPageUrlSyncSelfTest {
         expect("with-failure-does-not-mutate-input", "",
                 ErrorPageUrlSync.addressBarUrl(true, original, 1, null));
 
+        // BACK_FROM_ERROR_PAGE_NAVIGATES_TO_PREVIOUS_DOCUMENT: the error document is a history
+        // entry of its own, stacked on the navigation that failed, so 「返回上一页」 must step over that
+        // failed entry instead of replaying the request (which repaints the same error page).
+        List<String> history = Arrays.asList(
+                "data:text/html;charset=utf-8;base64,",   // 0: local home document
+                REAL,                                       // 1: the page the user came from
+                FAILED,                                     // 2: the navigation that failed
+                "data:text/html;charset=utf-8;base64,");    // 3: the error document on screen
+        expectSteps("BACK_FROM_ERROR_PAGE_NAVIGATES_TO_PREVIOUS_DOCUMENT", 2,
+                ErrorPageUrlSync.backStepsToPreviousDocument(history, 3, slots));
+        // A retry stacks another failed-URL/error-document pair; every pair is stepped over.
+        List<String> afterRetry = Arrays.asList(
+                "data:text/html;charset=utf-8;base64,", REAL, FAILED,
+                "data:text/html;charset=utf-8;base64,", FAILED,
+                "data:text/html;charset=utf-8;base64,");
+        Map<Integer, String> retried = ErrorPageUrlSync.withFailure(slots, 4, FAILED);
+        expectSteps("back-from-error-page-skips-every-retried-pair", 4,
+                ErrorPageUrlSync.backStepsToPreviousDocument(afterRetry, 5, retried));
+        // The page the user came from is the destination even when it is the local home document:
+        // home is not an error document, so it stays a valid "previous page".
+        expectSteps("back-from-error-page-reaches-home-document", 2,
+                ErrorPageUrlSync.backStepsToPreviousDocument(
+                        Arrays.asList("data:text/html;charset=utf-8;base64,", FAILED,
+                                "data:text/html;charset=utf-8;base64,"),
+                        2, ErrorPageUrlSync.withFailure(null, 1, FAILED)));
+        // Nothing but failed entries behind the error page: the caller falls back to the home page.
+        expectSteps("back-from-error-page-without-previous-document", 0,
+                ErrorPageUrlSync.backStepsToPreviousDocument(
+                        Arrays.asList(FAILED, "data:text/html;charset=utf-8;base64,"), 1,
+                        ErrorPageUrlSync.withFailure(null, 0, FAILED)));
+        // A real document that merely looks like a data: entry (no failure below it) is a destination.
+        expectSteps("back-from-error-page-keeps-plain-local-document", 1,
+                ErrorPageUrlSync.backStepsToPreviousDocument(
+                        Arrays.asList("data:text/html;charset=utf-8;base64,", "data:text/html;charset=utf-8;base64,"),
+                        1, null));
+        expectSteps("back-steps-need-history", 0, ErrorPageUrlSync.backStepsToPreviousDocument(null, 3, slots));
+
         System.out.println("ErrorPageUrlSyncSelfTest passed (" + checks + " assertions)");
+    }
+
+    private static void expectSteps(String name, int want, int got) {
+        checks++;
+        if (want != got) {
+            throw new AssertionError(name + ": expected <" + want + "> but was <" + got + ">");
+        }
+        System.out.println("  ok " + name);
     }
 
     private static void expect(String name, String want, String got) {

@@ -5,6 +5,7 @@ package com.xinyv.median;
 
 import java.util.Collections;
 import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 /**
@@ -71,6 +72,47 @@ public final class ErrorPageUrlSync {
         Map<Integer, String> next = new HashMap<Integer, String>(failedByIndex);
         next.remove(Integer.valueOf(historyIndex));
         return next;
+    }
+
+    /**
+     * How many history entries the error page's own 「返回上一页」 button has to step back.
+     *
+     * <p>{@code showErrorPage} renders the failure into a <em>new</em> history entry stacked on the
+     * navigation that failed, and a retry stacks another failed-entry/error-document pair. One plain
+     * step therefore lands on the failed URL, replays the request, fails again and paints the same
+     * error page: the button looks dead. The walk skips both kinds of entry — slots recorded as
+     * failed in {@code failedByIndex}, and the local error documents rendered directly on top of such
+     * a slot (a {@code data:} history entry). The local home document is not an error document, so it
+     * remains a valid destination.
+     *
+     * @param historyUrls   history URLs of one WebView, oldest first
+     * @param currentIndex  the history slot that shows the error page
+     * @param failedByIndex slot → failed URL records of that WebView, may be null
+     * @return entries to go back (at least 1), or 0 when no earlier real document exists
+     */
+    public static int backStepsToPreviousDocument(List<String> historyUrls, int currentIndex,
+                                                 Map<Integer, String> failedByIndex) {
+        if (historyUrls == null || currentIndex <= 0) return 0;
+        for (int i = currentIndex - 1; i >= 0; i--) {
+            if (isFailedSlot(failedByIndex, i)) continue;
+            if (isErrorDocument(historyUrls, failedByIndex, i)) continue;
+            return currentIndex - i;
+        }
+        return 0;
+    }
+
+    private static boolean isFailedSlot(Map<Integer, String> failedByIndex, int index) {
+        return failedByIndex != null && failedByIndex.containsKey(Integer.valueOf(index));
+    }
+
+    /**
+     * The local error document is a {@code data:} history entry, and it always sits directly on top
+     * of the slot whose navigation failed.
+     */
+    private static boolean isErrorDocument(List<String> historyUrls, Map<Integer, String> failedByIndex,
+                                          int index) {
+        String url = index < historyUrls.size() ? historyUrls.get(index) : null;
+        return url != null && url.startsWith("data:") && isFailedSlot(failedByIndex, index - 1);
     }
 
     /**
