@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="downloads_channel_complete_name">Download complete</string>
+    <string name="downloads_channel_complete_description">Alerts when a download finishes, with direct open and share actions</string>
+</resources>

@@ -89,6 +89,9 @@ public final class AdaptiveDownloadService extends Service {
     static final String EXTRA_TOTAL_BYTES = "total_bytes";
 
     private static final String CHANNEL_ID = "median_adaptive_downloads_v2";
+    // Completions use their own channel so the user can hear/banner a finished download;
+    // the progress channel stays IMPORTANCE_LOW and must not be raised.
+    static final String CHANNEL_ID_COMPLETE = "median_downloads_complete_v1";
     private static final int FOREGROUND_ID = 7101;
     private static final int BUFFER_BYTES = 128 * 1024;
     private static final int RETRIES = 4;
@@ -127,6 +130,11 @@ public final class AdaptiveDownloadService extends Service {
             channel.setDescription(getString(R.string.downloads_channel_description));
             channel.setShowBadge(false);
             notificationManager.createNotificationChannel(channel);
+            NotificationChannel complete = new NotificationChannel(CHANNEL_ID_COMPLETE,
+                    getString(R.string.downloads_channel_complete_name), NotificationManager.IMPORTANCE_DEFAULT);
+            complete.setDescription(getString(R.string.downloads_channel_complete_description));
+            complete.setShowBadge(true);
+            notificationManager.createNotificationChannel(complete);
         }
     }
 
@@ -389,7 +397,7 @@ public final class AdaptiveDownloadService extends Service {
             });
             completed = true;
             clearPublishingState(state, stateFile);
-            notifyTask(task, getString(R.string.downloads_status_completed_long), 100, tracker.downloaded, tracker.totalBytes, false, false);
+            notifyCompleted(task);
         } catch (Paused paused) {
             DownloadState state = DownloadState.load(stateFile);
             rollbackPublished(task.id, state, stateFile, publishedUri);
@@ -1161,6 +1169,66 @@ public final class AdaptiveDownloadService extends Service {
                 buildNotification(task, text, percent, downloaded, total, ongoing, resumable));
     }
 
+    /**
+     * A finished download is announced on its own channel and its own notification id, so it
+     * alerts once and survives the progress notification being retired.
+     */
+    private void notifyCompleted(Task task) {
+        if (notificationManager == null || task == null) return;
+        if (!notificationsAllowed()) return;
+        notificationManager.notify(completionNotificationId(task.id), buildCompletionNotification(task));
+        notificationManager.cancel(notificationId(task.id));
+    }
+
+    private boolean notificationsAllowed() {
+        try {
+            if (notificationManager != null && !notificationManager.areNotificationsEnabled()) {
+                Log.w(TAG, "notifications disabled, skip completion notification");
+                return false;
+            }
+        } catch (RuntimeException error) {
+            Log.w(TAG, "cannot read notification switch, skip completion notification", error);
+            return false;
+        }
+        return true;
+    }
+
+    private Notification buildCompletionNotification(Task task) {
+        Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                ? new Notification.Builder(this, CHANNEL_ID_COMPLETE) : new Notification.Builder(this);
+        int requestCode = completionNotificationId(task.id);
+        PendingIntent content = PendingIntent.getActivity(this, requestCode,
+                openDownloadIntent(task.id, false),
+                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        builder.setSmallIcon(android.R.drawable.stat_sys_download_done)
+                .setContentTitle(task.filename)
+                .setContentText(getString(R.string.downloads_status_completed_long))
+                .setContentIntent(content)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(false)
+                .setOngoing(false)
+                .setCategory(Notification.CATEGORY_STATUS)
+                .setVisibility(Notification.VISIBILITY_PRIVATE)
+                .addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_view,
+                        getString(R.string.downloads_action_open),
+                        PendingIntent.getActivity(this, requestCode + 1, openDownloadIntent(task.id, false),
+                                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build())
+                .addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_share,
+                        getString(R.string.downloads_action_share),
+                        PendingIntent.getActivity(this, requestCode + 2, openDownloadIntent(task.id, true),
+                                PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
+        return builder.build();
+    }
+
+    /** The download centre reads these extras and jumps straight to open/share instead of the list. */
+    private Intent openDownloadIntent(long id, boolean share) {
+        Intent intent = new Intent(this, DownloadCenterActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        intent.putExtra(DownloadCenterActivity.EXTRA_OPEN_ID, id);
+        if (share) intent.putExtra(DownloadCenterActivity.EXTRA_OPEN_SHARE, true);
+        return intent;
+    }
+
     private Notification buildNotification(Task task, String text, int percent, long downloaded, long total,
                                            boolean ongoing, boolean resumable) {
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
@@ -1203,6 +1271,7 @@ public final class AdaptiveDownloadService extends Service {
     }
 
     private static int notificationId(long id) { return 7200 + (int) Math.abs(id % 100000L); }
+    private static int completionNotificationId(long id) { return 8200 + (int) Math.abs(id % 100000L); }
     private static int percent(long downloaded, long total) {
         return DownloadCenterPolicy.progressPermille(downloaded, total) / 10;
     }

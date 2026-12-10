@@ -56,6 +56,11 @@ import java.util.Locale;
 public final class DownloadCenterActivity extends Activity {
     private static final String TAG = "DownloadCenterActivity";
 
+    // A completion notification carries the finished task id so the tap goes straight to the
+    // file instead of the list; EXTRA_OPEN_SHARE switches that jump to the share chooser.
+    public static final String EXTRA_OPEN_ID = "open_id";
+    public static final String EXTRA_OPEN_SHARE = "open_share";
+
     // Palette comes from Theme so this screen follows the same light/dark values as the browser
     // chrome instead of keeping a second, light-only copy of the colours.
     private boolean dark;
@@ -146,6 +151,29 @@ public final class DownloadCenterActivity extends Activity {
         super.onResume();
         resumed = true;
         refreshData();
+        handleOpenIntent();
+    }
+
+    @Override protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleOpenIntent();
+    }
+
+    /**
+     * The extra is consumed on read: a later onResume (rotation, theme change, returning from the
+     * viewer) must not reopen the file the user already dismissed.
+     */
+    private void handleOpenIntent() {
+        Intent intent = getIntent();
+        if (intent == null || !intent.hasExtra(EXTRA_OPEN_ID)) return;
+        long id = intent.getLongExtra(EXTRA_OPEN_ID, 0L);
+        boolean share = intent.getBooleanExtra(EXTRA_OPEN_SHARE, false);
+        intent.removeExtra(EXTRA_OPEN_ID);
+        intent.removeExtra(EXTRA_OPEN_SHARE);
+        DownloadStore.Item item = store.get(id);
+        if (item == null) { toast(getString(R.string.downloads_toast_file_missing)); return; }
+        openFile(item, share);
     }
 
     @Override protected void onPause() {
