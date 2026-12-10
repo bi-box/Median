@@ -74,6 +74,15 @@ final class Theme {
     // ---- Chrome metrics (dp) ------------------------------------------------------------
     /** Top/bottom browser bar height. Reserves 62dp content + 2dp so icons can reach 44dp. */
     static final int CHROME_BAR_DP = 64;
+    /**
+     * A-10: bar height above and below a landscape phone / split-screen window. 52dp keeps a 44dp
+     * content row (52 − 2×4dp padding), which is one step past the 44dp touch target the full bar
+     * reserves; at {@link #CHROME_BAR_DP} the two bars would eat 128dp of a ~390dp-tall landscape
+     * window (a third of the page), at this value 104dp.
+     */
+    static final int CHROME_BAR_COMPACT_DP = 52;
+    /** Below this window height (dp) the app is on a landscape phone or a split-screen pane. */
+    static final int COMPACT_SCREEN_HEIGHT_DP = 600;
     /** Minimum touch target for a chrome icon button; 48dp is the platform minimum. */
     static final int ICON_TARGET_DP = 48;
     /** Height of the address pill inside the top bar. */
@@ -99,6 +108,17 @@ final class Theme {
     static final float TEXT_ROW_DETAIL_SP = 12.5f;
     static final float TEXT_BODY_SP = 14f;
     static final float TEXT_ADDRESS_SP = 15.5f;
+
+    /**
+     * A-10: one chrome bar's height in dp. "Short window" means a landscape phone or a split-screen
+     * pane ({@code screenHeightDp} under {@link #COMPACT_SCREEN_HEIGHT_DP}); every other case keeps
+     * {@code baseDp}, so a portrait phone renders exactly as before. {@code screenHeightDp} is
+     * {@code Configuration.screenHeightDp}, which is {@code 0} before the window is measured — that
+     * case falls back to {@code baseDp} rather than shrinking on a half-built configuration.
+     */
+    static int chromeBarHeightDp(int screenHeightDp, int baseDp) {
+        return screenHeightDp > 0 && screenHeightDp < COMPACT_SCREEN_HEIGHT_DP ? CHROME_BAR_COMPACT_DP : baseDp;
+    }
 
     // ---- Accessors ----------------------------------------------------------------------
     static int background(boolean dark) { return dark ? BACKGROUND_DARK : BACKGROUND_LIGHT; }

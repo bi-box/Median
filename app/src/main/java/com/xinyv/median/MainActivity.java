@@ -192,6 +192,12 @@ public final class MainActivity extends Activity implements Runnable {
     private static final int SHEET_TAG_ACCENT = 5;
     private static final int SHEET_TAG_ROW = 6;
     private static final int SHEET_TAG_PLAIN_SURFACE = 7;
+    // C-03: a form sheet's input row and its submit button. Both need their own repaint rule: a
+    // field sits on the field ramp (one step off the sheet surface), a submit button is filled.
+    private static final int SHEET_TAG_FIELD = 8;
+    private static final int SHEET_TAG_BUTTON = 9;
+    /** A-10: vertical breathing room a chrome bar keeps above and below the address pill. */
+    private static final int CHROME_ROW_PAD_DP = 4;
     // C-07: a sheet that is rebuilt (deep link return, toggle re-open) resumes where the user
     // left it. Keyed by title+subtitle, capped so long sessions cannot accumulate panels.
     private static final int SHEET_SCROLL_MEMORY_MAX = 16;
@@ -453,6 +459,12 @@ public final class MainActivity extends Activity implements Runnable {
     private int systemInsetBottom;
     private boolean cleanTrackingParameters;
     private boolean passwordAutofillEnabled;
+    /**
+     * A-10: window height in dp from {@code Configuration.screenHeightDp}. Everything that reserves
+     * space for the chrome derives from it, so a rotated/split-screen window cannot end up with two
+     * different bar heights on screen. Refreshed in {@link #onConfigurationChanged}.
+     */
+    private int screenHeightDp;
     private boolean passwordSavePromptsEnabled;
     private final CookieFlushScheduler cookieFlushScheduler = new CookieFlushScheduler();
     private boolean compatibilityDialogShowing;
@@ -1041,6 +1053,7 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void buildUi() {
+        screenHeightDp = getResources().getConfiguration().screenHeightDp;
         rootFrame = new FrameLayout(this);
         rootFrame.setBackgroundColor(nightMode ? DARK_WEB : WHITE);
         int chromeBackground = nightMode ? DARK_BACKGROUND : WHITE;
@@ -1057,7 +1070,9 @@ public final class MainActivity extends Activity implements Runnable {
         topBarRow = new LinearLayout(this);
         topBarRow.setOrientation(LinearLayout.HORIZONTAL);
         topBarRow.setGravity(Gravity.CENTER_VERTICAL);
-        topBarRow.setPadding(dp(12), dp(8), dp(12), dp(8));
+        // A compact bar keeps the 48dp pill only as long as it still fits with 4dp of breathing
+        // room above and below; the row padding is what is left over, so padding + pill == bar.
+        topBarRow.setPadding(dp(12), dp(chromeRowPadDp()), dp(12), dp(chromeRowPadDp()));
         topBar.addView(topBarRow, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
@@ -1073,7 +1088,7 @@ public final class MainActivity extends Activity implements Runnable {
         addressPill.setContentDescription(getString(R.string.chrome_a11y_address_bar));
 
         shieldButton = iconButton(BrowserIconView.SHIELD, getString(R.string.chrome_title_protection));
-        addressPill.addView(shieldButton, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
+        addressPill.addView(shieldButton, new LinearLayout.LayoutParams(dp(addressPillIconDp()), dp(addressPillIconDp())));
 
         addressBar = new EditText(this);
         addressBar.setSingleLine(true);
@@ -1086,14 +1101,14 @@ public final class MainActivity extends Activity implements Runnable {
         addressBar.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         addressBar.setBackgroundColor(Color.TRANSPARENT);
         addressBar.setPadding(dp(8), 0, dp(8), 0);
-        addressPill.addView(addressBar, new LinearLayout.LayoutParams(0, dp(Theme.ADDRESS_PILL_DP), 1f));
+        addressPill.addView(addressBar, new LinearLayout.LayoutParams(0, dp(addressPillDp()), 1f));
 
         refreshButton = iconButton(BrowserIconView.RELOAD, getString(R.string.chrome_action_reload));
-        addressPill.addView(refreshButton, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
-        topBarRow.addView(addressPill, new LinearLayout.LayoutParams(0, dp(Theme.ADDRESS_PILL_DP), 1f));
+        addressPill.addView(refreshButton, new LinearLayout.LayoutParams(dp(addressPillIconDp()), dp(addressPillIconDp())));
+        topBarRow.addView(addressPill, new LinearLayout.LayoutParams(0, dp(addressPillDp()), 1f));
 
         topBar.setElevation(dp(8));
-        browserChrome.addView(topBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(Theme.CHROME_BAR_DP), Gravity.TOP));
+        browserChrome.addView(topBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, chromeBarHeight(), Gravity.TOP));
 
         // The progress bar rides inside the top bar at its bottom edge, so it covers the last 2dp
         // of the bar instead of the first 2dp of the page and follows the bar without any manual
@@ -1141,8 +1156,8 @@ public final class MainActivity extends Activity implements Runnable {
 
         FrameLayout.LayoutParams pageParams = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT);
-        pageParams.topMargin = dp(Theme.CHROME_BAR_DP);
-        pageParams.bottomMargin = dp(Theme.CHROME_BAR_DP);
+        pageParams.topMargin = chromeBarHeight();
+        pageParams.bottomMargin = chromeBarHeight();
         browserChrome.addView(webContainer, 0, pageParams);
 
         bottomBar = new LinearLayout(this);
@@ -1158,10 +1173,10 @@ public final class MainActivity extends Activity implements Runnable {
         tabButton = iconButton(BrowserIconView.TABS, getString(R.string.chrome_action_tabs));
         BrowserIconView menu = iconButton(BrowserIconView.MENU, getString(R.string.chrome_action_menu));
         BrowserIconView[] bottomButtons = new BrowserIconView[] { backButton, forwardButton, home, tabButton, menu };
-        for (BrowserIconView button : bottomButtons) bottomBar.addView(button, new LinearLayout.LayoutParams(0, dp(54), 1f));
+        for (BrowserIconView button : bottomButtons) bottomBar.addView(button, new LinearLayout.LayoutParams(0, bottomBarButtonHeight(), 1f));
         installChromeFocusRing(addressBar, shieldButton, refreshButton, backButton, forwardButton,
                 home, tabButton, menu);
-        browserChrome.addView(bottomBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(Theme.CHROME_BAR_DP), Gravity.BOTTOM));
+        browserChrome.addView(bottomBar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, chromeBarHeight(), Gravity.BOTTOM));
 
         statusBarBackground = new View(this);
         navigationBarBackground = new View(this);
@@ -1311,6 +1326,87 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
 
+    /**
+     * px height of one chrome bar (A-10). Every gap that has to clear the chrome — page margins,
+     * drag travel, sheet bottom margin, suggestion strip — calls this instead of a literal.
+     */
+    private int chromeBarHeight() {
+        return dp(Theme.chromeBarHeightDp(screenHeightDp, Theme.CHROME_BAR_DP));
+    }
+
+    /** dp height of the address pill: the bar keeps at least {@link #CHROME_ROW_PAD_DP} above and below. */
+    private int addressPillDp() {
+        return Math.min(Theme.ADDRESS_PILL_DP,
+                Theme.chromeBarHeightDp(screenHeightDp, Theme.CHROME_BAR_DP) - 2 * CHROME_ROW_PAD_DP);
+    }
+
+    /** Row padding left over beside the pill, so padding + pill always adds up to the bar height. */
+    private int chromeRowPadDp() {
+        return (Theme.chromeBarHeightDp(screenHeightDp, Theme.CHROME_BAR_DP) - addressPillDp()) / 2;
+    }
+
+    /** Pill buttons shrink with the pill; 44dp in the compact bar still meets the touch minimum. */
+    private int addressPillIconDp() {
+        return Math.min(Theme.ICON_TARGET_DP, addressPillDp());
+    }
+
+    /** Bottom icons keep their 54dp unless the bar minus its 4+4dp padding leaves less. */
+    private int bottomBarButtonHeight() {
+        return dp(Math.min(54, Theme.chromeBarHeightDp(screenHeightDp, Theme.CHROME_BAR_DP) - 8));
+    }
+
+    /**
+     * Re-applies the A-10 chrome geometry after the window changed shape. Rotation and split-screen
+     * arrive through {@link #onConfigurationChanged} (the manifest handles those config changes), so
+     * the bar heights, the pill inside them and the page insets have to be re-measured by hand.
+     */
+    private void applyChromeMetrics() {
+        int barHeight = chromeBarHeight();
+        if (topBar != null) {
+            FrameLayout.LayoutParams topParams = (FrameLayout.LayoutParams) topBar.getLayoutParams();
+            topParams.height = barHeight;
+            topBar.setLayoutParams(topParams);
+            if (topBarRow != null) {
+                topBarRow.setPadding(dp(12), dp(chromeRowPadDp()), dp(12), dp(chromeRowPadDp()));
+            }
+            if (addressPill != null) {
+                LinearLayout.LayoutParams pillParams = (LinearLayout.LayoutParams) addressPill.getLayoutParams();
+                pillParams.height = dp(addressPillDp());
+                addressPill.setLayoutParams(pillParams);
+                for (int i = 0; i < addressPill.getChildCount(); i++) {
+                    View child = addressPill.getChildAt(i);
+                    LinearLayout.LayoutParams childParams = (LinearLayout.LayoutParams) child.getLayoutParams();
+                    if (child == addressBar) {
+                        childParams.height = dp(addressPillDp());
+                    } else {
+                        childParams.width = dp(addressPillIconDp());
+                        childParams.height = dp(addressPillIconDp());
+                    }
+                    child.setLayoutParams(childParams);
+                }
+            }
+        }
+        if (bottomBar != null) {
+            FrameLayout.LayoutParams bottomParams = (FrameLayout.LayoutParams) bottomBar.getLayoutParams();
+            bottomParams.height = barHeight;
+            bottomBar.setLayoutParams(bottomParams);
+            int buttonHeight = bottomBarButtonHeight();
+            for (int i = 0; i < bottomBar.getChildCount(); i++) {
+                View child = bottomBar.getChildAt(i);
+                LinearLayout.LayoutParams childParams = (LinearLayout.LayoutParams) child.getLayoutParams();
+                childParams.height = buttonHeight;
+                child.setLayoutParams(childParams);
+            }
+        }
+        if (addressSuggestionHost != null) {
+            FrameLayout.LayoutParams stripParams = (FrameLayout.LayoutParams) addressSuggestionHost.getLayoutParams();
+            stripParams.topMargin = barHeight;
+            stripParams.bottomMargin = barHeight;
+            addressSuggestionHost.setLayoutParams(stripParams);
+        }
+        updatePageMargins();
+    }
+
     private void installSystemBarInsets(final View target) {
         if (target == null) return;
         target.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
@@ -1441,8 +1537,8 @@ public final class MainActivity extends Activity implements Runnable {
         if (immersiveGestureActive && immersivePageLayout && !keyboardVisible &&
                 customView == null && !isInPictureInPictureMode()) return;
         boolean fullscreen = isInPictureInPictureMode() || (immersivePageLayout && chromeHiddenByScroll);
-        int top = fullscreen ? 0 : dp(Theme.CHROME_BAR_DP) + (immersivePageLayout ? systemInsetTop : 0);
-        int bottom = fullscreen ? 0 : dp(Theme.CHROME_BAR_DP) +
+        int top = fullscreen ? 0 : chromeBarHeight() + (immersivePageLayout ? systemInsetTop : 0);
+        int bottom = fullscreen ? 0 : chromeBarHeight() +
                 (immersivePageLayout && !keyboardVisible ? systemInsetBottom : 0);
         FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) webContainer.getLayoutParams();
         if (params.topMargin == top && params.bottomMargin == bottom) return;
@@ -1667,7 +1763,7 @@ public final class MainActivity extends Activity implements Runnable {
                 deltaY = Math.signum(dy) * (Math.abs(dy) - slop);
             }
             if (immersiveGestureVertical) {
-                float travel = Math.max(dp(Theme.CHROME_BAR_DP), Math.max(topBar.getHeight(), bottomBar.getHeight()));
+                float travel = Math.max(chromeBarHeight(), Math.max(topBar.getHeight(), bottomBar.getHeight()));
                 // Clamp each increment: overscroll must not create a dead zone on reversal.
                 immersiveGestureOffset = clamp01(immersiveGestureOffset - deltaY / travel);
                 applyChromeGestureOffset(immersiveGestureOffset);
@@ -5958,7 +6054,7 @@ public final class MainActivity extends Activity implements Runnable {
         // The chrome bar stays mounted behind the scrim, so the dashboard footer (「浏览器设置」) used
         // to sit exactly on top of the bottom bar's menu button: tapping the footer's edge opened the
         // settings page instead. Clear the taller of the system inset and the chrome bar (D5).
-        int panelBottomMargin = dp(6) + Math.max(safeBottom, dp(Theme.CHROME_BAR_DP));
+        int panelBottomMargin = dp(6) + Math.max(safeBottom, chromeBarHeight());
         panelParams.setMargins(dp(6), safeTop, dp(6), panelBottomMargin);
         overlay.addView(panel, panelParams);
         rootFrame.addView(overlay, new FrameLayout.LayoutParams(
@@ -6809,23 +6905,27 @@ public final class MainActivity extends Activity implements Runnable {
         error.setVisibility(View.GONE);
 
         final TextView folderLabel = new TextView(this);
+        folderLabel.setTag(SHEET_TAG_PRIMARY);
         folderLabel.setText(getString(R.string.menu_bookmarks_field_folder, bookmarkFolders.path(state.folderId)));
         folderLabel.setTextColor(nightMode ? DARK_TEXT : TEXT);
         folderLabel.setTextSize(14.5f);
         folderLabel.setSingleLine(true);
         folderLabel.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout folderRow = new LinearLayout(this);
+        folderRow.setTag(SHEET_TAG_ROW);
         folderRow.setOrientation(LinearLayout.HORIZONTAL);
         folderRow.setGravity(Gravity.CENTER_VERTICAL);
         folderRow.setPadding(dp(6), 0, dp(10), 0);
         folderRow.setClickable(true);
         folderRow.setFocusable(true);
         BrowserIconView folderIcon = iconButton(BrowserIconView.STORAGE, getString(R.string.menu_bookmarks_folder_choose));
+        folderIcon.setTag(SHEET_TAG_MUTED);
         folderIcon.setTintColor(sheetMuted);
         folderIcon.setClickable(false);
         folderRow.addView(folderIcon, new LinearLayout.LayoutParams(dp(38), dp(48)));
         folderRow.addView(folderLabel, new LinearLayout.LayoutParams(0, dp(48), 1f));
         BrowserIconView folderChevron = new BrowserIconView(this, BrowserIconView.CHEVRON);
+        folderChevron.setTag(SHEET_TAG_MUTED);
         folderChevron.setTintColor(sheetMuted);
         folderChevron.setClickable(false);
         folderChevron.setFocusable(false);
@@ -6947,6 +7047,7 @@ public final class MainActivity extends Activity implements Runnable {
     /** One rounded input row of a form sheet; the platform EditText chrome would break the surface. */
     private EditText formField(String hint, String value) {
         EditText field = new EditText(this);
+        field.setTag(SHEET_TAG_FIELD);
         field.setHint(hint);
         field.setSingleLine(true);
         field.setText(value);
@@ -6968,11 +7069,13 @@ public final class MainActivity extends Activity implements Runnable {
         button.setClickable(true);
         button.setFocusable(true);
         if (primary) {
+            button.setTag(SHEET_TAG_BUTTON);
             button.setTextColor(WHITE);
             button.setBackground(roundRect(nightMode ? DARK_ACCENT : BLUE, 14));
             button.setForeground(new android.graphics.drawable.RippleDrawable(
                     ColorStateList.valueOf(0x2effffff), null, roundRect(Color.WHITE, 14)));
         } else {
+            button.setTag(SHEET_TAG_BUTTON);
             button.setTextColor(nightMode ? DARK_TEXT : TEXT);
             button.setBackground(roundRect(nightMode ? DARK_CARD : SURFACE, 14));
         }
@@ -7093,6 +7196,7 @@ public final class MainActivity extends Activity implements Runnable {
         // 校验走行内 error 行（平台 setError 气泡会浮在 header 上且一直不消失）。
         final EditText name = formField(getString(R.string.menu_bookmarks_folder_field_name), existing == null ? "" : existing.name);
         final CheckBox home = new CheckBox(this);
+        home.setTag(SHEET_TAG_ACCENT);
         home.setText(getString(R.string.menu_bookmarks_folder_show_on_home));
         home.setTextSize(14.5f);
         home.setTextColor(nightMode ? DARK_TEXT : TEXT);
@@ -13228,12 +13332,32 @@ public final class MainActivity extends Activity implements Runnable {
             view.setStateListAnimator(null);
             view.setBackgroundTintList(null);
         }
+        else if (tag == SHEET_TAG_FIELD && view instanceof TextView) {
+            // C-03: an input row keeps the field ramp (one step off the sheet surface) plus its
+            // normal/hint text colours; repainting only the panel leaves a light input on a dark
+            // sheet. Radius matches formField()'s 14dp.
+            TextView field = (TextView) view;
+            field.setTextColor(primary);
+            field.setHintTextColor(muted);
+            field.setBackground(roundRect(nightMode ? DARK_CARD : SURFACE, 14));
+            field.setBackgroundTintList(null);
+        }
+        else if (tag == SHEET_TAG_BUTTON && view instanceof TextView) {
+            // C-03: formButton() fills a submit button with the accent and keeps its label WHITE in
+            // both palettes, while the outlined cancel button uses the text ramp — so white == filled.
+            TextView button = (TextView) view;
+            boolean filled = button.getCurrentTextColor() == WHITE;
+            button.setTextColor(filled ? WHITE : primary);
+            button.setBackground(roundRect(filled ? accent : (nightMode ? DARK_CARD : SURFACE), 14));
+        }
         if (view instanceof BrowserIconView) ((BrowserIconView) view).setTintColor(
                 tag == SHEET_TAG_ACCENT ? accent : tag == SHEET_TAG_MUTED ? muted : primary);
         if (view instanceof TextView) {
             if (tag == SHEET_TAG_PRIMARY) ((TextView) view).setTextColor(primary);
             else if (tag == SHEET_TAG_MUTED) ((TextView) view).setTextColor(muted);
-            else if (tag == SHEET_TAG_ACCENT) ((TextView) view).setTextColor(accent);
+            // A checkbox's accent belongs to its tick (handled below), not to its label.
+            else if (tag == SHEET_TAG_ACCENT && !(view instanceof android.widget.CheckBox))
+                ((TextView) view).setTextColor(accent);
         }
         if (view instanceof Switch) {
             Switch toggle = (Switch) view;
@@ -13244,6 +13368,13 @@ public final class MainActivity extends Activity implements Runnable {
             toggle.setTrackTintList(new ColorStateList(states, new int[] {
                     nightMode ? 0xff2c4a77 : 0xffa9c6f2, nightMode ? 0xff505459 : 0xffbdc1c6
             }));
+        }
+        // C-03: a form sheet's checkbox is an accent control: tick in the accent, label in the
+        // normal text colour (Switch has its own thumb/track rules above).
+        if (tag == SHEET_TAG_ACCENT && view instanceof android.widget.CheckBox) {
+            android.widget.CheckBox box = (android.widget.CheckBox) view;
+            box.setTextColor(primary);
+            box.setButtonTintList(ColorStateList.valueOf(accent));
         }
         if (view instanceof ViewGroup) {
             ViewGroup group = (ViewGroup) view;
@@ -13677,8 +13808,8 @@ public final class MainActivity extends Activity implements Runnable {
 
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
-        params.topMargin = dp(Theme.CHROME_BAR_DP);
-        params.bottomMargin = dp(Theme.CHROME_BAR_DP);
+        params.topMargin = chromeBarHeight();
+        params.bottomMargin = chromeBarHeight();
         browserChrome.addView(addressSuggestionHost, params);
 
         // The focus trigger is installed here rather than inside the omnibox's own
@@ -14791,6 +14922,13 @@ public final class MainActivity extends Activity implements Runnable {
     @Override
     public void onConfigurationChanged(android.content.res.Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
+        // A-10: rotation and split-screen come through here (they are in the manifest's
+        // configChanges), so a window whose height crossed 600dp has to be re-measured here; the
+        // Activity is not recreated and buildUi() will not run again.
+        if (newConfig.screenHeightDp > 0 && newConfig.screenHeightDp != screenHeightDp) {
+            screenHeightDp = newConfig.screenHeightDp;
+            applyChromeMetrics();
+        }
         // uiMode stays in AndroidManifest's configChanges so a system appearance change does not
         // recreate the Activity. That makes this callback the only place where "follow system"
         // can take effect, otherwise the preference needs a cold start (r2 / finding E-10).
