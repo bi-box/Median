@@ -662,7 +662,7 @@ public final class DownloadCenterActivity extends Activity {
     }
 
     private void confirmCancel(final DownloadStore.Item item) {
-        new AlertDialog.Builder(this).setTitle(getString(R.string.downloads_dialog_cancel_title))
+        new AlertDialog.Builder(this, dark ? R.style.MedianAlertDialogDark : R.style.MedianAlertDialogLight).setTitle(getString(R.string.downloads_dialog_cancel_title))
                 .setMessage(getString(R.string.downloads_dialog_cancel_message))
                 .setPositiveButton(getString(R.string.downloads_action_cancel_task), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
@@ -722,7 +722,7 @@ public final class DownloadCenterActivity extends Activity {
     }
 
     private void showCleanupMenu() {
-        new AlertDialog.Builder(this).setTitle(getString(R.string.downloads_dialog_cleanup_title))
+        new AlertDialog.Builder(this, dark ? R.style.MedianAlertDialogDark : R.style.MedianAlertDialogLight).setTitle(getString(R.string.downloads_dialog_cleanup_title))
                 .setItems(new String[] {
                         getString(R.string.downloads_cleanup_mode_problems),
                         getString(R.string.downloads_cleanup_mode_completed),
@@ -738,7 +738,7 @@ public final class DownloadCenterActivity extends Activity {
         String message = getString(R.string.downloads_dialog_cleanup_count, candidates.size());
         if (mode == CLEAN_PROBLEMS || mode == CLEAN_TERMINAL) message += getString(R.string.downloads_dialog_cleanup_delete_temp);
         else message += getString(R.string.downloads_dialog_cleanup_keep_files);
-        new AlertDialog.Builder(this).setTitle(getString(R.string.downloads_dialog_cleanup_confirm_title)).setMessage(message)
+        new AlertDialog.Builder(this, dark ? R.style.MedianAlertDialogDark : R.style.MedianAlertDialogLight).setTitle(getString(R.string.downloads_dialog_cleanup_confirm_title)).setMessage(message)
                 .setPositiveButton(getString(R.string.downloads_action_cleanup), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         ArrayList<Long> ids = new ArrayList<Long>();
@@ -784,7 +784,7 @@ public final class DownloadCenterActivity extends Activity {
         message.append(getString(R.string.downloads_details_label_created)).append(formatTime(item.createdAt));
         if (item.completedAt > 0L) message.append(getString(R.string.downloads_details_label_completed)).append(formatTime(item.completedAt));
         message.append(getString(R.string.downloads_details_label_source)).append(urlHost(item.url));
-        new AlertDialog.Builder(this).setTitle(getString(R.string.downloads_details_title)).setMessage(message.toString())
+        new AlertDialog.Builder(this, dark ? R.style.MedianAlertDialogDark : R.style.MedianAlertDialogLight).setTitle(getString(R.string.downloads_details_title)).setMessage(message.toString())
                 .setPositiveButton(getString(R.string.downloads_action_copy_url), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         android.content.ClipboardManager clipboard =
@@ -805,7 +805,7 @@ public final class DownloadCenterActivity extends Activity {
             String mime = DownloadFileTypes.mimeForOpen(getContentResolver(), uri, item.filename, item.mime);
             if (!share && DownloadFileTypes.isApk(item.filename, mime) && Build.VERSION.SDK_INT >= 26 &&
                     !getPackageManager().canRequestPackageInstalls()) {
-                new AlertDialog.Builder(this).setTitle(getString(R.string.downloads_dialog_install_title))
+                new AlertDialog.Builder(this, dark ? R.style.MedianAlertDialogDark : R.style.MedianAlertDialogLight).setTitle(getString(R.string.downloads_dialog_install_title))
                         .setMessage(getString(R.string.downloads_dialog_install_message))
                         .setPositiveButton(getString(R.string.downloads_action_open_settings), new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface dialog, int which) {

@@ -362,7 +362,7 @@ public final class PrivateActivity extends Activity {
         reload.setOnClickListener(new View.OnClickListener() { @Override public void onClick(View v) { if (webView != null && privateProfileReady) webView.reload(); } });
         info.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
-                new AlertDialog.Builder(PrivateActivity.this).setTitle(getString(R.string.private_dialog_title))
+                new AlertDialog.Builder(PrivateActivity.this, R.style.MedianAlertDialogDark).setTitle(getString(R.string.private_dialog_title))
                         .setMessage(getString(R.string.private_dialog_message))
                         .setPositiveButton(getString(R.string.chrome_action_got_it), null).show();
             }
@@ -644,7 +644,7 @@ public final class PrivateActivity extends Activity {
     }
 
     private void confirmExternal(final String url) {
-        new AlertDialog.Builder(this).setTitle(getString(R.string.private_dialog_leave_title))
+        new AlertDialog.Builder(this, R.style.MedianAlertDialogDark).setTitle(getString(R.string.private_dialog_leave_title))
                 .setMessage(getString(R.string.private_dialog_leave_message))
                 .setPositiveButton(getString(R.string.chrome_action_continue), new android.content.DialogInterface.OnClickListener() {
                     @Override public void onClick(android.content.DialogInterface dialog, int which) {
