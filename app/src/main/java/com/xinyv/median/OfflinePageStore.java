@@ -42,9 +42,11 @@ final class OfflinePageStore {
     private static final String PREFS = "median_offline_v1";
     private final SharedPreferences prefs;
     private final File root;
+    private final Context context;
     private final ArrayList<Entry> entries = new ArrayList<Entry>();
 
     OfflinePageStore(Context context) {
+        this.context = context.getApplicationContext();
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         root = new File(context.getFilesDir(), "offline");
         if (!root.isDirectory()) root.mkdirs();
@@ -52,7 +54,11 @@ final class OfflinePageStore {
     }
 
     void save(WebView view, String title, String url, final Callback callback) {
-        if (view == null) { if (callback != null) callback.onComplete(null, new IllegalArgumentException("没有活动页面")); return; }
+        if (view == null) {
+            if (callback != null) callback.onComplete(null, new IllegalArgumentException(
+                    context.getString(R.string.menu_toast_no_active_page)));
+            return;
+        }
         final Entry entry = new Entry();
         entry.file = "page-" + System.currentTimeMillis() + '-' + Long.toHexString(System.nanoTime()) + ".mht";
         entry.title = safe(title, 180);
@@ -63,12 +69,14 @@ final class OfflinePageStore {
             @Override public void onReceiveValue(String path) {
                 if (path == null || !target.isFile() || target.length() == 0L) {
                     target.delete();
-                    if (callback != null) callback.onComplete(null, new IllegalStateException("系统 WebView 无法保存此页面"));
+                    if (callback != null) callback.onComplete(null, new IllegalStateException(
+                            context.getString(R.string.menu_offline_error_save_unsupported)));
                     return;
                 }
                 if (target.length() > MAX_BYTES) {
                     target.delete();
-                    if (callback != null) callback.onComplete(null, new IllegalStateException("单个离线页面超过 128 MB"));
+                    if (callback != null) callback.onComplete(null, new IllegalStateException(
+                            context.getString(R.string.menu_offline_error_too_large)));
                     return;
                 }
                 entry.size = target.length();

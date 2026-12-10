@@ -78,6 +78,7 @@ final class BrowserDataStore {
 
     private final AtomicFile file;
     private final AtomicFile backup;
+    private final Context context;
     private final Object lock = new Object();
     private final ArrayList<Bookmark> bookmarks = new ArrayList<Bookmark>();
     private final ArrayList<HistoryItem> history = new ArrayList<HistoryItem>();
@@ -93,6 +94,7 @@ final class BrowserDataStore {
     };
 
     BrowserDataStore(Context context) {
+        this.context = context.getApplicationContext();
         File directory = context.getFilesDir();
         file = new AtomicFile(new File(directory, FILE_NAME));
         backup = new AtomicFile(new File(directory, FILE_NAME + ".good"));
@@ -356,9 +358,11 @@ final class BrowserDataStore {
     JSONObject exportPortable() { return snapshotJson(); }
 
     int importPortable(JSONObject root) throws Exception {
-        if (root == null) throw new IllegalArgumentException("备份中没有浏览数据");
+        if (root == null) throw new IllegalArgumentException(
+                context.getString(R.string.menu_bookmarks_error_no_browsing_data));
         JSONArray savedBookmarks = root.optJSONArray("bookmarks");
-        if (savedBookmarks == null) throw new IllegalArgumentException("备份中没有书签数据");
+        if (savedBookmarks == null) throw new IllegalArgumentException(
+                context.getString(R.string.menu_bookmarks_error_no_bookmark_data));
         ArrayList<Bookmark> loadedBookmarks = new ArrayList<Bookmark>();
         ArrayList<HistoryItem> loadedHistory = new ArrayList<HistoryItem>();
         ArrayList<SessionTab> loadedSession = new ArrayList<SessionTab>();
@@ -403,10 +407,12 @@ final class BrowserDataStore {
     }
 
     int importJson(String raw) throws Exception {
-        if (raw == null || raw.getBytes(UTF8).length > 4 * 1024 * 1024) throw new IllegalArgumentException("备份超过 4 MB");
+        if (raw == null || raw.getBytes(UTF8).length > 4 * 1024 * 1024) throw new IllegalArgumentException(
+                context.getString(R.string.menu_bookmarks_error_backup_too_large));
         JSONObject object = new JSONObject(raw);
         JSONArray incoming = object.optJSONArray("bookmarks");
-        if (incoming == null) throw new IllegalArgumentException("备份中没有书签数据");
+        if (incoming == null) throw new IllegalArgumentException(
+                context.getString(R.string.menu_bookmarks_error_no_bookmark_data));
         int imported = 0;
         synchronized (lock) {
             HashSet<String> known = new HashSet<String>();

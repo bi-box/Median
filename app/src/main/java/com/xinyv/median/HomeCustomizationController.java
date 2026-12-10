@@ -539,8 +539,9 @@ final class HomeCustomizationController {
         final EditText input = compactCodeEditor();
         final HomeDialogReturn back = new HomeDialogReturn(HOME_SECTION_CODE);
         String saved = CustomHomeCss.clean(prefs.getString("home_custom_css", ""));
-        input.setText(saved.length() == 0 ? CustomHomeCss.EXAMPLE : saved);
-        input.setHint(CustomHomeCss.EXAMPLE);
+        String example = activity.getString(R.string.settings_home_css_example);
+        input.setText(saved.length() == 0 ? example : saved);
+        input.setHint(example);
         final AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.settings_home_dialog_custom_css))
                 .setMessage(activity.getString(R.string.settings_home_dialog_css_message))
                 .setView(input).setPositiveButton(activity.getString(R.string.settings_home_action_save_and_use), null)
@@ -550,14 +551,17 @@ final class HomeCustomizationController {
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
             @Override public void onShow(DialogInterface ignored) {
                 dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(new View.OnClickListener() {
-                    @Override public void onClick(View view) { input.setText(CustomHomeCss.EXAMPLE); input.setSelection(input.length()); }
+                    @Override public void onClick(View view) {
+                        input.setText(activity.getString(R.string.settings_home_css_example));
+                        input.setSelection(input.length());
+                    }
                 });
                 dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View view) {
                         String raw = input.getText().toString().trim();
                         if (raw.length() == 0) { toast(activity.getString(R.string.settings_home_toast_css_empty)); return; }
                         String error = CustomHomeCss.error(raw);
-                        if (error.length() > 0) { toast(error); return; }
+                        if (error.length() > 0) { toast(customCssErrorText(error)); return; }
                         appearanceEdit().putString("home_custom_css", raw)
                                 .putBoolean("home_custom_html_enabled", false).apply();
                         dialog.dismiss();
@@ -567,6 +571,17 @@ final class HomeCustomizationController {
             }
         });
         dialog.show();
+    }
+
+    /** Maps a {@link CustomHomeCss#error(String)} reason code onto its localized message. */
+    private String customCssErrorText(String reason) {
+        if (CustomHomeCss.ERROR_TOO_LARGE.equals(reason)) return activity.getString(R.string.settings_home_css_error_too_large);
+        if (CustomHomeCss.ERROR_ESCAPE_SEQUENCE.equals(reason)) return activity.getString(R.string.settings_home_css_error_escape_sequence);
+        if (CustomHomeCss.ERROR_IMPORT.equals(reason)) return activity.getString(R.string.settings_home_css_error_import);
+        if (CustomHomeCss.ERROR_EXTERNAL_URL.equals(reason)) return activity.getString(R.string.settings_home_css_error_external_url);
+        if (CustomHomeCss.ERROR_EXPRESSION.equals(reason)) return activity.getString(R.string.settings_home_css_error_expression);
+        if (CustomHomeCss.ERROR_LEGACY_BEHAVIOR.equals(reason)) return activity.getString(R.string.settings_home_css_error_legacy_behavior);
+        return activity.getString(R.string.settings_home_css_error_style_tag);
     }
 
     private EditText compactCodeEditor() {
@@ -617,8 +632,9 @@ final class HomeCustomizationController {
         final EditText input = compactCodeEditor();
         final HomeDialogReturn back = new HomeDialogReturn(returnSection);
         String saved = prefs.getString("home_custom_html", "");
-        input.setText(CustomHomeHtml.valid(saved) ? saved : CustomHomeHtml.EXAMPLE);
-        input.setHint(CustomHomeHtml.EXAMPLE);
+        String example = activity.getString(R.string.settings_home_html_example);
+        input.setText(CustomHomeHtml.valid(saved) ? saved : example);
+        input.setHint(example);
         final AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.settings_home_dialog_custom_html))
                 .setMessage(activity.getString(R.string.settings_home_dialog_html_message))
                 .setView(input).setPositiveButton(activity.getString(R.string.settings_home_action_save_and_enable), null)
@@ -629,7 +645,7 @@ final class HomeCustomizationController {
             @Override public void onShow(DialogInterface ignored) {
                 dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View view) {
-                        input.setText(CustomHomeHtml.EXAMPLE);
+                        input.setText(activity.getString(R.string.settings_home_html_example));
                         input.setSelection(input.length());
                     }
                 });

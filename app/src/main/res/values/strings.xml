@@ -9,6 +9,7 @@
     <string name="chrome_a11y_shield_insecure">连接未加密，保护与脚本</string>
     <string name="chrome_a11y_shield_secure">连接安全，保护与脚本</string>
     <string name="chrome_a11y_tab_count">%1$d 个标签页</string>
+    <string name="chrome_a11y_tabs_badge">%1$s，%2$s 个</string>
     <string name="chrome_action_allow_once">仅此次允许</string>
     <string name="chrome_action_back">后退</string>
     <string name="chrome_action_back_one_level">返回上一级</string>
@@ -217,6 +218,7 @@
     <string name="downloads_error_too_many_redirects">重定向次数过多</string>
     <string name="downloads_error_write_dir">无法写入下载目录</string>
     <string name="downloads_error_write_in_chosen_dir">无法写入所选下载文件夹，请重新选择文件夹后重试</string>
+    <string name="downloads_external_title">Median 下载</string>
     <string name="downloads_filter_active">进行中</string>
     <string name="downloads_filter_all">全部</string>
     <string name="downloads_filter_problem">异常</string>
@@ -442,10 +444,13 @@
     <string name="menu_bookmarks_empty_folder">“%1$s”里还没有内容\n可以新建书签，或把已有书签移动到这里</string>
     <string name="menu_bookmarks_empty_none">还没有书签\n点下面的按钮添加第一个书签</string>
     <string name="menu_bookmarks_empty_search">没有匹配“%1$s”的书签</string>
+    <string name="menu_bookmarks_error_backup_too_large">备份超过 4 MB</string>
     <string name="menu_bookmarks_error_data_too_large">书签文件夹数据过大</string>
     <string name="menu_bookmarks_error_duplicate">这个网址已经添加为书签</string>
     <string name="menu_bookmarks_error_invalid_or_exists">网址无效或已经存在</string>
     <string name="menu_bookmarks_error_invalid_url">请输入有效的 HTTP(S) 网址</string>
+    <string name="menu_bookmarks_error_no_bookmark_data">备份中没有书签数据</string>
+    <string name="menu_bookmarks_error_no_browsing_data">备份中没有浏览数据</string>
     <string name="menu_bookmarks_field_folder">保存位置：%1$s</string>
     <string name="menu_bookmarks_field_title">名称</string>
     <string name="menu_bookmarks_field_url">网址，例如 example.com</string>
@@ -633,6 +638,8 @@
     <string name="menu_offline_deleted">离线页面已删除</string>
     <string name="menu_offline_empty">还没有离线页面\n在网页菜单里选择「保存离线页面」，之后没网也能打开</string>
     <string name="menu_offline_empty_action">去保存网页</string>
+    <string name="menu_offline_error_save_unsupported">系统 WebView 无法保存此页面</string>
+    <string name="menu_offline_error_too_large">单个离线页面超过 128 MB</string>
     <string name="menu_offline_row_secondary">%1$s · %2$s · %3$s</string>
     <string name="menu_offline_title">离线页面</string>
     <string name="menu_offline_toast_http_only">仅支持保存 HTTP(S) 页面</string>
@@ -814,6 +821,7 @@
     <string name="menu_tls_probing">正在独立探测服务器证书（结果不代表当前页面加载响应）…</string>
     <string name="menu_tls_title">TLS 证书</string>
     <string name="menu_toast_home_load_failed">主页面加载失败（%1$d）</string>
+    <string name="menu_toast_no_active_page">没有活动页面</string>
     <string name="menu_toast_no_page">当前页面没有可打开的网页</string>
     <string name="menu_toast_no_share_app">没有可用的分享应用</string>
     <string name="menu_toast_no_system_browser">没有可用的系统浏览器</string>
@@ -823,8 +831,10 @@
     <string name="menu_toast_private_window_unsupported">Android 8 的系统 WebView 不支持可靠的数据目录隔离；为避免伪无痕，本机不开放隐私窗口</string>
     <string name="menu_toast_read_aloud_detail_failed">朗读失败：%1$s</string>
     <string name="menu_toast_read_aloud_failed">无法开始朗读</string>
+    <string name="menu_toast_read_aloud_no_text">页面没有可朗读文字</string>
     <string name="menu_toast_read_aloud_start">开始朗读正文</string>
     <string name="menu_toast_read_aloud_stopped">朗读已停止</string>
+    <string name="menu_toast_read_aloud_unavailable">系统朗读引擎不可用</string>
     <string name="menu_toast_reader_failed">阅读模式失败：%1$s</string>
     <string name="menu_toast_reader_no_content">没有识别到足够长的正文</string>
     <string name="menu_toast_reader_off">阅读模式已关闭</string>
@@ -970,6 +980,14 @@
     <string name="settings_home_choice_logo_text">Logo 类型：文字</string>
     <string name="settings_home_choice_wallpaper_custom">壁纸：自定义图片</string>
     <string name="settings_home_choice_wallpaper_default">壁纸：默认纯色</string>
+    <string name="settings_home_css_error_escape_sequence">CSS 中不能使用转义序列</string>
+    <string name="settings_home_css_error_expression">CSS 中不能使用 expression()</string>
+    <string name="settings_home_css_error_external_url">CSS 中不能加载外部 URL</string>
+    <string name="settings_home_css_error_import">CSS 中不能使用 @import</string>
+    <string name="settings_home_css_error_legacy_behavior">CSS 中包含不安全的旧式行为</string>
+    <string name="settings_home_css_error_style_tag">CSS 中不能包含 &lt;/style&gt;</string>
+    <string name="settings_home_css_error_too_large">CSS 不能超过 32 KB</string>
+    <string name="settings_home_css_example">/* 示例：更大的圆角搜索框与半透明快捷入口 */\n.search{border-radius:18px;box-shadow:0 8px 28px rgba(0,0,0,.12)}\n.tile{border-radius:18px;background:rgba(255,255,255,.72)}\n.brand{letter-spacing:2px}</string>
     <string name="settings_home_custom_url_done">自定义页面已设为主页</string>
     <string name="settings_home_custom_url_invalid">请输入有效的 HTTP 或 HTTPS 网页地址</string>
     <string name="settings_home_custom_url_message">用于主页键、冷启动和新标签；未写协议时使用 HTTPS。</string>
@@ -993,6 +1011,7 @@
     <string name="settings_home_dialog_reset_title">恢复默认主页？</string>
     <string name="settings_home_dialog_subtitle_message">最多 64 个字符；留空则隐藏。</string>
     <string name="settings_home_hint_subtitle_example">例如：今天也要保持好奇</string>
+    <string name="settings_home_html_example">"&lt;style&gt;\nhtml,body{height:100vh;margin:0;font-family:system-ui,sans-serif}\n.home{min-height:100vh;display:grid;place-content:center;text-align:center;padding:24px;box-sizing:border-box}\n.card{padding:32px 28px;border-radius:24px;background:rgba(255,255,255,.86);color:#202124;box-shadow:0 12px 38px rgba(0,0,0,.18);backdrop-filter:blur(16px)}\nh1{font-size:46px;letter-spacing:1px;margin:0 0 10px}p{color:#5f6368;margin:0 0 22px}a{display:inline-block;padding:11px 18px;border-radius:22px;background:#1a73e8;color:#fff;text-decoration:none}\n&lt;/style&gt;\n&lt;main class=\"home\"&gt;\n  &lt;section class=\"card\"&gt;\n    &lt;h1&gt;My Home&lt;/h1&gt;\n    &lt;p id=\"clock\"&gt;这是你的自定义主页&lt;/p&gt;\n    &lt;a href=\"https://www.google.com\"&gt;打开 Google&lt;/a&gt;\n  &lt;/section&gt;\n&lt;/main&gt;\n&lt;script&gt;\nfunction tick(){document.getElementById(\'clock\').textContent=new Date().toLocaleTimeString()}\ntick();setInterval(tick,1000)\n&lt;/script&gt;"</string>
     <string name="settings_home_menu_section_layout_summary">页面布局\n调整整体排版、副标题、时钟与强调色</string>
     <string name="settings_home_open_custom">打开自定义网页</string>
     <string name="settings_home_open_home">打开主页</string>
@@ -1242,6 +1261,9 @@
     <string name="settings_site_display_desktop">桌面模式：%1$s</string>
     <string name="settings_site_display_text_zoom">文字缩放：%1$d%%</string>
     <string name="settings_site_display_title">显示方式</string>
+    <string name="settings_site_error_import_too_large">网站设置超过限制</string>
+    <string name="settings_site_error_save_failed">网站设置保存失败</string>
+    <string name="settings_site_error_store_closed">网站设置存储已关闭</string>
     <string name="settings_site_item_autoplay">媒体自动播放：%1$s</string>
     <string name="settings_site_item_images">图片加载：%1$s</string>
     <string name="settings_site_item_javascript">JavaScript：%1$s</string>

@@ -11,6 +11,7 @@
     <string name="chrome_a11y_shield_insecure">Unencrypted connection, protection and scripts</string>
     <string name="chrome_a11y_shield_secure">Secure connection, protection and scripts</string>
     <string name="chrome_a11y_tab_count">%1$d tabs</string>
+    <string name="chrome_a11y_tabs_badge">%1$s, %2$s tabs</string>
     <string name="chrome_action_allow_once">Allow once</string>
     <string name="chrome_action_back">Back</string>
     <string name="chrome_action_back_one_level">Go up one level</string>
@@ -218,6 +219,7 @@
     <string name="downloads_error_too_many_redirects">Too many redirects</string>
     <string name="downloads_error_write_dir">Cannot write to the download folder</string>
     <string name="downloads_error_write_in_chosen_dir">Cannot write to the chosen download folder; choose the folder again and retry</string>
+    <string name="downloads_external_title">Median download</string>
     <string name="downloads_filter_active">In progress</string>
     <string name="downloads_filter_all">All</string>
     <string name="downloads_filter_problem">Issues</string>
@@ -443,10 +445,13 @@
     <string name="menu_bookmarks_empty_folder">"%1$s" is empty\nCreate a bookmark or move an existing one here</string>
     <string name="menu_bookmarks_empty_none">No bookmarks yet\nTap the button below to add the first one</string>
     <string name="menu_bookmarks_empty_search">No bookmarks match "%1$s"</string>
+    <string name="menu_bookmarks_error_backup_too_large">The backup is larger than 4 MB</string>
     <string name="menu_bookmarks_error_data_too_large">Bookmark folder data is too large</string>
     <string name="menu_bookmarks_error_duplicate">This address is already bookmarked</string>
     <string name="menu_bookmarks_error_invalid_or_exists">The address is not valid or already exists</string>
     <string name="menu_bookmarks_error_invalid_url">Enter a valid HTTP(S) address</string>
+    <string name="menu_bookmarks_error_no_bookmark_data">The backup contains no bookmark data</string>
+    <string name="menu_bookmarks_error_no_browsing_data">The backup contains no browsing data</string>
     <string name="menu_bookmarks_field_folder">Saved in: %1$s</string>
     <string name="menu_bookmarks_field_title">Name</string>
     <string name="menu_bookmarks_field_url">Address, for example example.com</string>
@@ -633,6 +638,8 @@
     <string name="menu_offline_deleted">Offline page deleted</string>
     <string name="menu_offline_empty">No offline pages yet\nPick "Save offline page" in the page menu and it opens later without a network</string>
     <string name="menu_offline_empty_action">Save this page</string>
+    <string name="menu_offline_error_save_unsupported">The system WebView cannot save this page</string>
+    <string name="menu_offline_error_too_large">A single offline page is larger than 128 MB</string>
     <string name="menu_offline_row_secondary">%1$s · %2$s · %3$s</string>
     <string name="menu_offline_title">Offline pages</string>
     <string name="menu_offline_toast_http_only">Only HTTP(S) pages can be saved</string>
@@ -814,6 +821,7 @@
     <string name="menu_tls_probing">Probing the server certificate independently (the result does not reflect this page load)…</string>
     <string name="menu_tls_title">TLS certificate</string>
     <string name="menu_toast_home_load_failed">Home page failed to load (%1$d)</string>
+    <string name="menu_toast_no_active_page">No active page</string>
     <string name="menu_toast_no_page">The current page has no web content to open</string>
     <string name="menu_toast_no_share_app">No share app available</string>
     <string name="menu_toast_no_system_browser">No system browser available</string>
@@ -823,8 +831,10 @@
     <string name="menu_toast_private_window_unsupported">The Android 8 system WebView cannot isolate its data directory reliably; to avoid fake incognito, private windows are not offered on this device</string>
     <string name="menu_toast_read_aloud_detail_failed">Reading failed: %1$s</string>
     <string name="menu_toast_read_aloud_failed">Cannot start reading</string>
+    <string name="menu_toast_read_aloud_no_text">This page has no text to read aloud</string>
     <string name="menu_toast_read_aloud_start">Start reading the page aloud</string>
     <string name="menu_toast_read_aloud_stopped">Reading stopped</string>
+    <string name="menu_toast_read_aloud_unavailable">The system speech engine is unavailable</string>
     <string name="menu_toast_reader_failed">Reader mode failed: %1$s</string>
     <string name="menu_toast_reader_no_content">No body text long enough was found</string>
     <string name="menu_toast_reader_off">Reader mode is off</string>
@@ -970,6 +980,14 @@
     <string name="settings_home_choice_logo_text">Logo type: Text</string>
     <string name="settings_home_choice_wallpaper_custom">Wallpaper: Custom image</string>
     <string name="settings_home_choice_wallpaper_default">Wallpaper: Default solid color</string>
+    <string name="settings_home_css_error_escape_sequence">CSS cannot contain escape sequences</string>
+    <string name="settings_home_css_error_expression">CSS cannot use expression()</string>
+    <string name="settings_home_css_error_external_url">CSS cannot load external URLs</string>
+    <string name="settings_home_css_error_import">CSS cannot use @import</string>
+    <string name="settings_home_css_error_legacy_behavior">CSS contains unsafe legacy behavior</string>
+    <string name="settings_home_css_error_style_tag">CSS cannot contain &lt;/style&gt;</string>
+    <string name="settings_home_css_error_too_large">CSS cannot exceed 32 KB</string>
+    <string name="settings_home_css_example">/* Example: rounder search box and translucent shortcut tiles */\n.search{border-radius:18px;box-shadow:0 8px 28px rgba(0,0,0,.12)}\n.tile{border-radius:18px;background:rgba(255,255,255,.72)}\n.brand{letter-spacing:2px}</string>
     <string name="settings_home_custom_url_done">Custom page set as home</string>
     <string name="settings_home_custom_url_invalid">Enter a valid HTTP or HTTPS web address</string>
     <string name="settings_home_custom_url_message">Used for the home button, cold start and new tabs; HTTPS is used when the scheme is omitted.</string>
@@ -993,6 +1011,7 @@
     <string name="settings_home_dialog_reset_title">Restore the default home page?</string>
     <string name="settings_home_dialog_subtitle_message">Up to 64 characters; leave it empty to hide.</string>
     <string name="settings_home_hint_subtitle_example">For example: Stay curious today</string>
+    <string name="settings_home_html_example">"&lt;style&gt;\nhtml,body{height:100vh;margin:0;font-family:system-ui,sans-serif}\n.home{min-height:100vh;display:grid;place-content:center;text-align:center;padding:24px;box-sizing:border-box}\n.card{padding:32px 28px;border-radius:24px;background:rgba(255,255,255,.86);color:#202124;box-shadow:0 12px 38px rgba(0,0,0,.18);backdrop-filter:blur(16px)}\nh1{font-size:46px;letter-spacing:1px;margin:0 0 10px}p{color:#5f6368;margin:0 0 22px}a{display:inline-block;padding:11px 18px;border-radius:22px;background:#1a73e8;color:#fff;text-decoration:none}\n&lt;/style&gt;\n&lt;main class=\"home\"&gt;\n  &lt;section class=\"card\"&gt;\n    &lt;h1&gt;My Home&lt;/h1&gt;\n    &lt;p id=\"clock\"&gt;This is your custom home page&lt;/p&gt;\n    &lt;a href=\"https://www.google.com\"&gt;Open Google&lt;/a&gt;\n  &lt;/section&gt;\n&lt;/main&gt;\n&lt;script&gt;\nfunction tick(){document.getElementById(\'clock\').textContent=new Date().toLocaleTimeString()}\ntick();setInterval(tick,1000)\n&lt;/script&gt;"</string>
     <string name="settings_home_menu_section_layout_summary">Page layout\nAdjust the overall typography, subtitle, clock and accent color</string>
     <string name="settings_home_open_custom">Open custom web page</string>
     <string name="settings_home_open_home">Open home page</string>
@@ -1229,6 +1248,9 @@
     <string name="settings_site_display_desktop">Desktop mode: %1$s</string>
     <string name="settings_site_display_text_zoom">Text scaling: %1$d%%</string>
     <string name="settings_site_display_title">Display</string>
+    <string name="settings_site_error_import_too_large">Site settings exceed the size limit</string>
+    <string name="settings_site_error_save_failed">Saving site settings failed</string>
+    <string name="settings_site_error_store_closed">Site settings storage is closed</string>
     <string name="settings_site_item_autoplay">Media autoplay: %1$s</string>
     <string name="settings_site_item_images">Image loading: %1$s</string>
     <string name="settings_site_item_javascript">JavaScript: %1$s</string>

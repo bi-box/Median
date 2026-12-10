@@ -134,7 +134,7 @@ final class BrowserIconView extends View {
     private CharSequence composeDescription() {
         if (label == null) return null;
         if (icon != TABS || count <= 1) return label;
-        return label + "，" + countText + " 个";
+        return getContext().getString(R.string.chrome_a11y_tabs_badge, label, countText);
     }
 
     private void updateAccessibilityDescription() {

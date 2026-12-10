@@ -9,11 +9,19 @@ import java.util.Locale;
 /** Validates local appearance-only CSS before it is embedded in the trusted homepage. */
 final class CustomHomeCss {
     static final int MAX_BYTES = 32 * 1024;
-    static final String EXAMPLE =
-            "/* 示例：更大的圆角搜索框与半透明快捷入口 */\n" +
-            ".search{border-radius:18px;box-shadow:0 8px 28px rgba(0,0,0,.12)}\n" +
-            ".tile{border-radius:18px;background:rgba(255,255,255,.72)}\n" +
-            ".brand{letter-spacing:2px}";
+
+    /**
+     * Rejection reasons returned by {@link #error(String)}. They are stable ASCII codes rather
+     * than display text because this validator is also compiled by a plain-JVM self test with no
+     * Context; {@code HomeCustomizationController} maps a code to the localized message.
+     */
+    static final String ERROR_TOO_LARGE = "too_large";
+    static final String ERROR_STYLE_TAG = "style_tag";
+    static final String ERROR_ESCAPE_SEQUENCE = "escape_sequence";
+    static final String ERROR_IMPORT = "import";
+    static final String ERROR_EXTERNAL_URL = "external_url";
+    static final String ERROR_EXPRESSION = "expression";
+    static final String ERROR_LEGACY_BEHAVIOR = "legacy_behavior";
 
     private CustomHomeCss() {}
 
@@ -23,19 +31,20 @@ final class CustomHomeCss {
         return clean.getBytes(StandardCharsets.UTF_8).length <= MAX_BYTES ? clean : "";
     }
 
+    /** Returns the first rejection reason code, or an empty string when the CSS is acceptable. */
     static String error(String value) {
         String clean = value == null ? "" : value.trim();
-        if (clean.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) return "CSS 不能超过 32 KB";
+        if (clean.getBytes(StandardCharsets.UTF_8).length > MAX_BYTES) return ERROR_TOO_LARGE;
         String lower = clean.toLowerCase(Locale.US);
-        if (lower.contains("</style")) return "CSS 中不能包含 </style>";
-        if (lower.indexOf('\\') >= 0) return "CSS 中不能使用转义序列";
+        if (lower.contains("</style")) return ERROR_STYLE_TAG;
+        if (lower.indexOf('\\') >= 0) return ERROR_ESCAPE_SEQUENCE;
         String compact = withoutComments(lower).replace(" ", "").replace("\n", "").replace("\r", "").replace("\t", "");
-        if (compact.contains("</style")) return "CSS 中不能包含 </style>";
-        if (compact.contains("@import")) return "CSS 中不能使用 @import";
+        if (compact.contains("</style")) return ERROR_STYLE_TAG;
+        if (compact.contains("@import")) return ERROR_IMPORT;
         if (compact.contains("url(") || compact.contains("http:") || compact.contains("https:") || compact.contains("//"))
-            return "CSS 中不能加载外部 URL";
-        if (compact.contains("expression(")) return "CSS 中不能使用 expression()";
-        if (compact.contains("behavior:") || compact.contains("-moz-binding")) return "CSS 中包含不安全的旧式行为";
+            return ERROR_EXTERNAL_URL;
+        if (compact.contains("expression(")) return ERROR_EXPRESSION;
+        if (compact.contains("behavior:") || compact.contains("-moz-binding")) return ERROR_LEGACY_BEHAVIOR;
         return "";
     }
 
