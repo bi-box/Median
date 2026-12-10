@@ -1,28 +1,34 @@
 {
   "_comment": [
-    "G-19 分项体积基线（r7-W5，2026-12-10）。基准来源：当前 HEAD 干净重建（gradlew clean assembleDebug），",
-    "app-debug.apk = 695,157 B，三处残余全 0（见 findings/IMPL-r7-gate-tools.md）。分项按中央目录 csize 统计：",
-    "  dex_total = Σ classes*.dex = 575,236 B；resources.arsc = 110,564 B；other = 其余 csize 之和 = 3,631 B。",
-    "判定式（PLAN-r7 §三.9 + r7 批 1 裁定）：",
-    "  resources.arsc: now <= (baseline + max(0, now_strings - strings_count) * 90) * 1.03",
-    "    —— arsc 增长必须由 strings.xml 的新增条目解释（90 B/字符串是实测上限：r6 实测 110,564 B/737 条×2 locale ≈ 75 B，取 90 留余量）；",
-    "       strings_count 是写基线时的 <string> 条数（737）。未解释的 arsc 增长会红，不会被百分比 tol 吸收。",
-    "  dex_total / other: now <= baseline * 1.03。",
-    "  体积变小不判红，只打印。",
-    "重算入口（唯一合法）：python3 tools/apk_size_baseline.py --write（干净重建后跑），见 CONTRIBUTING.md。",
-    "    最近重算：2026-12-10（tools/apk_size_baseline.py --write，apk=747417 B）"
+    "G-19 分项体积基线（r7，2026-12-10；判据与重算入口见 tools/check_apk_size.py / tools/apk_size_baseline.py）。",
+    "",
+    "分项按 APK 中央目录的 csize 统计：resources.arsc / dex_total(Σ classes*.dex) / other(其余条目 csize 之和)。",
+    "",
+    "判定式（PLAN-r7 §三.9 + V2 P2-3 更正）：",
+    "  resources.arsc: now <= baseline + max(0, now_chars - chars) * 3.5 * (1 + tol)",
+    "    —— 增长必须由**新增文案字符数**解释（实测 3.286 B/字符 ≈ UTF-16 + 字符串池对齐，取 3.5 留余量）。",
+    "       按条数的 90 B/key 模型会把长文案判成未解释膨胀（假红），2026-12-10 已弃用。",
+    "       chars = values/ 与 values-en/ 下全部 <string> 文本体的字符总数。",
+    "       **baseline 本身严格比对、不乘 tol**（tol 只放大「已解释增长」）：否则「baseline 改小 1 B」会被吸收成绿，判据成摆设。",
+    "  dex_total / other: now <= baseline * (1 + tol)，tol 0.03。",
+    "  体积变小不判红，只打印（收口时用 --write 重算）。",
+    "",
+    "已知局限（V2 P2-3）：chars 没有独立复算入口，**把 chars 报小会放大额度**；防伪只有两条——",
+    "  ∀ baseline 只由 `python3 tools/apk_size_baseline.py --write` 生成（干净重建后跑），且改动必进提交评审。",
+    "",
+    "重算入口（唯一合法）：python3 tools/apk_size_baseline.py --write",
+    "    最近重算：2026-12-10（tools/apk_size_baseline.py --write，apk=782500 B）"
   ],
   "apk": "app/build/outputs/apk/debug/app-debug.apk",
   "strings_xml": "app/src/main/res/values/strings.xml",
   "baseline": {
     "resources.arsc": {
-      "baseline": 163532,
-      "strings_count": 2142,
+      "baseline": 194660,
       "tol": 0.03,
-      "chars": 43825
+      "chars": 52304
     },
     "dex_total": {
-      "baseline": 580254,
+      "baseline": 584209,
       "tol": 0.03
     },
     "other": {
