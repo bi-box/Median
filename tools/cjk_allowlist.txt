@@ -59,7 +59,8 @@ app/src/main/java/com/xinyv/median/PortableBackupCodec.java:/^(备份|不是受�
 app/src/main/java/com/xinyv/median/DownloadRetryPolicy.java:/^(服务器|文件不存在|请求过于频繁|下载请求失败)/  # 静态重试策略（纯函数）；tools/tests/DownloadRetryPolicySelfTest 裸 javac 断言 messageForHttp(403) 含「拒绝访问」，外置需同改夹具与 MainActivity 调用方
 app/src/main/java/com/xinyv/median/MediaManifestParser.java:/无法识别媒体清单格式|不是有效的|轨道|自适应码流/  # 静态清单解析器（无 Context，被 MediaManifestParserSelfTest 裸 javac 编译）；解析错误与变体标签同出一处，标签还要与解析结果同源
 app/src/main/java/com/xinyv/median/UserScriptNetwork.java:/^(脚本读取已取消|脚本网络服务繁忙)$/  # GM_xmlhttpRequest 桥接错误串：进 onerror payload 给用户脚本解析，不是浏览器 UI 文案；Host 接口未暴露 Context
-app/src/main/java/com/xinyv/median/EdgeNavigationController.java:/已开启|已关闭|屏幕左右|归系统返回手势/  # 设置页副标题必须与 EDGE_DP 同源（A-14）；静态类无 Context，两个调用方是 MainActivity 与 PrivateActivity
+app/src/main/java/com/xinyv/median/EdgeNavigationController.java:/^(已开启|已关闭)$/  # 设置页副标题的开关词，必须与 EDGE_DP 同源（A-14）；静态类无 Context，两个调用方是 MainActivity 与 PrivateActivity。锚定到整串：未锚定的「已开启」会吞掉同文件日后任何含该词的用户可见新文案（V3a P2-1）
+app/src/main/java/com/xinyv/median/EdgeNavigationController.java:/^(\s·\s屏幕左右\s|dp\s内滑动，其余区域归系统返回手势)$/  # 同上副标题的另两段拼接串（与 EDGE_DP 同源）；同样锚定整串，避免宽松匹配吞新文案
 app/src/main/java/com/xinyv/median/AdPickerScript.java:/选择要隐藏的元素|已选中|隐藏此元素/  # 注入第三方页面的 JS 工具条文案：静态类（UiScriptSelfTest 裸 javac 编译），且 static_checks ADPICKERSCRIPT-05 钉住其中「手动输入」；外置需把译文注入 JS
 app/src/main/java/com/xinyv/median/AdBlockEngine.java:/aria-label='广告'/  # 内置广告选择器（CSS 属性选择器值）用于匹配页面元素，不是文案；译文会让选择器失配
 app/src/main/java/com/xinyv/median/CredentialAutofill.java:/验证码|用户名|邮箱/  # 页面字段识别的语义正则（密码框/用户名框判定），不是 UI 文案；外置会让自动填充匹配失效
