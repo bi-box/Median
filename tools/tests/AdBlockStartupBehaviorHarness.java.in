@@ -89,6 +89,7 @@ final class AdBlockStartupBehaviorHarness {
         static final class string {
             static final int menu_filter_toast_compiled = 0;
             static final int menu_filter_toast_load_failed = 0;
+            static final int chrome_toast_worker_busy = 0;
         }
     }
     String getString(int id) { return "res:" + id; }

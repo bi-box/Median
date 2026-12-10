@@ -572,7 +572,8 @@ if rg -n 'acknowledgeProgress' app/src/main/java/com/xinyv/median tools/tests; t
   fail "GUARD-36" 'A queued progress value must not acknowledge the initial HTTP(S) main-frame load.'
 fi
 require_text 'BACKGROUNDEXECUTOR-04' 'ThreadFactory factory = new ThreadFactory()' app/src/main/java/com/xinyv/median/BackgroundExecutor.java
-pin_impl 'MAINACTIVITY-70' '删除当前文件夹' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: UI 文案
+pin_impl 'MAINACTIVITY-70' 'R.string.menu_bookmarks_folder_delete_current' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 文案已外置（r7/E-19c），pin 引用；文案在 STRINGS-70
+pin_impl 'STRINGS-70' 'name="menu_bookmarks_folder_delete_current"' app/src/main/res/values/strings.xml  # impl: 资源 key 存在
 pin_impl 'MAINACTIVITY-71' 'confirmDeleteBookmarkFolder(current, false)' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部调用形状
 # r7 / E-19c：该文案已外置到 res（menu_script_row_paste）。pin 中文串会随外置恒红（r6 同款教训），
 # 改成 pin「Java 里引用该 key」+「strings.xml 里有该 key」，语义仍是「这一行 UI 入口存在且文案取资源」。
@@ -738,6 +739,12 @@ javac -encoding UTF-8 --release 17 -d "$TMP" \
   app/src/main/java/com/xinyv/median/AddressBarSync.java \
   tools/tests/AddressBarSyncSelfTest.java
 java -cp "$TMP" com.xinyv.median.AddressBarSyncSelfTest
+# r7/A-05b：错误页回到前台时地址栏必须显示失败的 URL（不是它前面那条），也是纯函数
+javac -encoding UTF-8 --release 17 -d "$TMP" \
+  app/src/main/java/com/xinyv/median/ErrorPageUrlSync.java \
+  tools/tests/ErrorPageUrlSyncSelfTest.java
+java -cp "$TMP" com.xinyv.median.ErrorPageUrlSyncSelfTest \
+  || fail "A05B-01" 'Error page address bar policy regressed (ERROR_PAGE_SHOWS_FAILED_URL / BACK_FROM_ERROR_PAGE_KEEPS_FAILED_URL in tools/tests/ErrorPageUrlSyncSelfTest.java)'
 # 只编译测试本身：它直接读 BrowserIconView.java 源码校验图标编码表（该类依赖 android.view.View）
 javac -encoding UTF-8 --release 17 -d "$TMP" tools/tests/BrowserIconPathSelfTest.java
 java -cp "$TMP" com.xinyv.median.BrowserIconPathSelfTest

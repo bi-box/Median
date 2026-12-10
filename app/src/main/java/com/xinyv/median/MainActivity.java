@@ -197,14 +197,14 @@ public final class MainActivity extends Activity implements Runnable {
     private static final int SHEET_SCROLL_MEMORY_MAX = 16;
     // B-11: one wording per situation. Four variants of "there is no page" used to disagree
     // across the protection panel, page tools and site settings.
-    private static final String UNAVAILABLE_NEED_PAGE = "打开网页后可用";
-    private static final String UNAVAILABLE_UNSUPPORTED = "该网页不支持此操作";
+    private String unavailableNeedPage() { return getString(R.string.chrome_value_need_page); }
+    private String unavailableUnsupported() { return getString(R.string.chrome_value_need_network_page); }
     private static final String PREF_COMMUNITY_NOTICE_SHOWN = "community_notice_shown_v1";
     private static final String GITHUB_URL = "https://github.com/bi-box/Median";
     private static final String TELEGRAM_URL = "https://telegram.me/MedianBeta";
-    private static final String COMMUNITY_INFO =
-            "项目更新、版本发布与问题反馈：\n" + GITHUB_URL +
-            "\n\n官方测试频道与公告：\n" + TELEGRAM_URL;
+    private String communityInfo() {
+        return getString(R.string.settings_about_community_info, GITHUB_URL, TELEGRAM_URL);
+    }
 
     // Palette lives in Theme so the browser chrome, the download centre and the private window
     // cannot drift apart again. These aliases keep the call sites readable.
@@ -268,7 +268,7 @@ public final class MainActivity extends Activity implements Runnable {
     private ExecutorService startupExecutor;
     private StartupDataLoader startupDataLoader;
     private ExecutorService webViewStartupExecutor;
-    private String webViewStartupDiagnostic = "兼容初始化";
+    private String webViewStartupDiagnostic;
     private ThreadPoolExecutor navigationExecutor;
     private ExecutorService scriptExecutor;
     private ExecutorService scriptNetworkExecutor;
@@ -490,6 +490,10 @@ public final class MainActivity extends Activity implements Runnable {
     // Views currently showing the local error page, with the URL that actually failed.
     private final Set<WebView> errorViews = ConcurrentHashMap.newKeySet();
     private final Map<WebView, String> errorUrls = new ConcurrentHashMap<>();
+    // A-05b: the error document is loaded with loadDataWithBaseURL, so the history slot keeps the
+    // failed navigation's position but not its URL. This record survives leaving the page, which is
+    // what back/forward needs to restore the address bar (see ErrorPageUrlSync).
+    private final Map<WebView, Map<Integer, String>> errorSlotUrls = new ConcurrentHashMap<>();
     // Everything ErrorPage.html() needs beyond the URL, kept so a live theme switch can rebuild
     // the document instead of reloading the copy generated for the previous nightMode.
     private static final class ErrorPageState {
@@ -576,7 +580,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     private static final class BrowserTab {
         String scriptTabId;
-        String title = "新标签页";
+        String title;
         String url = HOME_URL;
         Bundle state;
         WebView liveView;
@@ -691,11 +695,14 @@ public final class MainActivity extends Activity implements Runnable {
             @Override public void onSuccess(WebViewStartupCompat.Result result) {
                 finishWebViewStartupExecutor();
                 if (activityDestroyed || isFinishing()) return;
-                webViewStartupDiagnostic = result.usedAsyncStartup() ? "异步初始化" : "兼容初始化";
+                webViewStartupDiagnostic = result.usedAsyncStartup()
+                        ? getString(R.string.settings_compat_startup_async)
+                        : getString(R.string.settings_compat_startup_compatible);
                 if (result.getTotalTimeInUiThreadMillis() != null)
                     webViewStartupDiagnostic += " · UI " + result.getTotalTimeInUiThreadMillis() + " ms";
                 if (result.getMaxTimePerTaskInUiThreadMillis() != null)
-                    webViewStartupDiagnostic += " · 最长任务 " + result.getMaxTimePerTaskInUiThreadMillis() + " ms";
+                    webViewStartupDiagnostic += getString(R.string.settings_compat_startup_max_task,
+                            result.getMaxTimePerTaskInUiThreadMillis());
                 postAfterUiTransition(new Runnable() {
                     @Override public void run() { initializeInitialWebView(); }
                 });
@@ -706,7 +713,7 @@ public final class MainActivity extends Activity implements Runnable {
                 if (activityDestroyed || isFinishing()) return;
                 // A real provider startup failure makes further WebView API calls unsafe.
                 // Keep the native surface visible rather than retrying new WebView here.
-                if (startupStatus != null) startupStatus.setText("网页引擎启动失败，请关闭后重新打开 Median");
+                if (startupStatus != null) startupStatus.setText(getString(R.string.settings_compat_startup_failed));
             }
         });
     }
@@ -824,7 +831,7 @@ public final class MainActivity extends Activity implements Runnable {
 
                     @Override public void onFailed() {
                         if (activityDestroyed || isFinishing()) return;
-                        toast("本地浏览数据无法读取，请重新启动 Median");
+                        toast(getString(R.string.settings_compat_local_data_unreadable));
                         finishAfterTransition();
                     }
 
@@ -978,7 +985,7 @@ public final class MainActivity extends Activity implements Runnable {
             if (!activityDestroyed && now - lastExecutorBusyToastAt > 2500L) {
                 lastExecutorBusyToastAt = now;
                 uiHandler.post(new Runnable() {
-                    @Override public void run() { if (!activityDestroyed) toast("后台任务繁忙，请稍后重试"); }
+                    @Override public void run() { if (!activityDestroyed) toast(getString(R.string.chrome_toast_worker_busy)); }
                 });
             }
             return false;
@@ -990,7 +997,7 @@ public final class MainActivity extends Activity implements Runnable {
         long now = SystemClock.uptimeMillis();
         if (now - lastExecutorBusyToastAt > 1200L) {
             lastExecutorBusyToastAt = now;
-            toast("正在恢复本地浏览数据…");
+            toast(getString(R.string.settings_compat_restoring_local_data));
         }
         return false;
     }
@@ -1232,8 +1239,9 @@ public final class MainActivity extends Activity implements Runnable {
                 }
                 if (errorViews.contains(webView) && isErrorUrl(currentPageUrl)) {
                     String failed = errorUrls.get(webView);
+                    // A-05b: only "the error page is on screen" is cleared here; the failure record
+                    // stays so returning to this history slot still shows the failed URL.
                     errorViews.remove(webView);
-                    errorUrls.remove(webView);
                     if (failed != null) loadInput(failed);
                     return;
                 }
@@ -2697,11 +2705,24 @@ public final class MainActivity extends Activity implements Runnable {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
+                // A-05b: a restored error document arrives as a data: URL (see restoredErrorPageUrl),
+                // so recognise it before the "leaving the error page" bookkeeping below.
+                String restoredErrorUrl = restoredErrorPageUrl(view, url);
+                if (restoredErrorUrl != null) {
+                    url = ERROR_URL;
+                    // The error page is on screen again, so its own channel is armed again: without
+                    // this a back/forward return shows the page but retry/back/home/copy do nothing.
+                    errorViews.add(view);
+                    errorUrls.put(view, restoredErrorUrl);
+                }
                 // Any real navigation leaves the local error page behind; keeping its state made
                 // the reload button replay the old failed URL after a successful load.
                 if (url != null && !isErrorUrl(url)) {
                     errorViews.remove(view);
                     errorUrls.remove(view);
+                    Map<Integer, String> slots = ErrorPageUrlSync.afterRealDocument(
+                            errorSlotUrls.get(view), historyIndex(view));
+                    if (slots != null) errorSlotUrls.put(view, slots);
                 }
                 if (view == webView) dismissFindBar();
                 // A committed navigation describes a different destination than the open candidate
@@ -2806,7 +2827,7 @@ public final class MainActivity extends Activity implements Runnable {
                 if (gestureGuard != null) gestureGuard.onNavigationCommitted(url);
                 InitialNavigationGuard guard = initialNavigationGuards.get(view);
                 if (guard != null && guard.acknowledge(url) && view == webView && startupNavigationAt != 0L)
-                    recordStartupNavigation("首航已提交", url);
+                    recordStartupNavigation(getString(R.string.settings_compat_nav_committed), url);
                 if (view != webView) return;
                 pageCommitted = true;
                 injectPreparedStart(navigationSequence);
@@ -2857,7 +2878,7 @@ public final class MainActivity extends Activity implements Runnable {
                 }
                 InitialNavigationGuard guard = initialNavigationGuards.get(view);
                 if (guard != null && guard.acknowledge(settledUrl) && view == webView && startupNavigationAt != 0L)
-                    recordStartupNavigation("首航已完成", settledUrl);
+                    recordStartupNavigation(getString(R.string.settings_compat_nav_finished), settledUrl);
                 updateTabForView(view, settledUrl, view.getTitle());
                 if (settledUrl != null) {
                     String finishedHost = hostOf(settledUrl);
@@ -2944,8 +2965,8 @@ public final class MainActivity extends Activity implements Runnable {
                             if (activityDestroyed || webView != view) return;
                             view.loadDataWithBaseURL(QR_URL, QrScannerPage.failureHtml(qrToken(), nightMode,
                                             getString(R.string.menu_item_scan_qr), crashed
-                                                    ? "扫码组件异常退出，已停止重试。请改用系统扫码应用。"
-                                                    : "系统内存不足，扫码组件被回收。请改用系统扫码应用。"),
+                                                    ? getString(R.string.menu_qr_blocked_scanner_crashed)
+                                                    : getString(R.string.menu_qr_blocked_scanner_recycled)),
                                     "text/html", "UTF-8", QR_URL);
                             requestChromeUpdate();
                         }
@@ -3054,7 +3075,7 @@ public final class MainActivity extends Activity implements Runnable {
                     if (newProgress > 10 && guard != null && !guard.isAcknowledged()) {
                         String url = view.getUrl();
                         if (guard.acknowledge(url) && startupNavigationAt != 0L)
-                            recordStartupNavigation("首航已响应", url);
+                            recordStartupNavigation(getString(R.string.settings_compat_nav_answered), url);
                     }
                     scheduleProgressUpdate(newProgress);
                 }
@@ -3259,7 +3280,7 @@ public final class MainActivity extends Activity implements Runnable {
                 else if (which == 1) openUrlInNewTab(url, false);
                 else if (which == 2) {
                     android.content.ClipboardManager manager = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    if (manager != null) manager.setPrimaryClip(android.content.ClipData.newPlainText("链接", url));
+                    if (manager != null) manager.setPrimaryClip(android.content.ClipData.newPlainText(getString(R.string.chrome_clip_label_link), url));
                     toast(getString(R.string.menu_toast_url_copied));
                 } else if (which == 3) {
                     Intent share = new Intent(Intent.ACTION_SEND);
@@ -3281,7 +3302,7 @@ public final class MainActivity extends Activity implements Runnable {
         BrowserTab tab = new BrowserTab();
         tab.url = url;
         String host = hostOf(url);
-        tab.title = host.length() == 0 ? "新标签页" : host;
+        tab.title = host.length() == 0 ? getString(R.string.menu_tabs_title_new) : host;
         tabs.add(tab);
         if (foreground) activateTab(tabs.size() - 1);
         else {
@@ -3527,7 +3548,7 @@ public final class MainActivity extends Activity implements Runnable {
                 boolean pageIsLocal = false;
                 try { pageIsLocal = NetworkSecurity.isObviouslyLocalHost(NetworkSecurity.normalizedHost(NetworkSecurity.parseHttpUrl(currentUrl))); }
                 catch (Exception e) {
-                    if (BuildConfig.DEBUG) Log.w(TAG, "解析当前页面地址失败（本地判定）", e);
+                    if (BuildConfig.DEBUG) Log.w(TAG, "解析当前页面地址失败", e);
                 }
                 response = bridgeOk(allowed && enqueueDownloadAdvanced(url, source.getSettings().getUserAgentString(), null,
                         "application/octet-stream", args.optString("n", ""), headers, !pageIsLocal));
@@ -4258,13 +4279,13 @@ public final class MainActivity extends Activity implements Runnable {
 
     private String homeOpenBehaviorLabel() {
         String mode = homeOpenMode();
-        if (HomeOpenPolicy.KEEP_LAST.equals(mode)) return "保留上一次访问的内容";
+        if (HomeOpenPolicy.KEEP_LAST.equals(mode)) return getString(R.string.settings_home_value_keep_last);
         if (HomeOpenPolicy.OPEN_CUSTOM_URL.equals(mode)) {
             String custom = normalizeConfiguredHomeUrl(prefs.getString("home_custom_url", ""));
             return custom.length() == 0 ? getString(R.string.chrome_value_custom_home_unset)
                     : getString(R.string.chrome_value_custom_home, hostOf(custom));
         }
-        return "打开主页";
+        return getString(R.string.settings_home_open_home);
     }
 
     private void openConfiguredHome() {
@@ -4443,7 +4464,7 @@ public final class MainActivity extends Activity implements Runnable {
                     // Treat that state as an acknowledgement instead of issuing a duplicate
                     // socket request during the cold provider window.
                     if (guard.acknowledge(providerUrl))
-                        recordStartupNavigation("首航已接受", providerUrl);
+                        recordStartupNavigation(getString(R.string.settings_compat_nav_accepted), providerUrl);
                     return;
                 }
                 // Several System WebView builds publish the destination URL before their first
@@ -4453,7 +4474,7 @@ public final class MainActivity extends Activity implements Runnable {
                 if (providerUrl != null && providerUrl.equals(currentPageUrl) &&
                         isNetworkPage(providerUrl)) {
                     if (guard.acknowledge(providerUrl))
-                        recordStartupNavigation("首航已接受", providerUrl);
+                        recordStartupNavigation(getString(R.string.settings_compat_nav_accepted), providerUrl);
                     return;
                 }
                 if (!target.isAttachedToWindow()) {
@@ -4462,7 +4483,7 @@ public final class MainActivity extends Activity implements Runnable {
                 }
                 String retryUrl = guard.claimRetry(generation);
                 if (retryUrl.length() == 0) return;
-                recordStartupNavigation("首航重载", retryUrl);
+                recordStartupNavigation(getString(R.string.settings_compat_nav_reloaded), retryUrl);
                 String retryHost = hostOf(retryUrl);
                 clearMainFrameNavigation(target);
                 prepareNetworkDestination(target, retryUrl, retryHost);
@@ -4479,13 +4500,23 @@ public final class MainActivity extends Activity implements Runnable {
         if (prefs == null || startupNavigationAt == 0L) return;
         long now = SystemClock.elapsedRealtime();
         PackageInfo provider = WebView.getCurrentWebViewPackage();
-        String webViewVersion = provider == null ? "未知" : provider.packageName + " " + provider.versionName;
-        String report = result + "\n就绪：" + Math.max(0L, startupReadyAt - startupStartedAt) +
-                " ms · 首次导航：" + Math.max(0L, startupNavigationAt - startupStartedAt) +
-                " ms · 当前：" + Math.max(0L, now - startupStartedAt) + " ms\n目标站点：" +
-                hostOf(url) + "\nSystem WebView：" + webViewVersion + "\n引擎准备：" + webViewStartupDiagnostic +
-                "\n连接准备：" + WebViewNavigationWarmupCompat.getDiagnosticReport();
+        String webViewVersion = provider == null ? getString(R.string.chrome_value_unknown)
+                : provider.packageName + " " + provider.versionName;
+        String report = getString(R.string.settings_compat_startup_report, result,
+                Math.max(0L, startupReadyAt - startupStartedAt),
+                Math.max(0L, startupNavigationAt - startupStartedAt),
+                Math.max(0L, now - startupStartedAt),
+                hostOf(url),
+                webViewVersion,
+                startupDiagnostic(),
+                WebViewNavigationWarmupCompat.getDiagnosticReport());
         prefs.edit().putString(PREF_STARTUP_DIAGNOSTIC, report).apply();
+    }
+
+    /** The startup mode label as it reads before any startup callback has landed. */
+    private String startupDiagnostic() {
+        return webViewStartupDiagnostic == null
+                ? getString(R.string.settings_compat_startup_compatible) : webViewStartupDiagnostic;
     }
 
     private void loadInput(String input) {
@@ -4543,7 +4574,7 @@ public final class MainActivity extends Activity implements Runnable {
             String url = searchEngines.template(engine).replace("%s", q);
             loadNetworkUrl(webView, url);
         } catch (Exception e) {
-            toast("无法创建搜索地址");
+            toast(getString(R.string.chrome_toast_search_url_failed));
         }
     }
 
@@ -5217,8 +5248,8 @@ public final class MainActivity extends Activity implements Runnable {
                 : host + (blockingActive ? getString(R.string.chrome_value_blocked_count, pageBlocked) : getString(R.string.chrome_value_blocker_off));
         String[] items = new String[] {
                 getString(R.string.chrome_row_global_block) + (adBlockEnabled ? getString(R.string.settings_value_on) : getString(R.string.settings_value_off)),
-                host.length() == 0 ? UNAVAILABLE_NEED_PAGE : (!blockingActive ? getString(R.string.chrome_row_site_block_global_off) : (sitePaused ? getString(R.string.chrome_row_site_block_resume) : getString(R.string.chrome_row_site_block_pause))),
-                host.length() == 0 ? getString(R.string.menu_item_mark_ad) + "\n" + UNAVAILABLE_NEED_PAGE
+                host.length() == 0 ? unavailableNeedPage() : (!blockingActive ? getString(R.string.chrome_row_site_block_global_off) : (sitePaused ? getString(R.string.chrome_row_site_block_resume) : getString(R.string.chrome_row_site_block_pause))),
+                host.length() == 0 ? getString(R.string.menu_item_mark_ad) + "\n" + unavailableNeedPage()
                         : getString(R.string.chrome_row_mark_ad_detail),
                 getString(R.string.chrome_row_filters, services.filters().enabledCount()) + (blockingActive ? "" : getString(R.string.chrome_value_filters_inactive)),
                 getString(R.string.chrome_row_scripts, enabledScriptCount()),
@@ -5923,7 +5954,7 @@ public final class MainActivity extends Activity implements Runnable {
         // B-13: on the home page the menu is about the page itself, not about a performance mode.
         String subtitle = currentHost().length() == 0
                 ? getString(R.string.chrome_action_home)
-                : getString(R.string.menu_subtitle_host_performance, currentHost(), modeLabel().replace("模式", ""));
+                : getString(R.string.menu_subtitle_host_performance, currentHost(), modeShortLabel());
         boolean bookmarked = dataStore != null && dataStore.isBookmarked(currentPageUrl);
         String[] items = new String[] {
                 getString(R.string.menu_item_new_tab),
@@ -6133,7 +6164,7 @@ public final class MainActivity extends Activity implements Runnable {
         // Creating bookmarks, creating subfolders and renaming/deleting the current folder all
         // live behind one icon so the header keeps the reachable width the history page has.
         BrowserIconView manage = iconButton(BrowserIconView.MENU, getString(R.string.menu_bookmarks_manage));
-        BrowserIconView close = iconButton(BrowserIconView.CLOSE, "关闭书签页");
+        BrowserIconView close = iconButton(BrowserIconView.CLOSE, getString(R.string.menu_bookmarks_a11y_close));
         manage.setTintColor(pageText);
         close.setTintColor(pageText);
         header.addView(manage, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
@@ -6148,7 +6179,7 @@ public final class MainActivity extends Activity implements Runnable {
         final EditText search = new EditText(this);
         search.setSingleLine(true);
         search.setText(state.query);
-        search.setHint("搜索当前文件夹及子文件夹");
+        search.setHint(getString(R.string.menu_bookmarks_search_hint_folder));
         search.setHintTextColor(pageMuted);
         search.setTextColor(pageText);
         search.setTextSize(14.5f);
@@ -6156,7 +6187,7 @@ public final class MainActivity extends Activity implements Runnable {
         search.setBackgroundColor(Color.TRANSPARENT);
         search.setPadding(0, 0, dp(6), 0);
         searchPill.addView(search, new LinearLayout.LayoutParams(0, dp(Theme.ICON_TARGET_DP), 1f));
-        BrowserIconView runSearch = iconButton(BrowserIconView.SEARCH, "搜索书签");
+        BrowserIconView runSearch = iconButton(BrowserIconView.SEARCH, getString(R.string.menu_bookmarks_search_action));
         runSearch.setTintColor(pageText);
         searchPill.addView(runSearch, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
@@ -6234,7 +6265,7 @@ public final class MainActivity extends Activity implements Runnable {
                 labels.addView(secondary, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(23)));
                 root.addView(labels, new LinearLayout.LayoutParams(0, dp(58), 1f));
-                more = iconButton(BrowserIconView.MENU, "文件夹操作");
+                more = iconButton(BrowserIconView.MENU, getString(R.string.menu_bookmarks_folder_actions));
                 more.setTintColor(pageText);
                 more.setFocusable(false);
                 root.addView(more, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
@@ -6244,8 +6275,9 @@ public final class MainActivity extends Activity implements Runnable {
                 int count = bookmarkFolders.bookmarkCountInTree(folder.id);
                 root.setBackground(roundRect(nightMode ? 0xff1b2432 : SURFACE, 18));
                 primary.setText(folder.name);
-                secondary.setText("文件夹 · " + count + " 个网站" + (folder.showOnHome ? " · 已显示在主页" : ""));
-                root.setContentDescription(folder.name + "，文件夹，" + count + " 个网站");
+                secondary.setText(getString(R.string.menu_bookmarks_folder_row_summary, count,
+                        folder.showOnHome ? getString(R.string.menu_bookmarks_folder_row_on_home) : ""));
+                root.setContentDescription(getString(R.string.menu_bookmarks_folder_row_a11y, folder.name, count));
                 root.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View view) {
                         state.folderId = folder.id;
@@ -6295,7 +6327,7 @@ public final class MainActivity extends Activity implements Runnable {
                 labels.addView(secondary, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(23)));
                 root.addView(labels, new LinearLayout.LayoutParams(0, dp(58), 1f));
-                more = iconButton(BrowserIconView.MENU, "书签操作");
+                more = iconButton(BrowserIconView.MENU, getString(R.string.menu_bookmarks_actions));
                 more.setTintColor(pageText);
                 more.setFocusable(false);
                 root.addView(more, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
@@ -6401,27 +6433,31 @@ public final class MainActivity extends Activity implements Runnable {
                     }
                 }
                 if (!folders.isEmpty()) {
-                    rows.add("文件夹");
+                    rows.add(getString(R.string.menu_bookmarks_section_folders));
                     rows.addAll(folders);
                 }
                 if (!bookmarks.isEmpty()) {
-                    rows.add(query.length() == 0 ? "网站" : "网站（含子文件夹）");
+                    rows.add(query.length() == 0 ? getString(R.string.menu_bookmarks_section_sites)
+                            : getString(R.string.menu_bookmarks_section_sites_with_subfolders));
                     rows.addAll(bookmarks);
                 }
                 boolean noItems = folders.isEmpty() && bookmarks.isEmpty();
                 empty.setVisibility(noItems ? View.VISIBLE : View.GONE);
                 emptyHint.setText(query.length() == 0
                         ? (current == null
-                                ? "还没有书签\n点下面的按钮添加第一个书签"
-                                : "“" + folderName + "”里还没有内容\n可以新建书签，或把已有书签移动到这里")
-                        : "没有匹配“" + query + "”的书签");
+                                ? getString(R.string.menu_bookmarks_empty_none)
+                                : getString(R.string.menu_bookmarks_empty_folder, folderName))
+                        : getString(R.string.menu_bookmarks_empty_search, query));
                 emptyAction.setVisibility(query.length() == 0 ? View.VISIBLE : View.GONE);
                 title.setText(query.length() == 0
-                        ? folderName + " · 共 " + (folders.size() + bookmarks.size()) + " 条"
-                        : "搜索结果 · " + bookmarks.size() + " 条");
+                        ? getString(R.string.menu_bookmarks_title_folder, folderName,
+                                folders.size() + bookmarks.size())
+                        : getString(R.string.menu_bookmarks_title_search, bookmarks.size()));
                 back.setContentDescription(query.length() == 0
-                        ? (BookmarkFolderStore.ROOT.equals(folderId) ? "返回书签与历史" : "返回上一级文件夹")
-                        : "退出搜索");
+                        ? (BookmarkFolderStore.ROOT.equals(folderId)
+                                ? getString(R.string.menu_bookmarks_a11y_back_library)
+                                : getString(R.string.menu_bookmarks_a11y_back_folder))
+                        : getString(R.string.menu_bookmarks_a11y_exit_search));
                 if (adapterHolder[0] != null) adapterHolder[0].notifyDataSetChanged();
             }
         };
@@ -6516,11 +6552,11 @@ public final class MainActivity extends Activity implements Runnable {
         ArrayList<String> labels = new ArrayList<String>();
         ArrayList<Integer> iconList = new ArrayList<Integer>();
         ArrayList<Integer> kindList = new ArrayList<Integer>();
-        labels.add(getString(R.string.menu_bookmarks_new) + "\n无需先打开网页"); iconList.add(BrowserIconView.PLUS); kindList.add(SHEET_ROW_ACTION);
-        labels.add("新建子文件夹"); iconList.add(BrowserIconView.STORAGE); kindList.add(SHEET_ROW_ACTION);
+        labels.add(getString(R.string.menu_bookmarks_new) + "\n" + getString(R.string.menu_bookmarks_new_hint)); iconList.add(BrowserIconView.PLUS); kindList.add(SHEET_ROW_ACTION);
+        labels.add(getString(R.string.menu_bookmarks_folder_new)); iconList.add(BrowserIconView.STORAGE); kindList.add(SHEET_ROW_ACTION);
         if (current != null) {
-            labels.add("当前文件夹设置\n重命名与主页显示"); iconList.add(BrowserIconView.SETTINGS); kindList.add(SHEET_ROW_ACTION);
-            labels.add("删除当前文件夹\n子文件夹一并删除，网站移回全部书签"); iconList.add(BrowserIconView.CLOSE); kindList.add(SHEET_ROW_ACTION);
+            labels.add(getString(R.string.menu_bookmarks_folder_settings)); iconList.add(BrowserIconView.SETTINGS); kindList.add(SHEET_ROW_ACTION);
+            labels.add(getString(R.string.menu_bookmarks_folder_delete_current)); iconList.add(BrowserIconView.CLOSE); kindList.add(SHEET_ROW_ACTION);
         }
         String[] items = labels.toArray(new String[labels.size()]);
         int[] icons = new int[iconList.size()];
@@ -6558,11 +6594,13 @@ public final class MainActivity extends Activity implements Runnable {
         final boolean canMoveUp = position > 0;
         final boolean canMoveDown = position >= 0 && position < ordered.size() - 1;
         String[] items = new String[] {
-                "置顶\n移到快捷栏第一位",
-                "上移",
-                "下移",
-                item.folder ? "编辑文件夹\n名称与主页显示" : "编辑名称、网址与文件夹",
-                item.folder ? "从主页移除\n文件夹与其中的书签都会保留" : "移除\n删除这条书签后从主页消失"
+                getString(R.string.menu_shortcut_pin_top),
+                getString(R.string.menu_shortcut_move_up),
+                getString(R.string.menu_shortcut_move_down),
+                item.folder ? getString(R.string.menu_shortcut_edit_folder)
+                        : getString(R.string.menu_shortcut_edit_bookmark),
+                item.folder ? getString(R.string.menu_shortcut_remove_folder)
+                        : getString(R.string.menu_shortcut_remove_bookmark)
         };
         int[] icons = new int[] {
                 BrowserIconView.MENU, BrowserIconView.MENU, BrowserIconView.MENU,
@@ -6574,7 +6612,8 @@ public final class MainActivity extends Activity implements Runnable {
                 canMoveDown ? SHEET_ROW_ACTION : SHEET_ROW_DISABLED,
                 SHEET_ROW_ACTION, SHEET_ROW_ACTION
         };
-        showActionSheet(item.title, item.folder ? "主页快捷方式" : item.url, items, icons, kinds, null,
+        showActionSheet(item.title, item.folder ? getString(R.string.menu_shortcut_subtitle_folder) : item.url,
+                items, icons, kinds, null,
                 null, new SheetHandler() {
                     @Override public void onItem(int which) {
                         if (which <= 2) {
@@ -6630,11 +6669,11 @@ public final class MainActivity extends Activity implements Runnable {
             bookmarkFolders.update(folder.id, folder.name, folder.parentId, false);
             dropHomeShortcutOrder(homeShortcutKey(item));
             refreshHomeAfterLibraryChange();
-            toast("已从主页移除「" + folder.name + "」");
+            toast(getString(R.string.menu_shortcut_toast_removed, folder.name));
             return;
         }
-        new AlertDialog.Builder(this).setTitle("移除这条书签？")
-                .setMessage(item.title + "\n主页快捷栏展示的是「全部书签」里的书签，移除需要删除这条书签。")
+        new AlertDialog.Builder(this).setTitle(getString(R.string.menu_shortcut_remove_title))
+                .setMessage(getString(R.string.menu_shortcut_remove_message, item.title))
                 .setPositiveButton(getString(R.string.chrome_action_delete), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
                         dataStore.removeBookmark(item.url);
@@ -6675,7 +6714,9 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showBookmarkActions(final BrowserDataStore.Bookmark item, final String returnFolder) {
         showActionSheet(item.title, item.url,
-                new String[] { "打开网站", "编辑名称、网址与文件夹", "删除书签" },
+                new String[] { getString(R.string.menu_bookmarks_action_open_site),
+                        getString(R.string.menu_shortcut_edit_bookmark),
+                        getString(R.string.menu_bookmarks_action_delete) },
                 new int[] { BrowserIconView.SEARCH, BrowserIconView.SETTINGS, BrowserIconView.CLOSE },
                 new int[] { SHEET_ROW_ACTION, SHEET_ROW_NAVIGATE, SHEET_ROW_ACTION }, null,
                 new Runnable() { @Override public void run() { showBookmarkFolder(returnFolder); } },
@@ -6728,8 +6769,8 @@ public final class MainActivity extends Activity implements Runnable {
     private void showBookmarkEditorSheet(final BookmarkEditorState state) {
         final int sheetSurface = nightMode ? DARK_SHEET : WHITE;
         final int sheetMuted = nightMode ? DARK_MUTED : MUTED;
-        final EditText titleField = formField("名称", state.title);
-        final EditText urlField = formField("网址，例如 example.com", state.url);
+        final EditText titleField = formField(getString(R.string.menu_bookmarks_field_title), state.title);
+        final EditText urlField = formField(getString(R.string.menu_bookmarks_field_url), state.url);
         // Validation lands here instead of on EditText.setError: the platform bubble floats over
         // the field, hides the sheet header and never goes away when the user keeps typing.
         final TextView error = new TextView(this);
@@ -6739,7 +6780,7 @@ public final class MainActivity extends Activity implements Runnable {
         error.setVisibility(View.GONE);
 
         final TextView folderLabel = new TextView(this);
-        folderLabel.setText("保存位置：" + bookmarkFolders.path(state.folderId));
+        folderLabel.setText(getString(R.string.menu_bookmarks_field_folder, bookmarkFolders.path(state.folderId)));
         folderLabel.setTextColor(nightMode ? DARK_TEXT : TEXT);
         folderLabel.setTextSize(14.5f);
         folderLabel.setSingleLine(true);
@@ -6750,7 +6791,7 @@ public final class MainActivity extends Activity implements Runnable {
         folderRow.setPadding(dp(6), 0, dp(10), 0);
         folderRow.setClickable(true);
         folderRow.setFocusable(true);
-        BrowserIconView folderIcon = iconButton(BrowserIconView.STORAGE, "选择保存位置");
+        BrowserIconView folderIcon = iconButton(BrowserIconView.STORAGE, getString(R.string.menu_bookmarks_folder_choose));
         folderIcon.setTintColor(sheetMuted);
         folderIcon.setClickable(false);
         folderRow.addView(folderIcon, new LinearLayout.LayoutParams(dp(38), dp(48)));
@@ -6805,16 +6846,16 @@ public final class MainActivity extends Activity implements Runnable {
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
                 String normalized = normalizeConfiguredHomeUrl(urlField.getText().toString());
-                if (normalized.length() == 0) { showFormError(error, "请输入有效的 HTTP(S) 网址"); return; }
+                if (normalized.length() == 0) { showFormError(error, getString(R.string.menu_bookmarks_error_invalid_url)); return; }
                 String name = titleField.getText().toString().trim();
                 if (name.length() == 0) name = hostOf(normalized);
                 if (state.existing == null) {
                     BrowserDataStore.Bookmark added = dataStore.addBookmark(name, normalized);
-                    if (added == null) { showFormError(error, "这个网址已经添加为书签"); return; }
+                    if (added == null) { showFormError(error, getString(R.string.menu_bookmarks_error_duplicate)); return; }
                     bookmarkFolders.setParentForUrl(added.url, state.folderId);
                 } else {
                     if (!dataStore.updateBookmark(state.existing.url, name, normalized)) {
-                        showFormError(error, "网址无效或已经存在");
+                        showFormError(error, getString(R.string.menu_bookmarks_error_invalid_or_exists));
                         return;
                     }
                     bookmarkFolders.updateUrl(state.existing.url, normalized);
@@ -6854,7 +6895,7 @@ public final class MainActivity extends Activity implements Runnable {
             }
         });
         String[] names = new String[folders.size() + 1];
-        names[0] = getString(R.string.menu_bookmarks_all) + "（主页快捷栏）";
+        names[0] = getString(R.string.menu_bookmarks_all_with_home, getString(R.string.menu_bookmarks_all));
         int checked = 0;
         for (int i = 0; i < folders.size(); i++) {
             names[i + 1] = bookmarkFolders.path(folders.get(i).id);
@@ -6864,7 +6905,8 @@ public final class MainActivity extends Activity implements Runnable {
         final Runnable reopenEditor = new Runnable() {
             @Override public void run() { showBookmarkEditorSheet(state); }
         };
-        showChoiceSheet("选择文件夹", "书签会保存到这个文件夹", names, checked,
+        showChoiceSheet(getString(R.string.downloads_directory_action_choose),
+                getString(R.string.menu_bookmarks_folder_choose_subtitle), names, checked,
                 reopenEditor, reopenEditor, new ChoiceHandler() {
             @Override public void onChoice(int index) {
                 state.folderId = index == 0 ? BookmarkFolderStore.ROOT : folders.get(index - 1).id;
@@ -7020,9 +7062,9 @@ public final class MainActivity extends Activity implements Runnable {
         // C-05 收尾：文件夹编辑器原本是本 Activity 里最后一个平台对话框（CheckBox + 平台按钮），
         // 与书签编辑器/文件夹选择器的自绘 form sheet 语言不一致。这里改成同一个 showFormSheet，
         // 校验走行内 error 行（平台 setError 气泡会浮在 header 上且一直不消失）。
-        final EditText name = formField("文件夹名称", existing == null ? "" : existing.name);
+        final EditText name = formField(getString(R.string.menu_bookmarks_folder_field_name), existing == null ? "" : existing.name);
         final CheckBox home = new CheckBox(this);
-        home.setText("在主页快捷网站栏显示");
+        home.setText(getString(R.string.menu_bookmarks_folder_show_on_home));
         home.setTextSize(14.5f);
         home.setTextColor(nightMode ? DARK_TEXT : TEXT);
         home.setButtonTintList(android.content.res.ColorStateList.valueOf(nightMode ? DARK_ACCENT : BLUE));
@@ -7067,11 +7109,11 @@ public final class MainActivity extends Activity implements Runnable {
         save.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
                 String title = name.getText().toString().trim();
-                if (title.length() == 0) { showFormError(error, "请输入文件夹名称"); return; }
+                if (title.length() == 0) { showFormError(error, getString(R.string.menu_bookmarks_folder_error_name_required)); return; }
                 boolean saved = existing == null
                         ? bookmarkFolders.create(title, parentId, home.isChecked()) != null
                         : bookmarkFolders.update(existing.id, title, existing.parentId, home.isChecked());
-                if (!saved) { showFormError(error, "无法保存文件夹"); return; }
+                if (!saved) { showFormError(error, getString(R.string.menu_bookmarks_folder_error_save_failed)); return; }
                 dismissOverlayForNavigation();
                 refreshHomeAfterLibraryChange();
                 showBookmarkFolder(parentId);
@@ -7080,13 +7122,15 @@ public final class MainActivity extends Activity implements Runnable {
         cancel.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { dismissOverlay(); }
         });
-        showFormSheet(existing == null ? "新建子文件夹" : "编辑文件夹",
+        showFormSheet(existing == null ? getString(R.string.menu_bookmarks_folder_new)
+                        : getString(R.string.menu_bookmarks_folder_edit),
                 bookmarkFolders.path(parentId), form, backAction, backAction);
     }
 
     private void showBookmarkFolderActions(final BookmarkFolderStore.Folder folder) {
         showActionSheet(folder.name, bookmarkFolders.path(folder.id),
-                new String[] { "重命名与主页显示", "删除文件夹\n子文件夹会删除，网站移回全部书签" },
+                new String[] { getString(R.string.menu_bookmarks_folder_action_rename),
+                        getString(R.string.menu_bookmarks_folder_action_delete) },
                 new int[] { BrowserIconView.SETTINGS, BrowserIconView.CLOSE },
                 new int[] { SHEET_ROW_NAVIGATE, SHEET_ROW_ACTION }, null,
                 new Runnable() { @Override public void run() { showBookmarkFolder(folder.id); } },
@@ -7106,10 +7150,11 @@ public final class MainActivity extends Activity implements Runnable {
         }
         int nested = bookmarkFolders.descendantFolderCount(folder.id);
         int bookmarks = bookmarkFolders.bookmarkCountInTree(folder.id);
-        StringBuilder message = new StringBuilder("“").append(folder.name).append("”会被删除");
-        if (nested > 0) message.append("，同时删除 ").append(nested).append(" 个子文件夹");
-        if (bookmarks > 0) message.append("。其中 ").append(bookmarks).append(" 个网站不会删除，会移回全部书签");
-        message.append("。");
+        StringBuilder message = new StringBuilder(
+                getString(R.string.menu_bookmarks_folder_delete_intro, folder.name));
+        if (nested > 0) message.append(getString(R.string.menu_bookmarks_folder_delete_nested, nested));
+        if (bookmarks > 0) message.append(getString(R.string.menu_bookmarks_folder_delete_sites, bookmarks));
+        message.append(getString(R.string.chrome_value_period));
         new AlertDialog.Builder(this).setTitle(getString(R.string.menu_bookmarks_folder_delete_title)).setMessage(message.toString())
                 .setPositiveButton(getString(R.string.chrome_action_delete), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
@@ -7144,7 +7189,7 @@ public final class MainActivity extends Activity implements Runnable {
      * {@link #historyRelativeTime} — the platform medium date format rendered "Tue, Mar 3" here,
      * i.e. the group header was the only English run in an otherwise Chinese list (D6).
      */
-    private static String historyGroupLabel(long visitedAt, long now) {
+    private String historyGroupLabel(long visitedAt, long now) {
         java.util.Calendar day = java.util.Calendar.getInstance();
         day.setTimeInMillis(now);
         day.set(java.util.Calendar.HOUR_OF_DAY, 0);
@@ -7156,9 +7201,9 @@ public final class MainActivity extends Activity implements Runnable {
         long yesterdayStart = day.getTimeInMillis();
         day.add(java.util.Calendar.DAY_OF_YEAR, -1);
         long dayBeforeStart = day.getTimeInMillis();
-        if (visitedAt >= todayStart) return "今天";
-        if (visitedAt >= yesterdayStart) return "昨天";
-        if (visitedAt >= dayBeforeStart) return "前天";
+        if (visitedAt >= todayStart) return getString(R.string.menu_history_group_today);
+        if (visitedAt >= yesterdayStart) return getString(R.string.menu_history_group_yesterday);
+        if (visitedAt >= dayBeforeStart) return getString(R.string.menu_history_group_day_before);
         java.util.Calendar stamp = java.util.Calendar.getInstance();
         stamp.setTimeInMillis(visitedAt);
         java.util.Calendar current = java.util.Calendar.getInstance();
@@ -7166,10 +7211,16 @@ public final class MainActivity extends Activity implements Runnable {
         boolean sameWeek = stamp.get(java.util.Calendar.WEEK_OF_YEAR)
                 == current.get(java.util.Calendar.WEEK_OF_YEAR);
         if (sameWeek && stamp.get(java.util.Calendar.YEAR) == current.get(java.util.Calendar.YEAR))
-            return new java.text.SimpleDateFormat("EEEE", Locale.CHINA).format(stamp.getTime());
+            return new java.text.SimpleDateFormat(
+                    getString(R.string.menu_history_date_pattern_weekday), Locale.getDefault())
+                    .format(stamp.getTime());
         return stamp.get(java.util.Calendar.YEAR) == current.get(java.util.Calendar.YEAR)
-                ? new java.text.SimpleDateFormat("M月d日", Locale.CHINA).format(stamp.getTime())
-                : new java.text.SimpleDateFormat("yyyy年M月d日", Locale.CHINA).format(stamp.getTime());
+                ? new java.text.SimpleDateFormat(
+                        getString(R.string.menu_history_date_pattern_month_day), Locale.getDefault())
+                        .format(stamp.getTime())
+                : new java.text.SimpleDateFormat(
+                        getString(R.string.menu_history_date_pattern_year_month_day), Locale.getDefault())
+                        .format(stamp.getTime());
     }
 
     private void showHistoryList(final String query) {
@@ -7206,7 +7257,7 @@ public final class MainActivity extends Activity implements Runnable {
         titleBlock.setOrientation(LinearLayout.VERTICAL);
         titleBlock.setGravity(Gravity.CENTER_VERTICAL);
         final TextView title = new TextView(this);
-        title.setText("历史记录");
+        title.setText(getString(R.string.menu_history_title));
         title.setTextSize(20f);
         title.setTextColor(pageText);
         title.setSingleLine(true);
@@ -7222,7 +7273,7 @@ public final class MainActivity extends Activity implements Runnable {
         titleBlock.addView(countLabel, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         header.addView(titleBlock, new LinearLayout.LayoutParams(0, dp(54), 1f));
-        BrowserIconView clear = iconButton(BrowserIconView.DELETE, "清空历史记录");
+        BrowserIconView clear = iconButton(BrowserIconView.DELETE, getString(R.string.menu_history_clear_all));
         BrowserIconView close = iconButton(BrowserIconView.CLOSE, getString(R.string.menu_offline_a11y_close));
         clear.setTintColor(pageText);
         close.setTintColor(pageText);
@@ -7238,7 +7289,7 @@ public final class MainActivity extends Activity implements Runnable {
         final EditText search = new EditText(this);
         search.setSingleLine(true);
         search.setText(query == null ? "" : query);
-        search.setHint("搜索标题或网址");
+        search.setHint(getString(R.string.menu_history_search_hint));
         search.setHintTextColor(pageMuted);
         search.setTextColor(pageText);
         search.setTextSize(14.5f);
@@ -7246,7 +7297,7 @@ public final class MainActivity extends Activity implements Runnable {
         search.setBackgroundColor(Color.TRANSPARENT);
         search.setPadding(0, 0, dp(6), 0);
         searchPill.addView(search, new LinearLayout.LayoutParams(0, dp(Theme.ICON_TARGET_DP), 1f));
-        BrowserIconView runSearch = iconButton(BrowserIconView.SEARCH, "搜索历史记录");
+        BrowserIconView runSearch = iconButton(BrowserIconView.SEARCH, getString(R.string.menu_history_search_action));
         runSearch.setTintColor(pageText);
         searchPill.addView(runSearch, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
         LinearLayout.LayoutParams searchParams = new LinearLayout.LayoutParams(
@@ -7304,7 +7355,7 @@ public final class MainActivity extends Activity implements Runnable {
                 labels.addView(secondary, new LinearLayout.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, dp(23)));
                 root.addView(labels, new LinearLayout.LayoutParams(0, dp(58), 1f));
-                more = iconButton(BrowserIconView.MENU, "历史记录操作");
+                more = iconButton(BrowserIconView.MENU, getString(R.string.menu_history_actions));
                 more.setTintColor(pageText);
                 more.setFocusable(false);
                 root.addView(more, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
@@ -7314,7 +7365,7 @@ public final class MainActivity extends Activity implements Runnable {
                 root.setBackground(roundRect(cardBackground, 18));
                 primary.setText(item.title);
                 String relative = historyRelativeTime(item.visitedAt, System.currentTimeMillis());
-                String visits = item.visits > 1 ? " · " + item.visits + " 次访问" : "";
+                String visits = item.visits > 1 ? getString(R.string.menu_history_visits_suffix, item.visits) : "";
                 secondary.setText(hostOf(item.url) + " · " + relative + visits);
                 root.setContentDescription(item.title + "，" + hostOf(item.url));
                 root.setOnClickListener(new View.OnClickListener() {
@@ -7409,10 +7460,11 @@ public final class MainActivity extends Activity implements Runnable {
                 // recentHistory() is capped at 200 entries, so the header names the loaded window
                 // next to the real total instead of showing a count the list cannot match (D-06).
                 countLabel.setText(searching
-                        ? "搜索结果  " + loadedCount[0] + " 条"
-                        : "最近 " + loadedCount[0] + " 条 · 共 " + dataStore.historyCount() + " 条");
-                empty.setText(searching ? "没有匹配的历史记录"
-                        : "还没有浏览历史\n访问过的网页会按日期显示在这里");
+                        ? getString(R.string.menu_history_count_search, loadedCount[0])
+                        : getString(R.string.menu_history_count_window, loadedCount[0],
+                                dataStore.historyCount()));
+                empty.setText(searching ? getString(R.string.menu_history_empty_search)
+                        : getString(R.string.menu_history_empty));
                 empty.setVisibility(loadedCount[0] == 0 ? View.VISIBLE : View.GONE);
             }
         };
@@ -7531,7 +7583,7 @@ public final class MainActivity extends Activity implements Runnable {
         });
         clear.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
-                if (dataStore.historyCount() == 0) { toast("历史记录已经为空"); return; }
+                if (dataStore.historyCount() == 0) { toast(getString(R.string.menu_history_toast_already_empty)); return; }
                 confirmClearHistory(clearRows);
             }
         });
@@ -7582,24 +7634,27 @@ public final class MainActivity extends Activity implements Runnable {
      * otherwise Chinese list (D6), and the same leak would hit any user whose phone is not zh. Same
      * buckets as DateUtils, pinned to Chinese.
      */
-    private static String historyRelativeTime(long visitedAt, long now) {
+    private String historyRelativeTime(long visitedAt, long now) {
         long minutes = Math.max(0L, now - visitedAt) / 60000L;
-        if (minutes < 1L) return "刚刚";
-        if (minutes < 60L) return minutes + " 分钟前";
+        if (minutes < 1L) return getString(R.string.menu_history_relative_just_now);
+        if (minutes < 60L) return getString(R.string.menu_history_relative_minutes, minutes);
         long hours = minutes / 60L;
-        if (hours < 24L) return hours + " 小时前";
+        if (hours < 24L) return getString(R.string.menu_history_relative_hours, hours);
         long days = hours / 24L;
-        if (days == 1L) return "昨天";
-        if (days == 2L) return "前天";
-        if (days < 7L) return days + " 天前";
+        if (days == 1L) return getString(R.string.menu_history_group_yesterday);
+        if (days == 2L) return getString(R.string.menu_history_group_day_before);
+        if (days < 7L) return getString(R.string.menu_history_relative_days, days);
         java.util.Calendar then = java.util.Calendar.getInstance();
         then.setTimeInMillis(visitedAt);
         java.util.Calendar today = java.util.Calendar.getInstance();
         today.setTimeInMillis(now);
         // Cross-year rows keep the year: the group header says "2025年11月3日", a bare "11月3日" row would
         // read as this year (V1a P2-1).
-        String pattern = then.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR) ? "M月d日" : "yyyy年M月d日";
-        return new java.text.SimpleDateFormat(pattern, Locale.CHINA).format(new java.util.Date(visitedAt));
+        String pattern = getString(then.get(java.util.Calendar.YEAR) == today.get(java.util.Calendar.YEAR)
+                ? R.string.menu_history_date_pattern_month_day
+                : R.string.menu_history_date_pattern_year_month_day);
+        return new java.text.SimpleDateFormat(pattern, Locale.getDefault())
+                .format(new java.util.Date(visitedAt));
     }
 
     private void showHistoryItemActions(final BrowserDataStore.HistoryItem item, final String query,
@@ -7611,7 +7666,10 @@ public final class MainActivity extends Activity implements Runnable {
             @Override public void run() { rowOps.resume(); }
         };
         showActionSheet(item.title, hostOf(item.url) + " · " + relative,
-                new String[] { "打开网页", "在新标签页打开", "复制网址", "删除这条记录" },
+                new String[] { getString(R.string.menu_history_action_open),
+                        getString(R.string.menu_action_open_new_tab),
+                        getString(R.string.menu_history_action_copy),
+                        getString(R.string.menu_history_action_delete) },
                 new int[] { BrowserIconView.SEARCH, BrowserIconView.PLUS,
                         BrowserIconView.SHARE, BrowserIconView.DELETE },
                 new int[] { SHEET_ROW_ACTION, SHEET_ROW_ACTION, SHEET_ROW_ACTION, SHEET_ROW_ACTION },
@@ -7621,14 +7679,14 @@ public final class MainActivity extends Activity implements Runnable {
                         else if (which == 1) openUrlInNewTab(item.url, true);
                         else if (which == 2) {
                             ClipboardManager manager = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                            if (manager != null) manager.setPrimaryClip(ClipData.newPlainText("历史记录网址", item.url));
-                            toast("网址已复制");
+                            if (manager != null) manager.setPrimaryClip(ClipData.newPlainText(getString(R.string.menu_history_clip_label), item.url));
+                            toast(getString(R.string.chrome_toast_url_copied));
                             if (rowOps != null) rowOps.resume();
                             else showHistoryList(query);
                         } else {
                             // Delete the row the user picked, not every visit of the same URL.
                             dataStore.removeHistoryEntry(item.url, item.visitedAt);
-                            toast("这条历史记录已删除");
+                            toast(getString(R.string.menu_history_toast_deleted));
                             if (rowOps != null) {
                                 rowOps.removeEntry(item);
                                 rowOps.resume();
@@ -7663,7 +7721,7 @@ public final class MainActivity extends Activity implements Runnable {
             intent.setType("application/json");
             intent.putExtra(Intent.EXTRA_TITLE, "Median-bookmarks.json");
             startActivityForResult(intent, BACKUP_EXPORT_REQUEST);
-        } catch (Exception e) { toast("没有可用的文件保存器"); }
+        } catch (Exception e) { toast(getString(R.string.chrome_toast_no_file_saver)); }
     }
 
     private void beginBackupImport() {
@@ -7676,7 +7734,7 @@ public final class MainActivity extends Activity implements Runnable {
                     "application/x-netscape-bookmark", "text/plain"
             });
             startActivityForResult(intent, BACKUP_IMPORT_REQUEST);
-        } catch (Exception e) { toast("没有可用的文件选择器"); }
+        } catch (Exception e) { toast(getString(R.string.chrome_toast_no_file_picker)); }
     }
 
     private void beginFullBackupExport() {
@@ -7687,17 +7745,17 @@ public final class MainActivity extends Activity implements Runnable {
             intent.setType("application/json");
             intent.putExtra(Intent.EXTRA_TITLE, "Median-encrypted-backup.json");
             startActivityForResult(intent, FULL_BACKUP_EXPORT_REQUEST);
-        } catch (Exception e) { toast("没有可用的文件保存器"); }
+        } catch (Exception e) { toast(getString(R.string.chrome_toast_no_file_saver)); }
     }
 
     private void beginFullBackupImport() {
-        if (filterUpdateInProgress || scriptDownloadInProgress) { toast("请等待过滤器或脚本任务完成后再恢复"); return; }
+        if (filterUpdateInProgress || scriptDownloadInProgress) { toast(getString(R.string.menu_backup_toast_tasks_running)); return; }
         try {
             Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             intent.setType("application/json");
             startActivityForResult(intent, FULL_BACKUP_IMPORT_REQUEST);
-        } catch (Exception e) { toast("没有可用的文件选择器"); }
+        } catch (Exception e) { toast(getString(R.string.chrome_toast_no_file_picker)); }
     }
 
     private void showSiteSettings() {
@@ -8062,6 +8120,8 @@ public final class MainActivity extends Activity implements Runnable {
         if (isErrorUrl(failedUrl) || isInternalBrowserUrl(failedUrl)) return;
         errorViews.add(source);
         errorUrls.put(source, failedUrl);
+        errorSlotUrls.put(source, ErrorPageUrlSync.withFailure(
+                errorSlotUrls.get(source), historyIndex(source), failedUrl));
         errorPages.put(source, new ErrorPageState(errorCode, description, sslFailure));
         lastFailedUrl = failedUrl;
         prepareHomeDestination(source);
@@ -8079,9 +8139,30 @@ public final class MainActivity extends Activity implements Runnable {
         // otherwise the chrome keeps offering "stop" for a page that is already finished.
         renderedProgress = 100;
         syncRefreshButton();
-        updateCurrentTab(ERROR_URL, sslFailure ? "连接不安全" : "无法打开网页");
+        updateCurrentTab(ERROR_URL, sslFailure ? getString(R.string.chrome_value_insecure_connection)
+                : getString(R.string.chrome_value_page_failed));
         requestChromeUpdate();
         updateAddressBar();
+    }
+
+    /**
+     * A-05b: System WebView drops the base URL when a {@code loadDataWithBaseURL} document is restored
+     * from history, so a back/forward return to the local error page arrives as a {@code data:text/html}
+     * URL. The failure record of that history slot names the URL the error page was rendered for;
+     * documents we did not record are left untouched.
+     *
+     * @return the failed URL that this slot was rendered for, or null when this is not a restored error page
+     */
+    private String restoredErrorPageUrl(WebView view, String url) {
+        if (url == null || !url.startsWith("data:text/html")) return null;
+        Map<Integer, String> slots = errorSlotUrls.get(view);
+        return slots == null ? null : slots.get(Integer.valueOf(historyIndex(view)));
+    }
+
+    /** The WebView's current history slot; -1 when the list is not available yet. */
+    private static int historyIndex(WebView view) {
+        android.webkit.WebBackForwardList list = view.copyBackForwardList();
+        return list == null ? -1 : list.getCurrentIndex();
     }
 
     /** Regenerates the error document in the current theme; the token channel stays the same. */
@@ -8102,22 +8183,26 @@ public final class MainActivity extends Activity implements Runnable {
     private boolean handleErrorPagePrompt(final WebView source, String message, String value,
                                           JsPromptResult result) {
         if (!errorToken().equals(message)) return false;
+        // A-05b: a restored error document reports a data: URL, and the "on screen" flag was cleared
+        // when the user left the page. Both spellings of "this WebView shows the error page" count.
+        String restored = source == null ? null : restoredErrorPageUrl(source, source.getUrl());
         boolean accepted = result != null && source != null && source == webView &&
-                errorViews.contains(source) && isErrorUrl(source.getUrl());
+                (errorViews.contains(source) || restored != null) &&
+                (isErrorUrl(source.getUrl()) || restored != null);
         if (result != null) result.confirm("");
         if (!accepted) return true;
         final String action = value == null ? "" : value.trim();
-        final String failed = errorUrls.get(source);
+        final String failed = restored != null ? restored : errorUrls.get(source);
         source.post(new Runnable() {
             @Override public void run() {
                 if (activityDestroyed || source != webView) return;
+                // A-05b: leaving the error page (retry, back, home) clears "on screen"; the failure
+                // record survives so back/forward to this history slot still names the failed URL.
                 if (ErrorPage.ACTION_RETRY.equals(action) && failed != null) {
                     errorViews.remove(source);
-                    errorUrls.remove(source);
                     loadInput(failed);
                 } else if (ErrorPage.ACTION_BACK.equals(action)) {
                     errorViews.remove(source);
-                    errorUrls.remove(source);
                     if (source.canGoBack()) {
                         goBackWebView(source);
                         scheduleRestoredHomeRepair(source);
@@ -8126,12 +8211,11 @@ public final class MainActivity extends Activity implements Runnable {
                     }
                 } else if (ErrorPage.ACTION_HOME.equals(action)) {
                     errorViews.remove(source);
-                    errorUrls.remove(source);
                     showHome();
                 } else if (ErrorPage.ACTION_COPY.equals(action) && failed != null) {
                     ClipboardManager manager = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    if (manager != null) manager.setPrimaryClip(ClipData.newPlainText("网址", failed));
-                    toast("网址已复制");
+                    if (manager != null) manager.setPrimaryClip(ClipData.newPlainText(getString(R.string.chrome_clip_label_url), failed));
+                    toast(getString(R.string.chrome_toast_url_copied));
                 }
             }
         });
@@ -8174,15 +8258,15 @@ public final class MainActivity extends Activity implements Runnable {
     /** Failure copy when the scanner page must not open a camera at all, or null when it may. */
     private String qrScannerBlockedReason() {
         if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED)
-            return "摄像头权限已关闭。可以到系统设置里授权，或改用系统扫码应用。";
+            return getString(R.string.menu_qr_blocked_camera_permission);
         try {
             CameraManager cameras = (CameraManager) getSystemService(CAMERA_SERVICE);
             // FEATURE_CAMERA_ANY is advertised even by images whose camera cannot be opened (measured
             // on AVD median-ui), so the device list is the only signal with any discriminating power.
             if (cameras == null || cameras.getCameraIdList().length == 0)
-                return "本机没有可用的摄像头。可以使用系统扫码应用。";
+                return getString(R.string.menu_qr_blocked_no_camera);
         } catch (Exception error) {
-            return "无法访问摄像头。请改用系统扫码应用。";
+            return getString(R.string.menu_qr_blocked_camera_error);
         }
         return null;
     }
@@ -8206,7 +8290,7 @@ public final class MainActivity extends Activity implements Runnable {
                 source.post(new Runnable() {
                     @Override public void run() {
                         if (!launchExternalQrScanner()) {
-                            toast("没有可返回扫码结果的系统应用，已切回内置扫码");
+                            toast(getString(R.string.menu_qr_toast_external_unavailable));
                             showQrScannerPage();
                         }
                     }
@@ -8220,7 +8304,7 @@ public final class MainActivity extends Activity implements Runnable {
             } else {
                 final String scanned = payload.optString("value", "").trim();
                 if (scanned.length() == 0 || scanned.length() > 16 * 1024) {
-                    toast("二维码内容为空或异常过长");
+                    toast(getString(R.string.menu_qr_toast_empty_payload));
                     source.post(new Runnable() {
                         @Override public void run() { if (source == webView) showQrScannerPage(); }
                     });
@@ -8232,7 +8316,7 @@ public final class MainActivity extends Activity implements Runnable {
                 }
             }
         } catch (Exception error) {
-            toast("无法读取扫码结果");
+            toast(getString(R.string.menu_qr_toast_read_failed));
             if (source != null) source.post(new Runnable() {
                 @Override public void run() { if (source == webView) showQrScannerPage(); }
             });
@@ -8247,7 +8331,7 @@ public final class MainActivity extends Activity implements Runnable {
             intent.setData(Uri.fromParts("package", getPackageName(), null));
             startActivity(intent);
         } catch (Exception e) {
-            toast("无法打开系统设置");
+            toast(getString(R.string.chrome_toast_settings_unavailable));
         }
     }
 
@@ -8278,24 +8362,24 @@ public final class MainActivity extends Activity implements Runnable {
         ArrayList<String> labelList = new ArrayList<String>();
         ArrayList<Integer> iconList = new ArrayList<Integer>();
         if (longText) {
-            labelList.add("查看全文");
+            labelList.add(getString(R.string.menu_qr_action_full_text));
             iconList.add(Integer.valueOf(BrowserIconView.INFO));
         }
         if (link) {
-            labelList.add("打开链接");
+            labelList.add(getString(R.string.menu_qr_action_open_link));
             iconList.add(Integer.valueOf(BrowserIconView.SEARCH));
-            labelList.add("在新标签页打开");
+            labelList.add(getString(R.string.menu_action_open_new_tab));
             iconList.add(Integer.valueOf(BrowserIconView.PLUS));
-            labelList.add("复制内容");
+            labelList.add(getString(R.string.menu_qr_action_copy));
             iconList.add(Integer.valueOf(BrowserIconView.SHARE));
-            labelList.add("使用搜索引擎搜索");
+            labelList.add(getString(R.string.menu_qr_action_search));
             iconList.add(Integer.valueOf(BrowserIconView.SEARCH));
         } else {
-            labelList.add("使用搜索引擎搜索");
+            labelList.add(getString(R.string.menu_qr_action_search));
             iconList.add(Integer.valueOf(BrowserIconView.SEARCH));
-            labelList.add("复制内容");
+            labelList.add(getString(R.string.menu_qr_action_copy));
             iconList.add(Integer.valueOf(BrowserIconView.SHARE));
-            labelList.add("重新扫描");
+            labelList.add(getString(R.string.menu_qr_action_rescan));
             iconList.add(Integer.valueOf(BrowserIconView.QR));
         }
         String[] items = labelList.toArray(new String[labelList.size()]);
@@ -8305,7 +8389,8 @@ public final class MainActivity extends Activity implements Runnable {
         final Runnable rescan = new Runnable() {
             @Override public void run() { showQrScannerPage(); }
         };
-        showActionSheet("二维码内容", preview, items, icons, null, null, rescan, rescan, new SheetHandler() {
+        showActionSheet(getString(R.string.menu_qr_sheet_title), preview, items, icons, null, null, rescan,
+                rescan, new SheetHandler() {
             @Override public void onItem(int which) {
                 if (longText && which == 0) { showQrFullText(value); return; }
                 int action = which - firstAction;
@@ -8313,8 +8398,8 @@ public final class MainActivity extends Activity implements Runnable {
                 else if (link && action == 1) openUrlInNewTab(value, true);
                 else if ((link && action == 2) || (!link && action == 1)) {
                     ClipboardManager manager = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-                    if (manager != null) manager.setPrimaryClip(ClipData.newPlainText("二维码内容", value));
-                    toast("二维码内容已复制");
+                    if (manager != null) manager.setPrimaryClip(ClipData.newPlainText(getString(R.string.menu_qr_sheet_title), value));
+                    toast(getString(R.string.menu_qr_toast_copied));
                     returnFromQrScanner();
                 } else if (!link && action == 2) {
                     showQrScannerPage();
@@ -8340,7 +8425,7 @@ public final class MainActivity extends Activity implements Runnable {
         FrameLayout holder = new FrameLayout(this);
         holder.addView(scroll, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 Math.round(getResources().getDisplayMetrics().heightPixels * .55f)));
-        new AlertDialog.Builder(this).setTitle("二维码全文").setView(holder)
+        new AlertDialog.Builder(this).setTitle(getString(R.string.menu_qr_full_text_title)).setView(holder)
                 .setPositiveButton(getString(R.string.chrome_action_close), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) { showQrResult(value); }
                 }).setOnCancelListener(new DialogInterface.OnCancelListener() {
@@ -8784,8 +8869,9 @@ public final class MainActivity extends Activity implements Runnable {
         if (url == null || !isNetworkPage(url)) return;
         String cleaned = UrlCleaner.cleanTracking(url);
         android.content.ClipboardManager manager = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        if (manager != null) manager.setPrimaryClip(android.content.ClipData.newPlainText("无跟踪参数地址", cleaned));
-        toast(url.equals(cleaned) ? "地址中没有已知跟踪参数" : "已复制清理后的地址");
+        if (manager != null) manager.setPrimaryClip(android.content.ClipData.newPlainText(getString(R.string.chrome_clip_label_clean_url), cleaned));
+        toast(url.equals(cleaned) ? getString(R.string.chrome_toast_no_tracking_params)
+                : getString(R.string.chrome_toast_clean_url_copied));
     }
 
     @Override public void run() { showBrowserSettings(); }
@@ -8796,7 +8882,7 @@ public final class MainActivity extends Activity implements Runnable {
                 getString(R.string.menu_item_ad_block) + "\n" + (adBlockEnabled ? getString(R.string.settings_value_on) : getString(R.string.settings_value_off)),
                 getString(R.string.menu_item_theme, ThemeMode.label(themeMode)),
                 getString(R.string.settings_row_edge_navigation) + "\n" + EdgeNavigationController.settingsSubtitle(edgeNavigationEnabled),
-                getString(R.string.menu_item_mark_ad) + "\n" + (isNetworkPage(currentPageUrl) ? getString(R.string.settings_value_mark_ad_hint) : UNAVAILABLE_NEED_PAGE),
+                getString(R.string.menu_item_mark_ad) + "\n" + (isNetworkPage(currentPageUrl) ? getString(R.string.settings_value_mark_ad_hint) : unavailableNeedPage()),
                 getString(R.string.settings_row_browsing),
                 getString(R.string.settings_row_home_appearance),
                 getString(R.string.settings_row_scripts),
@@ -8914,7 +9000,7 @@ public final class MainActivity extends Activity implements Runnable {
                             if (!immersiveScrollChrome) showBrowserChrome(false);
                             toast(immersiveScrollChrome ? getString(R.string.chrome_toast_immersive_on) : getString(R.string.chrome_toast_immersive_off));
                         } else if (which == 6) {
-                            if (!isNetworkPage(currentPageUrl)) { toast(UNAVAILABLE_NEED_PAGE); return; }
+                            if (!isNetworkPage(currentPageUrl)) { toast(unavailableNeedPage()); return; }
                             openCurrentPageInSystemBrowser();
                         } else {
                             immersiveScrollChrome = true;
@@ -8965,7 +9051,7 @@ public final class MainActivity extends Activity implements Runnable {
     private void showPrivacyDataSettings() {
         String host = currentHost();
         String[] items = new String[] {
-                getString(R.string.settings_row_site_permissions) + "\n" + (host.length() == 0 ? UNAVAILABLE_NEED_PAGE : host),
+                getString(R.string.settings_row_site_permissions) + "\n" + (host.length() == 0 ? unavailableNeedPage() : host),
                 getString(R.string.settings_title_vault),
                 getString(R.string.menu_bookmarks_history) + "\n" + getString(R.string.settings_value_bookmarks_hint),
                 getString(R.string.settings_title_storage),
@@ -9189,14 +9275,14 @@ public final class MainActivity extends Activity implements Runnable {
         final String[] values = new String[custom.size() + 4];
         final String[] labels = new String[values.length];
         values[0] = "google"; labels[0] = "Google";
-        values[1] = "baidu"; labels[1] = "百度";
+        values[1] = "baidu"; labels[1] = getString(R.string.settings_search_engine_baidu);
         values[2] = "bing"; labels[2] = "Bing";
         for (int i = 0; i < custom.size(); i++) {
             values[i + 3] = custom.get(i).id;
             labels[i + 3] = custom.get(i).name;
         }
         values[values.length - 1] = "";
-        labels[labels.length - 1] = "＋ 添加自定义搜索引擎";
+        labels[labels.length - 1] = getString(R.string.settings_search_action_add_custom);
         int checked = -1;
         for (int i = 0; i < values.length - 1; i++) if (values[i].equals(searchEngine)) checked = i;
         showChoiceSheet(getString(R.string.settings_search_default_title), getString(R.string.settings_search_subtitle_shared), labels, checked,
@@ -9228,11 +9314,13 @@ public final class MainActivity extends Activity implements Runnable {
         for (int i = 0; i < engines.size(); i++) {
             SearchEngineStore.Engine item = engines.get(i);
             boolean current = item.id.equals(searchEngine);
-            labels[i] = (current ? "✓ " : "") + item.name + "\n" + item.template + (current ? " · 当前选择" : "");
+            labels[i] = (current ? getString(R.string.settings_search_row_current_prefix) : "")
+                    + item.name + "\n" + item.template
+                    + (current ? getString(R.string.settings_search_row_current_suffix) : "");
             icons[i] = BrowserIconView.SEARCH;
             kinds[i] = SHEET_ROW_ACTION;
         }
-        labels[engines.size()] = "＋ 添加搜索引擎";
+        labels[engines.size()] = getString(R.string.settings_search_action_add);
         icons[engines.size()] = BrowserIconView.PLUS;
         kinds[engines.size()] = SHEET_ROW_ACTION;
         showActionSheet(getString(R.string.settings_search_custom_title), getString(R.string.settings_search_custom_subtitle, engines.size()), labels, icons, kinds,
@@ -9339,24 +9427,25 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void copyText(String label, String text, String confirmation) {
         android.content.ClipboardManager manager = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        if (manager == null) { toast("剪贴板不可用"); return; }
+        if (manager == null) { toast(getString(R.string.chrome_toast_clipboard_unavailable)); return; }
         manager.setPrimaryClip(android.content.ClipData.newPlainText(label == null ? "Median" : label, text == null ? "" : text));
-        toast(confirmation == null || confirmation.length() == 0 ? "已复制" : confirmation);
+        toast(confirmation == null || confirmation.length() == 0
+                ? getString(R.string.chrome_toast_copied) : confirmation);
     }
 
     private void copyPageUrl() {
         String url = webView == null ? null : webView.getUrl();
         if (!isNetworkPage(url)) return;
         android.content.ClipboardManager manager = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        if (manager != null) manager.setPrimaryClip(android.content.ClipData.newPlainText("页面地址", url));
-        toast("页面地址已复制");
+        if (manager != null) manager.setPrimaryClip(android.content.ClipData.newPlainText(getString(R.string.chrome_clip_label_page_url), url));
+        toast(getString(R.string.chrome_toast_page_url_copied));
     }
 
     private void translatePage() {
         String url = webView == null ? null : webView.getUrl();
         if (!isNetworkPage(url)) return;
         try { loadInput("https://translate.google.com/translate?sl=auto&tl=zh-CN&u=" + URLEncoder.encode(url, "UTF-8")); }
-        catch (Exception e) { toast("无法创建翻译地址"); }
+        catch (Exception e) { toast(getString(R.string.chrome_toast_translate_url_failed)); }
     }
 
     private void printPage() {
@@ -9365,7 +9454,7 @@ public final class MainActivity extends Activity implements Runnable {
             PrintManager manager = (PrintManager) getSystemService(PRINT_SERVICE);
             if (manager != null) manager.print(safeTitle(webView.getTitle(), webView.getUrl()),
                     webView.createPrintDocumentAdapter("Median page"), new android.print.PrintAttributes.Builder().build());
-        } catch (Exception e) { toast("系统打印服务不可用"); }
+        } catch (Exception e) { toast(getString(R.string.chrome_toast_print_unavailable)); }
     }
 
     private void showDownloadCenter() {
@@ -10090,9 +10179,18 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private String modeLabel() {
-        if (MODE_PERFORMANCE.equals(performanceMode)) return "流畅模式";
-        if (MODE_POWER_SAVE.equals(performanceMode)) return "低功耗模式";
-        return "标准模式";
+        if (MODE_PERFORMANCE.equals(performanceMode)) return getString(R.string.settings_performance_mode_smooth);
+        if (MODE_POWER_SAVE.equals(performanceMode)) return getString(R.string.settings_performance_mode_power_save);
+        return getString(R.string.settings_performance_mode_standard);
+    }
+
+    /** The mode name without the "模式"/"mode" noun, for compound labels. */
+    private String modeShortLabel() {
+        if (MODE_PERFORMANCE.equals(performanceMode))
+            return getString(R.string.settings_performance_mode_fluent_short);
+        if (MODE_POWER_SAVE.equals(performanceMode))
+            return getString(R.string.settings_performance_mode_power_save_short);
+        return getString(R.string.settings_performance_mode_standard_short);
     }
 
     private boolean reduceMotion() {
@@ -10929,7 +11027,7 @@ public final class MainActivity extends Activity implements Runnable {
                 more.setTintColor(pageText);
                 more.setFocusable(false);
                 root.addView(more, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
-                close = iconButton(BrowserIconView.CLOSE, "关闭标签页");
+                close = iconButton(BrowserIconView.CLOSE, getString(R.string.menu_tabs_action_close));
                 close.setTintColor(pageText);
                 // Keep the close affordance touchable without allowing it to steal row focus.
                 close.setFocusable(false);
@@ -11197,7 +11295,7 @@ public final class MainActivity extends Activity implements Runnable {
         if (tabs.size() == 0) tabs.add(new BrowserTab());
         BrowserTab tab = tabs.get(0);
         if (remember) rememberClosedTab(tab);
-        tab.title = "新标签页";
+        tab.title = getString(R.string.menu_tabs_title_new);
         final String target = configuredHomeUrl();
         tab.url = target;
         tab.state = null;
@@ -11312,7 +11410,8 @@ public final class MainActivity extends Activity implements Runnable {
         if (tab == null || tab.pinned == pinned) return;
         tab.pinned = pinned;
         persistSession();
-        toast(pinned ? "标签已固定" : "已取消固定");
+        toast(pinned ? getString(R.string.menu_tabs_toast_pinned)
+                : getString(R.string.menu_tabs_toast_unpinned));
     }
 
     /** Pinning redraws the tab page so the row's pin pill matches the new state. */
@@ -11323,8 +11422,8 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void reopenClosedTab() {
-        if (closedTabs.size() == 0) { toast("没有最近关闭的标签"); showTabTools(); return; }
-        if (tabs.size() >= MAX_TABS) { toast("标签页已达到上限"); showTabTools(); return; }
+        if (closedTabs.size() == 0) { toast(getString(R.string.menu_tabs_toast_no_closed)); showTabTools(); return; }
+        if (tabs.size() >= MAX_TABS) { toast(getString(R.string.menu_tabs_toast_limit)); showTabTools(); return; }
         BrowserTab closed = closedTabs.remove(0);
         BrowserTab tab = new BrowserTab();
         tab.title = closed.title;
@@ -11341,7 +11440,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void duplicateTabAt(int index) {
         if (index < 0 || index >= tabs.size()) return;
-        if (tabs.size() >= MAX_TABS) { toast("标签页已达到上限"); showTabTools(); return; }
+        if (tabs.size() >= MAX_TABS) { toast(getString(R.string.menu_tabs_toast_limit)); showTabTools(); return; }
         saveCurrentTab();
         BrowserTab source = tabs.get(index);
         BrowserTab duplicate = new BrowserTab();
@@ -11410,7 +11509,7 @@ public final class MainActivity extends Activity implements Runnable {
                             BrowserTab tab = tabs.get(i);
                             if (query.length() == 0 || tab.title.toLowerCase(Locale.US).contains(query) || tab.url.toLowerCase(Locale.US).contains(query)) matches.add(Integer.valueOf(i));
                         }
-                        if (matches.size() == 0) { input.setError("没有匹配的标签"); return; }
+                        if (matches.size() == 0) { input.setError(getString(R.string.menu_tabs_search_no_match)); return; }
                         String[] labels = new String[matches.size()];
                         for (int i = 0; i < labels.length; i++) {
                             BrowserTab tab = tabs.get(matches.get(i).intValue());
@@ -11636,7 +11735,7 @@ public final class MainActivity extends Activity implements Runnable {
             BrowserTab active = tabs.get(selected);
             bindWebViewToTab(active, webView);
             active.lastActiveAt = SystemClock.uptimeMillis();
-            if (replacements > 0) toast("部分超长标签地址已恢复为主页，请从历史记录重新打开");
+            if (replacements > 0) toast(getString(R.string.menu_tabs_toast_restored_long_url));
             return true;
         } catch (IOException | RuntimeException ignored) { return false; }
     }
@@ -11713,7 +11812,7 @@ public final class MainActivity extends Activity implements Runnable {
         else if (isQrScannerUrl(reloadUrl)) showQrScannerPage();
         else loadNetworkUrl(webView, reloadUrl);
         requestChromeUpdate();
-        toast("网页渲染进程已恢复");
+        toast(getString(R.string.chrome_toast_renderer_recovered));
     }
 
     private void destroyWebView(WebView view) {
@@ -11731,6 +11830,8 @@ public final class MainActivity extends Activity implements Runnable {
         removeConnectionHintScript(view);
         pageHosts.remove(view);
         adBlockActiveByView.remove(view);
+        errorUrls.remove(view);
+        errorSlotUrls.remove(view);
         mobileUserAgents.remove(view);
         appliedSiteSettings.remove(view);
         cosmeticInjected.remove(view);
@@ -12323,13 +12424,13 @@ public final class MainActivity extends Activity implements Runnable {
         bar.addView(findCounter, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        BrowserIconView previous = iconButton(BrowserIconView.BACK, "上一个匹配");
+        BrowserIconView previous = iconButton(BrowserIconView.BACK, getString(R.string.chrome_find_previous));
         previous.setTintColor(textColor);
         bar.addView(previous, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
-        BrowserIconView next = iconButton(BrowserIconView.FORWARD, "下一个匹配");
+        BrowserIconView next = iconButton(BrowserIconView.FORWARD, getString(R.string.chrome_find_next));
         next.setTintColor(textColor);
         bar.addView(next, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
-        BrowserIconView close = iconButton(BrowserIconView.CLOSE, "关闭查找");
+        BrowserIconView close = iconButton(BrowserIconView.CLOSE, getString(R.string.chrome_find_close));
         close.setTintColor(textColor);
         bar.addView(close, new LinearLayout.LayoutParams(dp(Theme.ICON_TARGET_DP), dp(Theme.ICON_TARGET_DP)));
 
@@ -12410,7 +12511,7 @@ public final class MainActivity extends Activity implements Runnable {
         Intent share = new Intent(Intent.ACTION_SEND);
         share.setType("text/plain");
         share.putExtra(Intent.EXTRA_TEXT, (webView.getTitle() == null ? "" : webView.getTitle() + "\n") + url);
-        startActivity(Intent.createChooser(share, "分享页面"));
+        startActivity(Intent.createChooser(share, getString(R.string.menu_page_action_share)));
     }
 
     private void showStoragePanel(final Runnable backAction) {
@@ -12569,7 +12670,7 @@ public final class MainActivity extends Activity implements Runnable {
     private void showCommunityNotice() {
         final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(getString(R.string.menu_welcome_title))
-                .setMessage(getString(R.string.menu_welcome_message, COMMUNITY_INFO))
+                .setMessage(getString(R.string.menu_welcome_message, communityInfo()))
                 .setPositiveButton(getString(R.string.menu_welcome_action), null)
                 .create();
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
@@ -12591,12 +12692,13 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void showAbout(final Runnable returnAction) {
-        String profile = deviceProfile == null ? "设备策略：尚未初始化" : deviceProfile.summary();
+        String profile = deviceProfile == null
+                ? getString(R.string.settings_about_device_profile_unset) : deviceProfile.summary();
         final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle("Median Browser " + appVersionName())
-                .setMessage(getString(R.string.menu_about_message, profile, COMMUNITY_INFO))
+                .setMessage(getString(R.string.menu_about_message, profile, communityInfo()))
                 .setPositiveButton(getString(R.string.chrome_action_confirm), null)
-                .setNeutralButton("隐私说明", null)
+                .setNeutralButton(getString(R.string.settings_about_privacy_title), null)
                 .setNegativeButton(getString(R.string.menu_about_compat_diagnostics), null)
                 .create();
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
@@ -12622,13 +12724,14 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showCompatibilityDiagnostics() {
         final String report = WebViewCompat.getDocumentStartDiagnosticReport()
-                + "\n\n不支持 document-start 时会安全降级；无可信桥接时禁用跨域、下载与剪贴板能力。\n\n最近首导航：\n"
-                + prefs.getString(PREF_STARTUP_DIAGNOSTIC, "尚无网络首导航记录");
+                + getString(R.string.menu_compat_report_footer)
+                + prefs.getString(PREF_STARTUP_DIAGNOSTIC,
+                        getString(R.string.menu_compat_report_no_navigation));
         final AlertDialog dialog = new AlertDialog.Builder(this)
                 .setTitle(getString(R.string.menu_compat_diagnostics_title))
                 .setMessage(report)
                 .setPositiveButton(getString(R.string.menu_compat_run_selftest), null)
-                .setNeutralButton("复制", null)
+                .setNeutralButton(getString(R.string.chrome_action_copy), null)
                 .setNegativeButton(getString(R.string.chrome_action_close), null)
                 .create();
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
@@ -12655,7 +12758,7 @@ public final class MainActivity extends Activity implements Runnable {
     private void runDocumentStartSelfTest() {
         if (activityDestroyed || rootFrame == null) return;
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            toast("当前 System WebView 不支持安全的 document-start 注入");
+            toast(getString(R.string.menu_compat_toast_unsupported));
             return;
         }
         final WebView probe = new WebView(this);
@@ -12688,7 +12791,8 @@ public final class MainActivity extends Activity implements Runnable {
                         boolean passed = value != null && value.contains("before");
                         cleanup.run();
                         if (!activityDestroyed)
-                            toast(passed ? "document-start 自测通过" : "document-start 自测失败，已保持安全降级");
+                            toast(passed ? getString(R.string.menu_compat_toast_selftest_passed)
+                                        : getString(R.string.menu_compat_toast_selftest_failed));
                     }
                 });
             }
@@ -12705,12 +12809,12 @@ public final class MainActivity extends Activity implements Runnable {
                 @Override public void run() {
                     if (finished[0]) return;
                     cleanup.run();
-                    if (!activityDestroyed) toast("document-start 自测超时，已保持安全降级");
+                    if (!activityDestroyed) toast(getString(R.string.menu_compat_toast_selftest_timeout));
                 }
             }, 6000L);
         } catch (RuntimeException error) {
             cleanup.run();
-            toast("自测无法启动：" + safeMessage(error));
+            toast(getString(R.string.menu_compat_toast_selftest_start_failed, safeMessage(error)));
         }
     }
 
@@ -13188,8 +13292,8 @@ public final class MainActivity extends Activity implements Runnable {
     private String unavailableText(String url) {
         // The home page has no page yet; other internal pages (scanner, error) exist but cannot
         // carry the action.
-        if (url == null || url.length() == 0 || isHomeUrl(url)) return UNAVAILABLE_NEED_PAGE;
-        return isInternalBrowserUrl(url) ? UNAVAILABLE_UNSUPPORTED : UNAVAILABLE_NEED_PAGE;
+        if (url == null || url.length() == 0 || isHomeUrl(url)) return unavailableNeedPage();
+        return isInternalBrowserUrl(url) ? unavailableUnsupported() : unavailableNeedPage();
     }
 
     private boolean isNetworkPage(String url) {
@@ -13220,7 +13324,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void confirmExternalNavigation(final String url) {
         String scheme;
-        try { scheme = Uri.parse(url).getScheme(); } catch (Exception e) { scheme = "外部应用"; }
+        try { scheme = Uri.parse(url).getScheme(); } catch (Exception e) { scheme = getString(R.string.chrome_value_external_app); }
         new AlertDialog.Builder(this).setTitle(getString(R.string.chrome_external_open_title))
                 .setMessage(getString(R.string.chrome_external_open_message, scheme == null ? getString(R.string.chrome_value_unknown) : scheme))
                 .setPositiveButton(getString(R.string.chrome_action_continue), new DialogInterface.OnClickListener() {
@@ -13233,7 +13337,7 @@ public final class MainActivity extends Activity implements Runnable {
             Intent external;
             if (url.regionMatches(true, 0, "intent:", 0, 7)) {
                 Intent parsed = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
-                if (parsed.getData() == null) throw new IllegalArgumentException("外部地址无效");
+                if (parsed.getData() == null) throw new IllegalArgumentException(getString(R.string.chrome_toast_external_invalid));
                 external = new Intent(Intent.ACTION_VIEW, parsed.getData());
             } else external = new Intent(Intent.ACTION_VIEW, Uri.parse(url));
             external.addCategory(Intent.CATEGORY_BROWSABLE);
@@ -13285,7 +13389,7 @@ public final class MainActivity extends Activity implements Runnable {
                 webResources.add(resource);
                 if (!androidPermissions.contains(Manifest.permission.CAMERA)) androidPermissions.add(Manifest.permission.CAMERA);
                 if (names.length() > 0) names.append("、");
-                names.append("摄像头");
+                names.append(getString(R.string.settings_permission_camera));
             } else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
                 int microphone = site.get(SiteSettingsStore.MICROPHONE);
                 if (microphone == SiteSettingsStore.BLOCK) continue;
@@ -13293,7 +13397,7 @@ public final class MainActivity extends Activity implements Runnable {
                 webResources.add(resource);
                 if (!androidPermissions.contains(Manifest.permission.RECORD_AUDIO)) androidPermissions.add(Manifest.permission.RECORD_AUDIO);
                 if (names.length() > 0) names.append("、");
-                names.append("麦克风");
+                names.append(getString(R.string.settings_permission_microphone));
             }
         }
         if (webResources.size() == 0) { request.deny(); return; }
@@ -13450,7 +13554,8 @@ public final class MainActivity extends Activity implements Runnable {
         int desiredShieldIcon = !isNetworkPage(currentPageUrl) ? BrowserIconView.SHIELD
                 : (securePage ? BrowserIconView.LOCK : BrowserIconView.WARN);
         String desiredShieldDescription = !isNetworkPage(currentPageUrl) ? getString(R.string.chrome_title_protection)
-                : (securePage ? "连接安全，保护与脚本" : "连接未加密，保护与脚本");
+                : (securePage ? getString(R.string.chrome_a11y_shield_secure)
+                        : getString(R.string.chrome_a11y_shield_insecure));
         if (renderedShieldActive == null || renderedShieldActive.booleanValue() != adBlockActive ||
                 shieldButton.getContentDescription() == null ||
                 !desiredShieldDescription.contentEquals(shieldButton.getContentDescription())) {
@@ -13709,6 +13814,9 @@ public final class MainActivity extends Activity implements Runnable {
         if (addressBar == null) return;
         if (!AddressBarSync.shouldSync(addressBar.hasFocus(), addressBarEdited)) return;
         String url = currentPageUrl;
+        // A-05b: history restoration hands back the error document as a data: URL, which the error
+        // branch below would otherwise miss and print verbatim in the address bar.
+        if (restoredErrorPageUrl(webView, url) != null) url = ERROR_URL;
         String display = "";
         if (isQrScannerUrl(url)) {
             display = getString(R.string.menu_item_scan_qr);
@@ -13716,7 +13824,11 @@ public final class MainActivity extends Activity implements Runnable {
             // Keep the address the user actually tried; the error page itself is an internal URL.
             String failed = webView == null ? null : errorUrls.get(webView);
             if (failed == null || failed.length() == 0) failed = lastFailedUrl;
-            display = failed == null ? "" : addressDisplay(failed);
+            String shown = ErrorPageUrlSync.addressBarUrl(true,
+                    webView == null ? null : errorSlotUrls.get(webView),
+                    webView == null ? -1 : historyIndex(webView),
+                    failed);
+            display = shown.length() == 0 ? "" : addressDisplay(shown);
         } else if (url != null && !isHomeUrl(url) && !"about:blank".equals(url)) {
             display = addressDisplay(url);
         }
@@ -13930,7 +14042,7 @@ public final class MainActivity extends Activity implements Runnable {
             JSONObject root = new JSONObject(dataStore.exportJson());
             root.put("bookmarkFolders", new JSONObject(bookmarkFolders.exportJson()));
             prepared = root.toString();
-        } catch (Exception error) { toast("无法整理书签备份"); return; }
+        } catch (Exception error) { toast(getString(R.string.menu_backup_toast_prepare_failed)); return; }
         final String json = prepared;
         executeTask(scriptExecutor, new Runnable() {
             @Override public void run() {
@@ -13938,20 +14050,21 @@ public final class MainActivity extends Activity implements Runnable {
                 Exception failure = null;
                 try {
                     output = getContentResolver().openOutputStream(uri, "w");
-                    if (output == null) throw new IllegalStateException("无法打开目标文件");
+                    if (output == null) throw new IllegalStateException(getString(R.string.menu_backup_error_open_target));
                     output.write(json.getBytes("UTF-8"));
                     output.flush();
                 } catch (Exception e) { failure = e; }
                 finally { NetworkSecurity.closeQuietly(output); }
                 final Exception error = failure;
-                uiHandler.post(new Runnable() { @Override public void run() { toast(error == null ? "书签备份已导出" : "导出失败：" + safeMessage(error)); } });
+                uiHandler.post(new Runnable() { @Override public void run() { toast(error == null ? getString(R.string.menu_backup_toast_bookmarks_exported)
+                        : getString(R.string.menu_backup_toast_export_failed, safeMessage(error))); } });
             }
         });
     }
 
     private void readBackup(final Uri uri) {
         if (uri == null || scriptExecutor == null || scriptExecutor.isShutdown()) return;
-        toast("正在检查备份…");
+        toast(getString(R.string.menu_backup_toast_checking));
         executeTask(scriptExecutor, new Runnable() {
             @Override public void run() {
                 InputStream input = null;
@@ -13959,12 +14072,12 @@ public final class MainActivity extends Activity implements Runnable {
                 Exception failure = null;
                 try {
                     input = getContentResolver().openInputStream(uri);
-                    if (input == null) throw new IllegalStateException("无法打开备份文件");
+                    if (input == null) throw new IllegalStateException(getString(R.string.menu_backup_error_open_input));
                     ByteArrayOutputStream output = new ByteArrayOutputStream(32 * 1024);
                     byte[] buffer = new byte[8192];
                     int read;
                     while ((read = input.read(buffer)) != -1) {
-                        if (output.size() + read > 4 * 1024 * 1024) throw new IllegalArgumentException("备份超过 4 MB");
+                        if (output.size() + read > 4 * 1024 * 1024) throw new IllegalArgumentException(getString(R.string.menu_backup_error_too_large_bookmarks));
                         output.write(buffer, 0, read);
                     }
                     String raw = output.toString("UTF-8");
@@ -13983,7 +14096,8 @@ public final class MainActivity extends Activity implements Runnable {
                 final Exception error = failure;
                 uiHandler.post(new Runnable() { @Override public void run() {
                     if (error == null) refreshHomeAfterLibraryChange();
-                    toast(error == null ? "已导入 " + count + " 个新书签" : "导入失败：" + safeMessage(error));
+                    toast(error == null ? getString(R.string.menu_backup_toast_imported, count)
+                            : getString(R.string.menu_backup_toast_import_failed, safeMessage(error)));
                 } });
             }
         });
@@ -13991,7 +14105,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     private int importBookmarkHtml(String raw) {
         List<BookmarkHtmlParser.Item> items = BookmarkHtmlParser.parse(raw);
-        if (items.isEmpty()) throw new IllegalArgumentException("HTML 中没有可导入的网页书签");
+        if (items.isEmpty()) throw new IllegalArgumentException(getString(R.string.menu_backup_error_html_empty));
         HashMap<String, String> folderIds = new HashMap<String, String>();
         int imported = 0;
         for (BookmarkHtmlParser.Item item : items) {
@@ -14018,18 +14132,19 @@ public final class MainActivity extends Activity implements Runnable {
             }
             bookmarkFolders.setParentForUrl(added.url, parent);
         }
-        if (imported == 0) throw new IllegalArgumentException("没有新的网页书签可导入");
+        if (imported == 0) throw new IllegalArgumentException(getString(R.string.menu_backup_error_no_new_bookmarks));
         return imported;
     }
 
     private void showFullBackupPassword(final Uri uri, final boolean exporting) {
         if (uri == null) return;
         final EditText password = new EditText(this);
-        password.setHint(exporting ? "设置备份口令（至少 10 个字符）" : "输入备份口令");
+        password.setHint(exporting ? getString(R.string.menu_backup_password_hint_export)
+                : getString(R.string.menu_backup_password_hint_import));
         password.setSingleLine(true);
         password.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         final EditText confirmation = new EditText(this);
-        confirmation.setHint("再次输入备份口令");
+        confirmation.setHint(getString(R.string.menu_backup_password_hint_confirm));
         confirmation.setSingleLine(true);
         confirmation.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         LinearLayout fields = new LinearLayout(this);
@@ -14038,11 +14153,13 @@ public final class MainActivity extends Activity implements Runnable {
         fields.addView(password);
         if (exporting) fields.addView(confirmation);
         final AlertDialog dialog = new AlertDialog.Builder(this)
-                .setTitle(exporting ? "加密完整备份" : "解密完整备份")
-                .setMessage(exporting ? "包含书签、历史、标签、设置、脚本、过滤订阅和密码。离线页面及下载文件不包含在内。忘记口令将无法恢复。" :
-                        "恢复会替换当前浏览数据、脚本、设置和密码。AES-GCM 校验失败时不会应用备份。")
+                .setTitle(exporting ? getString(R.string.menu_backup_title_export)
+                        : getString(R.string.menu_backup_title_restore))
+                .setMessage(exporting ? getString(R.string.menu_backup_message_export)
+                        : getString(R.string.menu_backup_message_restore))
                 .setView(fields)
-                .setPositiveButton(exporting ? "加密导出" : "解密恢复", null)
+                .setPositiveButton(exporting ? getString(R.string.menu_backup_action_export)
+                        : getString(R.string.menu_backup_action_restore), null)
                 .setNegativeButton(getString(R.string.chrome_action_cancel), null).create();
         secureDialog(dialog);
         dialog.setOnShowListener(new DialogInterface.OnShowListener() {
@@ -14051,11 +14168,11 @@ public final class MainActivity extends Activity implements Runnable {
                     @Override public void onClick(View ignored) {
                         String first = password.getText().toString();
                         if (first.length() < 10 || first.length() > 256) {
-                            password.setError("备份口令需为 10–256 个字符");
+                            password.setError(getString(R.string.menu_backup_error_password_length));
                             return;
                         }
                         if (exporting && !first.equals(confirmation.getText().toString())) {
-                            confirmation.setError("两次输入的口令不一致");
+                            confirmation.setError(getString(R.string.menu_backup_error_password_mismatch));
                             return;
                         }
                         dialog.dismiss();
@@ -14069,7 +14186,7 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void createFullBackup(final Uri uri, final char[] password) {
-        toast("正在加密完整备份…");
+        toast(getString(R.string.menu_backup_toast_encrypting));
         services.passwords().exportJson(new PasswordVault.Callback<String>() {
             @Override public void onComplete(final String vaultJson, Exception error) {
                 if (error != null) {
@@ -14096,7 +14213,7 @@ public final class MainActivity extends Activity implements Runnable {
                             root.put("passwords", new JSONArray(vaultJson == null ? "[]" : vaultJson));
                             byte[] encoded = PortableBackupCodec.encrypt(root, password);
                             output = getContentResolver().openOutputStream(uri, "w");
-                            if (output == null) throw new IllegalStateException("无法打开目标文件");
+                            if (output == null) throw new IllegalStateException(getString(R.string.menu_backup_error_open_target));
                             output.write(encoded);
                             output.flush();
                         } catch (Exception e) { failure = e; }
@@ -14108,7 +14225,8 @@ public final class MainActivity extends Activity implements Runnable {
                         }
                         final Exception result = failure;
                         uiHandler.post(new Runnable() {
-                            @Override public void run() { toast(result == null ? "加密完整备份已导出" : "完整备份失败：" + safeMessage(result)); }
+                            @Override public void run() { toast(result == null ? getString(R.string.menu_backup_toast_full_exported)
+                                    : getString(R.string.menu_backup_toast_full_failed, safeMessage(result))); }
                         });
                     }
                 });
@@ -14174,7 +14292,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void restoreFullBackup(final Uri uri, final char[] password) {
         if (scriptExecutor == null || scriptExecutor.isShutdown()) return;
-        toast("正在验证并恢复完整备份…");
+        toast(getString(R.string.menu_backup_toast_restoring));
         executeTask(scriptExecutor, new Runnable() {
             @Override public void run() {
                 InputStream input = null;
@@ -14183,12 +14301,13 @@ public final class MainActivity extends Activity implements Runnable {
                 int bookmarks = 0;
                 try {
                     input = getContentResolver().openInputStream(uri);
-                    if (input == null) throw new IllegalStateException("无法打开备份文件");
-                    byte[] encoded = NetworkSecurity.readBounded(input, 20 * 1024 * 1024, "备份超过 20 MB");
+                    if (input == null) throw new IllegalStateException(getString(R.string.menu_backup_error_open_input));
+                    byte[] encoded = NetworkSecurity.readBounded(input, 20 * 1024 * 1024,
+                            getString(R.string.menu_backup_error_too_large_full));
                     input = null;
                     JSONObject root = PortableBackupCodec.decrypt(encoded, password);
                     if (!"median-portable-state".equals(root.optString("format")) || root.optInt("version", 0) != 1)
-                        throw new IllegalArgumentException("备份内容版本不受支持");
+                        throw new IllegalArgumentException(getString(R.string.menu_backup_error_unsupported_version));
                     JSONObject browser = root.getJSONObject("browser");
                     JSONObject sites = root.getJSONObject("sites");
                     JSONArray scripts = root.getJSONArray("scripts");
@@ -14196,7 +14315,7 @@ public final class MainActivity extends Activity implements Runnable {
                     JSONArray vault = root.getJSONArray("passwords");
                     JSONObject settings = root.getJSONObject("settings");
                     if (scripts.length() > 128 || filters.length() > 32 || vault.length() > 500)
-                        throw new IllegalArgumentException("备份条目超过安全限制");
+                        throw new IllegalArgumentException(getString(R.string.menu_backup_error_too_many_entries));
                     bookmarks = dataStore.importPortable(browser);
                     JSONObject folderState = root.optJSONObject("bookmarkFolders");
                     if (folderState != null) bookmarkFolders.importJson(folderState.toString());
@@ -14204,7 +14323,7 @@ public final class MainActivity extends Activity implements Runnable {
                     scriptStore.importJson(scripts.toString());
                     services.filters().importJson(filters.toString());
                     String custom = root.optString("customFilters", "");
-                    if (custom.length() > 256 * 1024) throw new IllegalArgumentException("自定义规则超过限制");
+                    if (custom.length() > 256 * 1024) throw new IllegalArgumentException(getString(R.string.menu_backup_error_custom_rules_too_large));
                     prefs.edit().putString("custom_filter_rules", custom).commit();
                     applySettingsSnapshot(settings);
                     passwords = vault.toString();
@@ -14220,10 +14339,10 @@ public final class MainActivity extends Activity implements Runnable {
                 final int bookmarkCount = bookmarks;
                 uiHandler.post(new Runnable() {
                     @Override public void run() {
-                        if (error != null) { toast("恢复失败：" + safeMessage(error)); return; }
+                        if (error != null) { toast(getString(R.string.menu_backup_toast_restore_failed, safeMessage(error))); return; }
                         services.passwords().importJson(vaultJson, new PasswordVault.Callback<Integer>() {
                             @Override public void onComplete(Integer count, Exception vaultError) {
-                                if (vaultError != null) { toast("其他数据已恢复，但密码恢复失败：" + safeMessage(vaultError)); return; }
+                                if (vaultError != null) { toast(getString(R.string.menu_backup_toast_vault_restore_failed, safeMessage(vaultError))); return; }
                                 finishFullRestore(bookmarkCount, count == null ? 0 : count.intValue());
                             }
                         });
@@ -14323,7 +14442,7 @@ public final class MainActivity extends Activity implements Runnable {
                 .putString("home_custom_html", restoredCustomHtml)
                 .putBoolean("home_custom_html_enabled", restoredCustomHtmlEnabled)
                 .putLong("home_custom_html_version", restoredCustomHtmlVersion);
-        if (!editor.commit()) throw new IllegalStateException("无法保存恢复设置");
+        if (!editor.commit()) throw new IllegalStateException(getString(R.string.menu_backup_error_settings_save_failed));
         searchEngines.replaceFromJson(restoredCustomEngines, restoredCustomSearch);
         if ("custom".equals(restoredSearch)) {
             List<SearchEngineStore.Engine> migrated = searchEngines.customEngines();
@@ -14354,7 +14473,7 @@ public final class MainActivity extends Activity implements Runnable {
         applyPerformanceMode();
         applyRestoredTabs();
         updateFilterSubscriptions(false);
-        toast("完整备份已恢复：" + bookmarks + " 个书签、" + passwords + " 个密码条目");
+        toast(getString(R.string.menu_backup_toast_restored, bookmarks, passwords));
     }
 
     private void applyRestoredTabs() {
@@ -14410,7 +14529,7 @@ public final class MainActivity extends Activity implements Runnable {
         super.onNewIntent(intent);
         setIntent(intent);
         if (isExternalHttpIntent(intent)) loadInput(intent.getData().toString());
-        else if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction())) toast("已拒绝非 HTTP(S) 外部地址");
+        else if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction())) toast(getString(R.string.chrome_toast_external_url_rejected));
         else if (intent != null && Intent.ACTION_MAIN.equals(intent.getAction()) &&
                 intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
                 !HomeOpenPolicy.KEEP_LAST.equals(homeOpenMode())) {
@@ -14468,7 +14587,7 @@ public final class MainActivity extends Activity implements Runnable {
             }
             String value = scanned == null ? "" : scanned.trim();
             if (value.length() > 16 * 1024) {
-                toast("二维码内容异常过长");
+                toast(getString(R.string.menu_qr_toast_payload_too_long));
                 if (webView != null && isQrScannerUrl(webView.getUrl())) showQrScannerPage();
             } else if (value.length() > 0) showQrResult(value);
             else if (webView != null && isQrScannerUrl(webView.getUrl())) showQrScannerPage();
@@ -14508,7 +14627,7 @@ public final class MainActivity extends Activity implements Runnable {
                 uiHandler.postDelayed(vaultLock, VAULT_UNLOCK_WINDOW_MS);
                 if (action != null) action.run();
             } else {
-                toast("密码库保持锁定");
+                toast(getString(R.string.menu_vault_toast_still_locked));
                 continueSettingsPanel(cancelAction);
             }
         }
