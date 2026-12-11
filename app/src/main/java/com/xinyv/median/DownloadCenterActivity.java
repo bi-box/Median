@@ -10,6 +10,7 @@ import android.app.Activity;
 import android.app.AlertDialog;
 import android.app.DownloadManager;
 import android.content.ClipData;
+import android.content.ContentResolver;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
@@ -45,6 +46,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 import android.webkit.CookieManager;
 
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -471,7 +473,7 @@ public final class DownloadCenterActivity extends Activity {
         final TextView telemetry;
         final TextView reason;
         final LinearLayout actions;
-        final Button[] actionButtons = new Button[3];
+        final Button[] actionButtons = new Button[4];
 
         TaskRow() {
             root = new LinearLayout(DownloadCenterActivity.this);
@@ -578,9 +580,15 @@ public final class DownloadCenterActivity extends Activity {
             showAction(row, slot++, getString(R.string.downloads_action_share), false, new View.OnClickListener() {
                 @Override public void onClick(View view) { openFile(item, true); }
             });
-            showAction(row, slot, getString(R.string.downloads_action_remove), false, new View.OnClickListener() {
+            showAction(row, slot++, getString(R.string.downloads_action_remove), false, new View.OnClickListener() {
                 @Override public void onClick(View view) { removeRecord(item); }
             });
+            final int deleteSlot = slot;
+            showAction(row, deleteSlot, getString(R.string.downloads_action_delete_file), false, new View.OnClickListener() {
+                @Override public void onClick(View view) { confirmDeleteFile(item); }
+            });
+            // 红字 + 红边（与失败原因同色）把「会毁数据」和只删记录的「移除」区分开。
+            styleDanger(row.actionButtons[deleteSlot]);
             return;
         }
         if (isActiveStatus(status)) {
@@ -682,6 +690,83 @@ public final class DownloadCenterActivity extends Activity {
         if (item.isAdaptive() && !DownloadStore.STATUS_COMPLETED.equals(status)) cancelSilently(item.id);
         store.remove(item.id);
         refreshData();
+    }
+
+    /**
+     * 「移除」只删记录，这个按钮会真删磁盘文件，所以先过一道带文件名的二次确认；确认后
+     * 先删文件、成功（或文件已不在）再删记录，删失败则保留记录让用户能重试。
+     */
+    private void confirmDeleteFile(final DownloadStore.Item original) {
+        DownloadStore.Item fresh = store.get(original.id);
+        final DownloadStore.Item item = fresh == null ? original : fresh;
+        final String name = item.filename.length() == 0 ? getString(R.string.downloads_item_untitled) : item.filename;
+        new AlertDialog.Builder(this, dark ? R.style.MedianAlertDialogDark : R.style.MedianAlertDialogLight)
+                .setTitle(getString(R.string.downloads_dialog_delete_file_title, name))
+                .setMessage(getString(R.string.downloads_dialog_delete_file_message, name))
+                .setPositiveButton(getString(R.string.downloads_action_delete_file), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) {
+                        String outcome = deleteDownloadedFile(item);
+                        if (outcome == null) return;
+                        store.remove(item.id);
+                        refreshData();
+                        toast(outcome);
+                    }
+                }).setNegativeButton(getString(R.string.chrome_action_cancel), null).show();
+    }
+
+    /**
+     * Deletes the bytes behind a finished record. Returns the toast text when the record may be
+     * dropped, or null when the delete failed (the record stays so the user can try again).
+     */
+    private String deleteDownloadedFile(DownloadStore.Item item) {
+        DownloadDeletePolicy.Action action = DownloadDeletePolicy.decide(item.isAdaptive(),
+                effectiveStatus(item), item.localUri, appDownloadsRoot());
+        try {
+            if (action == DownloadDeletePolicy.Action.DELETE_VIA_CONTENT_URI) return deleteContentUri(item.localUri);
+            if (action == DownloadDeletePolicy.Action.DELETE_VIA_FILE)
+                return deleteLocalFile(DownloadDeletePolicy.pathOf(item.localUri));
+            if (action == DownloadDeletePolicy.Action.DELETE_VIA_DOWNLOAD_MANAGER) return deleteSystemTask(item);
+            // 没有可删的位置（完成态但 URI 不可用）：字节已不可达，只清记录。
+            return getString(R.string.downloads_toast_file_missing_removed);
+        } catch (Exception error) {
+            toast(getString(R.string.downloads_toast_delete_failed, ErrorText.message(error, 80)));
+            return null;
+        }
+    }
+
+    private String deleteContentUri(String localUri) throws Exception {
+        Uri uri = Uri.parse(localUri);
+        ContentResolver resolver = getContentResolver();
+        if (resolver.delete(uri, null, null) > 0) return getString(R.string.downloads_toast_file_deleted);
+        // 自家 DownloadContentProvider 是只读桥（API 26–28 的应用目录落点，delete() 恒返回 0），
+        // 要删的其实是它背后的那个文件。
+        if (DownloadContentProvider.AUTHORITY.equals(uri.getAuthority())) {
+            String name = uri.getLastPathSegment();
+            if (name == null || name.length() == 0) return getString(R.string.downloads_toast_file_missing_removed);
+            return deleteLocalFile(new File(DownloadContentProvider.root(this), name).getAbsolutePath());
+        }
+        return getString(R.string.downloads_toast_file_missing_removed);
+    }
+
+    private String deleteLocalFile(String path) {
+        if (!DownloadDeletePolicy.isInsideDirectory(path, appDownloadsRoot()))
+            throw new SecurityException(getString(R.string.downloads_toast_file_missing));
+        File file = new File(path);
+        if (!file.exists()) return getString(R.string.downloads_toast_file_missing_removed);
+        if (!file.delete()) throw new IllegalStateException(file.getName());
+        return getString(R.string.downloads_toast_file_deleted);
+    }
+
+    private String deleteSystemTask(DownloadStore.Item item) {
+        DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+        if (manager == null) throw new IllegalStateException(getString(R.string.downloads_toast_file_missing));
+        // remove() 同时删掉系统记录和它下载到公共目录的文件。
+        return manager.remove(item.id) > 0 ? getString(R.string.downloads_toast_file_deleted)
+                : getString(R.string.downloads_toast_file_missing_removed);
+    }
+
+    private String appDownloadsRoot() {
+        return DownloadContentProvider.root(this).getAbsolutePath();
     }
 
     private void sendService(long id, String action, boolean foreground) {
@@ -1003,6 +1088,13 @@ public final class DownloadCenterActivity extends Activity {
         button.setTextColor(selected ? Color.WHITE : TEXT);
         button.setTypeface(Typeface.DEFAULT, selected ? Typeface.BOLD : Typeface.NORMAL);
         button.setBackground(rounded(selected ? PRIMARY : CARD, dp(11), selected ? PRIMARY : LINE, 1));
+    }
+
+    private void styleDanger(Button button) {
+        button.setBackgroundTintList(null);
+        button.setTextColor(RED);
+        button.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        button.setBackground(rounded(CARD, dp(11), RED, 1));
     }
 
     private TextView text(String value, int sp, int color, int gravity) {

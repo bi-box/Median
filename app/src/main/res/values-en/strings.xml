@@ -136,6 +136,7 @@
     <string name="downloads_action_cleanup">Clean up</string>
     <string name="downloads_action_copy_address">Copy download address</string>
     <string name="downloads_action_copy_url">Copy address</string>
+    <string name="downloads_action_delete_file">Delete</string>
     <string name="downloads_action_details">View details</string>
     <string name="downloads_action_directory">Folder</string>
     <string name="downloads_action_forget_record">Forget the Median record only</string>
@@ -179,6 +180,8 @@
     <string name="downloads_dialog_cleanup_delete_temp">, and incomplete temporary data will be deleted</string>
     <string name="downloads_dialog_cleanup_keep_files">, and downloaded files will be kept</string>
     <string name="downloads_dialog_cleanup_title">Clean up download history</string>
+    <string name="downloads_dialog_delete_file_message">The file "%1$s" will be permanently deleted from this device and cannot be recovered. Its download record is removed afterwards.</string>
+    <string name="downloads_dialog_delete_file_title">Delete "%1$s"?</string>
     <string name="downloads_dialog_install_message">Android requires you to allow Median to install apps from unknown sources first. Tap Open again after granting permission.</string>
     <string name="downloads_dialog_install_title">Allow APK install</string>
     <string name="downloads_directory_action_choose">Choose folder</string>
@@ -318,13 +321,16 @@
     <string name="downloads_toast_cancel_requested">Cancellation requested</string>
     <string name="downloads_toast_checksum_failed">Verification failed: %1$s</string>
     <string name="downloads_toast_cleaned">Cleaned %1$d records</string>
+    <string name="downloads_toast_delete_failed">Delete failed: %1$s</string>
     <string name="downloads_toast_duplicate_active">The same resource is already downloading</string>
     <string name="downloads_toast_duplicate_failed">The same address just failed; retry in the download center</string>
     <string name="downloads_toast_duplicate_paused">The same task is paused; resume it in the download center</string>
     <string name="downloads_toast_external_failed">Could not send the download link: %1$s</string>
     <string name="downloads_toast_external_gone">That external app is no longer available; choose a downloader again</string>
+    <string name="downloads_toast_file_deleted">File deleted</string>
     <string name="downloads_toast_file_missing">The file was moved, deleted or is not finished</string>
     <string name="downloads_toast_file_missing_or_removed">The file has not finished downloading or was removed</string>
+    <string name="downloads_toast_file_missing_removed">The file was already gone; the record was removed</string>
     <string name="downloads_toast_file_not_ready">The file has not finished downloading</string>
     <string name="downloads_toast_hashing">Computing SHA-256…</string>
     <string name="downloads_toast_http_only">Only valid HTTP(S) resources can be downloaded</string>
