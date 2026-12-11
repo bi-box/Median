@@ -3,14 +3,48 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# ---- 临时目录记账（r9/W9-S）---------------------------------------------------
+# 并行后临时目录从「1 个」变成「每个自测 1 个」，逐个写 `trap ... EXIT` 会互相覆盖（只剩最后一个生效），
+# 所以统一登记到一个数组，EXIT 时一次性清掉。find 对文件路径同样有效（SELFTEST_TIMINGS 也走这里）。
+CLEANUP_PATHS=()
+cleanup_paths() {
+  local p
+  for p in "${CLEANUP_PATHS[@]}"; do
+    [[ -n $p && -e $p ]] && find "$p" -depth -delete 2>/dev/null
+  done
+  return 0
+}
+trap cleanup_paths EXIT
+
 # ---- 模式（r8/W8-G 契约：PLAN-r8 §三.5）---------------------------------------
 # 默认 = 全套断言；--list = 只打印将运行的步骤（含每个 SelfTest 的覆盖入口）不跑断言；
 # --only <SelfTest> = 只编译+运行该自测（走下方通用路径）。未知参数 exit 2。
+# r9/W9-S：自动发现的那批自测改成**并行执行**（每个自测独立 mktemp -d、失败逐条聚合）；
+# 覆盖面与 `--list`/`--only` 语义逐字不变，并发度 `MAX_JOBS` 可覆盖（缺省 min(nproc,8)）。
 SELFTEST_SRC_DIR=app/src/main/java/com/xinyv/median
 MODE=run
 ONLY_SELFTEST=""
+SELFTEST_SELECT_DIR="${STATIC_CHECKS_SELECT_DIR:-}"
+CPUS=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
+[[ $CPUS =~ ^[1-9][0-9]*$ ]] || CPUS=4
+MAX_JOBS="${MAX_JOBS:-$(( CPUS < 8 ? CPUS : 8 ))}"
+if ! [[ $MAX_JOBS =~ ^[1-9][0-9]*$ ]]; then
+  echo "MAX_JOBS 必须是正整数（收到 MAX_JOBS=$MAX_JOBS）" >&2; exit 2
+fi
 selftests() {  # 全部自测名（不含 .java），按名排序
+  if [[ -n $SELFTEST_SELECT_DIR ]]; then  # 自证入口：只跑桩目录里的类（生产默认不走这条分支）
+    ls "$SELFTEST_SELECT_DIR"/*.java 2>/dev/null | xargs -r -n1 basename | sed 's/\.java$//' | sort
+    return
+  fi
   ls tools/tests/*SelfTest.java 2>/dev/null | xargs -r -n1 basename | sed 's/\.java$//' | sort
+}
+selftest_source_path() {  # $1=自测名 → 源码路径（生产= tools/tests/<名>.java；自证= 桩目录）
+  local name=$1
+  if [[ -f tools/tests/$name.java ]]; then echo "tools/tests/$name.java"; return 0; fi
+  if [[ -n $SELFTEST_SELECT_DIR && -f $SELFTEST_SELECT_DIR/$name.java ]]; then
+    echo "$SELFTEST_SELECT_DIR/$name.java"; return 0
+  fi
+  return 1
 }
 invoked_harnesses() {  # 本脚本转调的 node/bash 夹具（它们内部编译+运行某些 SelfTest）
   grep -oE '(^|[[:space:]])(node|bash)[[:space:]]+tools/tests/[A-Za-z0-9_.-]+' "$0" \
@@ -48,6 +82,14 @@ case "${1:-}" in
   *) echo "usage: tools/static_checks.sh [--list | --only <SelfTest>]" >&2; exit 2 ;;
 esac
 
+# r9/W9-S 自证入口（内部开关，生产默认不设）：STATIC_CHECKS_SELECT_DIR=<桩目录> 把「自动发现集合」
+# 换成该目录下的类，并只跑并行执行那一段 —— 让 tools/tests/static_checks_parallel_selftest.sh 断言的
+# 是**生产同一条并行路径**，不是自证脚本里另写一份并行逻辑。不设该变量时行为逐字不变。
+if [[ -n $SELFTEST_SELECT_DIR ]]; then
+  [[ -d $SELFTEST_SELECT_DIR ]] || { echo "STATIC_CHECKS_SELECT_DIR 不是目录：$SELFTEST_SELECT_DIR" >&2; exit 2; }
+  if [[ $MODE == run ]]; then MODE=selftests-only; fi
+fi
+
 # 依赖缺失要立刻说清楚：曾出现过在无 ripgrep 的环境里跑出 200 条
 # 「missing pattern」假红（ANDROID CI 曾因此失败却看不出是缺 rg）。
 for dep in rg python3; do
@@ -72,10 +114,10 @@ fail() {  # fail <ID> <说明>
 #   ② 编译失败就补上「测试源码里出现过的同包生产类」（MediaGateSelfTest 不满足同名规则）；
 #   ③ 还失败就补 android.jar + 由引用现生成的 R/BuildConfig（BookmarkFolderStoreSelfTest 这类
 #      依赖 Context/R 的纯逻辑类）。三层都失败才算 FAIL，不会静默跳过。
-selftest_inferred_sources() {  # $1=自测名：被引用的同包生产类（去注释 + 传递闭包，带上限）
-  python3 - "$1" "$SELFTEST_SRC_DIR" <<'PY'
+selftest_inferred_sources() {  # $1=自测名 $2=自测源码路径：被引用的同包生产类（去注释 + 传递闭包，带上限）
+  python3 - "$1" "$SELFTEST_SRC_DIR" "$2" <<'PY'
 import os, re, sys
-name, src_dir = sys.argv[1], sys.argv[2]
+name, src_dir, test_src = sys.argv[1], sys.argv[2], sys.argv[3]
 base = name[:-len("SelfTest")] if name.endswith("SelfTest") else name
 available = {f[:-5] for f in os.listdir(src_dir) if f.endswith(".java")}
 CAP = 40
@@ -97,7 +139,7 @@ def referenced(path):
 
 
 selected = {base} & available
-selected |= referenced(f"tools/tests/{name}.java")
+selected |= referenced(test_src)
 while True:
     added = set()
     for cls in sorted(selected):
@@ -144,16 +186,25 @@ lines.append("}")
     "}\n", encoding="utf-8")
 PY
 }
-run_selftest_generic() {  # $1=自测名（不含 .java）：编译+运行，带三层回退
-  local name=$1 base=${1%SelfTest}
-  local out="$TMP/selftest-$name" log="$TMP/selftest-$name.log"
+run_selftest_generic() {  # $1=自测名（不含 .java）：每个自测独占一个 mktemp -d，跑完即删（并行下互不覆盖）
+  local name=$1 dir rc=0
+  dir=$(mktemp -d) || { echo "FAIL  $name 建不了临时目录（mktemp -d）" >&2; return 1; }
+  run_selftest_generic_in "$dir" "$name" || rc=$?
+  find "$dir" -depth -delete 2>/dev/null || true
+  return $rc
+}
+run_selftest_generic_in() {  # $1=本次调用独占的临时目录 $2=自测名（不含 .java）：编译+运行，带三层回退
+  local dir=$1 name=$2 base=${2%SelfTest}
+  local out="$dir/selftest" log="$dir/selftest.log"
   local -a srcs=() extra=() args=() stubs=()
   local android_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
   local android_jar="$android_sdk/platforms/android-36/android.jar"
+  local test_src
+  test_src=$(selftest_source_path "$name") || { echo "FAIL  $name 找不到自测源码（tools/tests/$name.java 不存在）" >&2; return 1; }
   mkdir -p "$out"
   [[ -f $SELFTEST_SRC_DIR/$base.java ]] && srcs+=("$SELFTEST_SRC_DIR/$base.java")
-  mapfile -t extra < <(selftest_inferred_sources "$name")
-  local compile_set=("${srcs[@]}" "${extra[@]}" "tools/tests/$name.java")
+  mapfile -t extra < <(selftest_inferred_sources "$name" "$test_src")
+  local compile_set=("${srcs[@]}" "${extra[@]}" "$test_src")
   case $name in
     DownloadFileTypesSelfTest)
       # 唯一带参数的通用自测：要一个真 APK 验「.bin 内容其实是 APK 会改名 .apk」
@@ -163,11 +214,11 @@ run_selftest_generic() {  # $1=自测名（不含 .java）：编译+运行，带
         return 0
       fi ;;
   esac
-  if javac -encoding UTF-8 --release 17 -d "$out" "${srcs[@]}" "tools/tests/$name.java" 2>"$log"; then :
+  if javac -encoding UTF-8 --release 17 -d "$out" "${srcs[@]}" "$test_src" 2>"$log"; then :
   elif javac -encoding UTF-8 --release 17 -d "$out" "${compile_set[@]}" 2>"$log"; then :
   elif [[ -f $android_jar ]] \
-       && write_android_stubs "$TMP/stubs-$name" "${compile_set[@]}" \
-       && mapfile -t stubs < <(ls "$TMP/stubs-$name/com/xinyv/median"/*.java) \
+       && write_android_stubs "$dir/stubs" "${compile_set[@]}" \
+       && mapfile -t stubs < <(ls "$dir/stubs/com/xinyv/median"/*.java) \
        && javac -encoding UTF-8 --release 17 -cp "$android_jar" -d "$out" \
             "${stubs[@]}" "${compile_set[@]}" 2>"$log"; then :
   else
@@ -194,21 +245,68 @@ run_selftest_generic() {  # $1=自测名（不含 .java）：编译+运行，带
 # `--list` 说「耗时未知」并告诉你重跑一次，不编一个数字。
 SELFTEST_TIMINGS=${STATIC_CHECKS_TIMINGS:-/tmp/static_checks-timings.tsv}
 
-discover_selftests() {  # 跑所有「没有手写块、也没有 node/bash 夹具覆盖」的自测
-  local name runner failed=0 tic tac ms
-  : > "$SELFTEST_TIMINGS"
+# r9/W9-S：并行只改执行方式，不改覆盖面 ——
+#   ① 集合还是「没有手写块、也没有 node/bash 夹具覆盖」那一批（selftests() 的 61/62 个里选出来的）；
+#   ② 每个自测跑在自己的 mktemp -d 里（run_selftest_generic 自己建/自己删），并行时 javac -d 不会互相覆盖；
+#   ③ 失败逐条收集 + 最后一条 SELFTEST-AUTO 聚合，任一条失败整体非 0（不是 wait 完就 echo ok）；
+#   ④ 并发度 MAX_JOBS 可覆盖，缺省 min(nproc,8)。
+autodiscovered_selftests() {  # 每行一个自测名；已知失效的当场打印 SKIP 并排除（必须走 stderr：stdout 是名单）
+  local name runner broken
   while read -r name; do
+    [[ -n $name ]] || continue
     runner=$(selftest_runner "$name")
     [[ $runner == auto* ]] || continue
     broken=$(selftest_known_broken "$name")
-    if [[ -n $broken ]]; then echo "SKIP  $name 已知失效：$broken"; continue; fi
-    tic=$(date +%s%N)
-    run_selftest_generic "$name" || failed=$((failed + 1))
-    tac=$(date +%s%N)
-    ms=$(( (tac - tic) / 1000000 ))
-    printf '%s\t%d\n' "$name" "$ms" >> "$SELFTEST_TIMINGS"
+    if [[ -n $broken ]]; then echo "SKIP  $name 已知失效：$broken" >&2; continue; fi
+    echo "$name"
   done <<< "$(selftests)"
-  [[ $failed -eq 0 ]] || fail "SELFTEST-AUTO" "$failed 个自动发现的自测失败（新增夹具不接线也会跑：这条失败不是「没接线」而是真红）"
+}
+ms_to_s() {  # $1=毫秒 → 一位小数的秒
+  awk -v m="$1" 'BEGIN{printf "%.1f", m/1000}'
+}
+discover_selftests() {  # 并行跑全部自动发现的自测（并发度打印一行；万一失败聚合后再退 1）
+  local -a names=()
+  local total name rc ms failed=0 pending=0 wall_ms tic tac total_ms=0 slowest_ms=0 slowest="-"
+  local results
+  mapfile -t names < <(autodiscovered_selftests)
+  total=${#names[@]}
+  : > "$SELFTEST_TIMINGS"
+  if [[ $total -eq 0 ]]; then
+    echo "== 自动发现自测：0 个（全部由手写块 / node-bash 夹具覆盖）"
+    return 0
+  fi
+  echo "== 自动发现自测并行执行：并发度 MAX_JOBS=$MAX_JOBS（nproc=$CPUS，缺省上限 8；MAX_JOBS 可覆盖），本批 $total 个"
+  results=$(mktemp -d)
+  CLEANUP_PATHS+=("$results")
+  tic=$(date +%s%N)
+  for name in "${names[@]}"; do
+    (
+      set +e
+      job_tic=$(date +%s%N)
+      run_selftest_generic "$name" >"$results/$name.out" 2>&1
+      job_rc=$?
+      job_tac=$(date +%s%N)
+      printf '%s\n' "$job_rc" >"$results/$name.rc"
+      printf '%s\n' "$(( (job_tac - job_tic) / 1000000 ))" >"$results/$name.ms"
+    ) </dev/null &
+    pending=$((pending + 1))
+    if [[ $pending -ge $MAX_JOBS ]]; then wait -n || true; pending=$((pending - 1)); fi
+  done
+  wait || true
+  tac=$(date +%s%N)
+  wall_ms=$(( (tac - tic) / 1000000 ))
+  # 汇总按名单顺序输出（并行完成顺序不可重现；失败行保持 `FAIL  <名> ...` 形态，gate 靠它判红）
+  for name in "${names[@]}"; do
+    rc=$(cat "$results/$name.rc" 2>/dev/null || echo 1)
+    ms=$(cat "$results/$name.ms" 2>/dev/null || echo 0)
+    [[ $rc == 0 ]] || failed=$((failed + 1))
+    printf '%s\t%s\n' "$name" "$ms" >> "$SELFTEST_TIMINGS"
+    total_ms=$((total_ms + ms))
+    if [[ $ms -gt $slowest_ms ]]; then slowest_ms=$ms; slowest=$name; fi
+    if [[ $rc == 0 ]]; then cat "$results/$name.out"; else cat "$results/$name.out" >&2; fi
+  done
+  echo "== 自动发现耗时汇总：$total 个 / 并发度 $MAX_JOBS / 墙钟 $(ms_to_s "$wall_ms") s（逐个耗时合计 $(ms_to_s "$total_ms") s，最慢 $slowest $(ms_to_s "$slowest_ms") s，省下 $(awk -v w="$wall_ms" -v t="$total_ms" 'BEGIN{printf "%.1f", (w > 0 ? t/w : 0)}')×）"
+  [[ $failed -eq 0 ]] || fail "SELFTEST-AUTO" "$failed/$total 个自动发现的自测失败（逐条见上方 FAIL 行；新增夹具不接线也会跑：这条失败不是「没接线」而是真红）"
 }
 
 if [[ $MODE == list ]]; then
@@ -242,10 +340,18 @@ if [[ $MODE == list ]]; then
   exit 0
 fi
 
+# 自证专用（内部）：STATIC_CHECKS_SELECT_DIR 已把自动发现集合换成桩目录，这里只跑并行执行那段。
+# 放在函数定义之后（run_selftest_generic / discover_selftests 已就位），且在用本脚本其它固定步骤前面 ——
+# 自证要测的就是并行路径本身，不是又一个 40 s 的全量跑。
+if [[ $MODE == selftests-only ]]; then
+  SELFTEST_TIMINGS="$(mktemp)"
+  CLEANUP_PATHS+=("$SELFTEST_TIMINGS")
+  discover_selftests
+  exit 0
+fi
+
 if [[ $MODE == only ]]; then
-  TMP_ONLY="$(mktemp -d)"
-  trap 'find "$TMP_ONLY" -depth -delete' EXIT
-  TMP=$TMP_ONLY
+  # 真单点：只编译+运行这一个自测（它用自己的 mktemp -d，不碰别的自测，也不进并行池）。
   run_selftest_generic "$ONLY_SELFTEST" || exit 1
   exit 0
 fi
@@ -819,7 +925,7 @@ node --check tools/tests/homepage_behavior_test.js
 sh -n gradlew
 
 TMP="$(mktemp -d)"
-trap 'find "$TMP" -depth -delete' EXIT
+CLEANUP_PATHS+=("$TMP")
 javac -encoding UTF-8 --release 17 -d "$TMP" \
   app/src/main/java/com/xinyv/median/UiText.java \
   tools/tests/UiTextSelfTest.java
