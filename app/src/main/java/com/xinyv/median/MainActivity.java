@@ -9253,7 +9253,8 @@ public final class MainActivity extends Activity implements Runnable {
         if ("network".equals(target)) { showBrowsingSettings(); return; }
         if ("downloads".equals(target)) { showDownloadSettings(); return; }
         if ("theme".equals(target)) { cycleThemeMode(); showBrowserSettings(); return; }
-        showPrivacyDataSettings();
+        if ("privacy".equals(target)) { showPrivacyDataSettings(); return; }
+        // 新 target 忘写分支时**不许**静默落到隐私页（那是别的入口）：什么都不做，由门禁 S10/S13 抓。
     }
 
     private void showBrowsingSettings() {
