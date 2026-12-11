@@ -1,0 +1,1 @@
+2.8.0: A failed download that receives a stale "Cancel" from the notification shade no longer has its failure banner rewritten to "Cancelled" - the partial bytes are cleaned up and the failure reason stays. Also verified: returning from an error page on Android 8/9, and the download centre's four-button row at 360 dp.
