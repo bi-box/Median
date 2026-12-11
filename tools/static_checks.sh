@@ -188,14 +188,25 @@ run_selftest_generic() {  # $1=自测名（不含 .java）：编译+运行，带
   fi
 }
 
+# 自测耗时账（r8 批2 T8）：每次真跑把每个自动发现自测的耗时（毫秒）记到这张表，
+# `--list` 再按它标出「占自动发现总耗时多少 / ≥5 s 的慢自测」。为什么落盘：算 S12 auto 的真实成本时
+# 要能区分「夹具慢」与「夹具多」，而只打印总数看不出是哪几条。文件缺失（新机器/清了 /tmp）时
+# `--list` 说「耗时未知」并告诉你重跑一次，不编一个数字。
+SELFTEST_TIMINGS=${STATIC_CHECKS_TIMINGS:-/tmp/static_checks-timings.tsv}
+
 discover_selftests() {  # 跑所有「没有手写块、也没有 node/bash 夹具覆盖」的自测
-  local name runner failed=0
+  local name runner failed=0 tic tac ms
+  : > "$SELFTEST_TIMINGS"
   while read -r name; do
     runner=$(selftest_runner "$name")
     [[ $runner == auto* ]] || continue
     broken=$(selftest_known_broken "$name")
     if [[ -n $broken ]]; then echo "SKIP  $name 已知失效：$broken"; continue; fi
+    tic=$(date +%s%N)
     run_selftest_generic "$name" || failed=$((failed + 1))
+    tac=$(date +%s%N)
+    ms=$(( (tac - tic) / 1000000 ))
+    printf '%s\t%d\n' "$name" "$ms" >> "$SELFTEST_TIMINGS"
   done <<< "$(selftests)"
   [[ $failed -eq 0 ]] || fail "SELFTEST-AUTO" "$failed 个自动发现的自测失败（新增夹具不接线也会跑：这条失败不是「没接线」而是真红）"
 }
@@ -203,8 +214,31 @@ discover_selftests() {  # 跑所有「没有手写块、也没有 node/bash 夹�
 if [[ $MODE == list ]]; then
   echo "== static_checks 步骤清单（$(date -Is)）=="
   echo "固定步骤: java_syntax_sanity / AndroidManifest+XML parse / 14 个 node 行为夹具 / GUARD-01..37 / APPBUILD / MAINACTIVITY / 手写 javac+java 块"
-  while read -r name; do printf 'SelfTest %-42s → %s\n' "$name" "$(selftest_runner "$name")"; done <<< "$(selftests)"
+  # 上次真跑的耗时（毫秒）：只有 auto 路径会写（手写块 / node 夹具在固定步骤里，无法逐个归因）
+  declare -A _ms=()
+  _total=0; _slow=0
+  if [[ -f $SELFTEST_TIMINGS ]]; then
+    while IFS=$'\t' read -r _n _m; do
+      [[ -n ${_n:-} && -n ${_m:-} ]] || continue
+      _ms[$_n]=$_m; _total=$((_total + _m))
+      [[ $_m -ge 5000 ]] && _slow=$((_slow + 1))
+    done < "$SELFTEST_TIMINGS"
+  fi
+  while read -r name; do
+    if [[ -n ${_ms[$name]:-} ]]; then
+      note=$(awk -v m="${_ms[$name]}" -v tot="$_total" 'BEGIN{printf "%.1f s / %.0f%%", m/1000, (tot > 0 ? 100*m/tot : 0)}')
+      [[ ${_ms[$name]} -ge 5000 ]] && note="$note ⚠慢"
+    else
+      note="耗时未知（auto 上次没跑：rm $SELFTEST_TIMINGS 后再跑一次）"
+    fi
+    printf 'SelfTest %-42s %-24s → %s\n' "$name" "[$note]" "$(selftest_runner "$name")"
+  done <<< "$(selftests)"
   echo "---- SelfTest 总数 $(selftests | wc -l) ----"
+  if [[ $_total -gt 0 ]]; then
+    echo "---- 上次自动发现耗时合计 $(awk -v t="$_total" 'BEGIN{printf "%.1f", t/1000}') s（≥5 s 的慢自测 $_slow 个；手写块/node 夹具不含在内）----"
+  else
+    echo "---- 上次自动发现耗时：无记录（$SELFTEST_TIMINGS 不存在或被清空）----"
+  fi
   exit 0
 fi
 
