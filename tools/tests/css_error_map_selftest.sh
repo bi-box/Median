@@ -2,7 +2,7 @@
 # check_css_error_map.py 的自证（gate-r8 S6c）：判据必须「注入坏值即红、复原即绿」。
 #
 # 6 条：
-#   1 真实源码基线 → 绿（7/7/0）
+#   1 真实源码基线 → 绿（只判关系：mapped == constants 且 unmapped == 0，不锁常量数）
 #   2 注入 `ERROR_PROBE` 常量但不接线 → 必红，且红的原因必须点名 ERROR_PROBE
 #   3 把 `ERROR_PROBE` 三层接线补全 → 绿（证明第 2 条红的是「漏映射」，不是「多了个常量」）
 #   4 删 `TEXT_STYLE_TAG` 的显式分支 → 必红（不许靠 default 兜底顶替一个具体原因）
@@ -48,14 +48,23 @@ run() { # run [期望的失败原因（空=期望绿）]
 pass=0
 ok() { echo "ok   [$1] $2"; pass=$((pass + 1)); }
 
-# 1 基线：真实源码必须绿，摘要行形状是 gate-r8 S6a 的取数口径
+# 1 基线：真实源码必须绿。摘要行只判**关系**，不锁常量数（V9 P2-4：合法新增一个已接线
+#   ERROR_ 常量不许让这条自证红；把真实摘要行钉成字面量就是假阳性）。
 restore
+# 从真实源码取计数（不是写死的数），供第 3 步证明「计数变了也不红」。
+base_constants=$(python3 tools/check_css_error_map.py --check \
+        --css "$WORK/CustomHomeCss.java" --controller "$WORK/HomeCustomizationController.java" \
+        --strings "$WORK/values.xml" --strings-en "$WORK/values-en.xml" | tail -1 | sed -nE 's/^CSS error map: ([0-9]+) .*/\1/p')
 out=$(python3 tools/check_css_error_map.py --check \
         --css "$WORK/CustomHomeCss.java" --controller "$WORK/HomeCustomizationController.java" \
         --strings "$WORK/values.xml" --strings-en "$WORK/values-en.xml")
-[[ $(tail -1 <<<"$out") == "CSS error map: 7 constants / 7 mapped / 0 unmapped" ]] \
-  || { echo "FAIL 摘要行不是「CSS error map: 7 constants / 7 mapped / 0 unmapped」：$out" >&2; exit 1; }
-ok baseline "真实源码基线绿（$(tail -1 <<<"$out")）"
+sum=$(tail -1 <<<"$out")
+[[ $sum =~ ^CSS\ error\ map:\ ([0-9]+)\ constants\ /\ ([0-9]+)\ mapped\ /\ ([0-9]+)\ unmapped$ ]] \
+  || { echo "FAIL 摘要行形状不是「CSS error map: N constants / N mapped / 0 unmapped」：$sum" >&2; exit 1; }
+[[ ${BASH_REMATCH[1]} -eq ${BASH_REMATCH[2]} && ${BASH_REMATCH[3]} -eq 0 && ${BASH_REMATCH[1]} -gt 0 ]] \
+  || { echo "FAIL 基线关系不成立（要求 mapped == constants 且 unmapped == 0）：$sum" >&2; exit 1; }
+[[ ${base_constants:-0} -gt 0 ]] || { echo "FAIL 取不到常量计数：$sum" >&2; exit 1; }
+ok baseline "真实源码基线绿，关系成立（$sum）"
 
 # 2 注入未接线的 ERROR_PROBE → 必红（这就是「将来加码忘映射」的形态）
 restore
@@ -87,7 +96,16 @@ assert anchor in body, '夹具锚点缺失：TEXT_LEGACY_BEHAVIOR 分支'
 open(ctrl, 'w', encoding='utf-8').write(body.replace(
     anchor, anchor + '            case CustomHomeCss.TEXT_PROBE: return activity.getString(R.string.settings_home_css_error_probe);\n'))
 PY
-run "" && ok probe-wired "ERROR_PROBE 三层接线补全 → 绿（判据只看一致性，不锁常量数）"
+run "" && {
+  sum3=$(python3 tools/check_css_error_map.py --check \
+          --css "$WORK/CustomHomeCss.java" --controller "$WORK/HomeCustomizationController.java" \
+          --strings "$WORK/values.xml" --strings-en "$WORK/values-en.xml" | tail -1)
+  n3=$(sed -nE 's/^CSS error map: ([0-9]+) .*/\1/p' <<<"$sum3")
+  # 计数确实变大了（$base_constants → n3）且判据仍绿：说明基线的是一条关系，不是个数。
+  [[ ${n3:-0} -eq $((base_constants + 1)) ]] \
+    || { echo "FAIL 接线后常量计数未变（期望 $((base_constants + 1))）：$sum3" >&2; exit 1; }
+  ok probe-wired "ERROR_PROBE 三层接线补全 → 绿（计数 $base_constants → $n3，判据只看关系不锁个数）"
+}
 
 # 4 删 TEXT_STYLE_TAG 的显式分支 → 必红（不许靠 default 顶替一个具体原因）
 restore

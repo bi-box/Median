@@ -2,7 +2,8 @@
 # check_alert_dialog_theme.py 的自证（gate-r8 S12b）：判据必须「注入坏值即红、复原即绿」。
 #
 # 6 条：
-#   1 真实源码基线 → 绿，摘要行是 gate-r8 S12a 的取数口径（3 files / 8 builders / 0 unthemed）
+#   1 真实源码基线 → 绿（只判关系：unthemed == 0 且 builders >= files，不锁文件/Builder 条数）
+#   1b 合法新增一个**带主题**的 Builder → 仍绿（V9 P2-3：正确的新弹窗不许被判红），共 7 条
 #   2 把 pin 清单里的 DownloadDirectory 的 Builder 主题实参去掉 → 必红，且点名该文件
 #   3 把自动发现出来的 DownloadCenterActivity 的 Builder 主题实参去掉 → 必红（自动发现那条腿也有牙）
 #   4 pin 清单里的文件被删/改名 → 必红（清单与源码脱节时判据不许空跑成绿）
@@ -43,12 +44,35 @@ run() { # run [期望的失败原因（空=期望绿）]
 pass=0
 ok() { echo "ok   [$1] $2"; pass=$((pass + 1)); }
 
-# 1 基线：真实源码绿，摘要行形状由 gate-r8 S12a 取数
+# 1 基线：真实源码绿。摘要行只判**关系**，不锁文件/Builder 条数（V9 P2-3：合法新增一个带主题的
+#   Builder 不许让这条自证红；把真实摘要行钉成字面量就是假阳性）。
 restore
-out=$(run "")
-[[ $(tail -1 <<<"$out") == "AlertDialog theme: 3 files / 8 builders / 0 unthemed" ]] \
-  || { echo "FAIL 摘要行不是「AlertDialog theme: 3 files / 8 builders / 0 unthemed」：$out" >&2; exit 1; }
-ok baseline "真实源码基线绿（$(tail -1 <<<"$out")）"
+sum=$(run "" | tail -1)
+[[ $sum =~ ^AlertDialog\ theme:\ ([0-9]+)\ files\ /\ ([0-9]+)\ builders\ /\ ([0-9]+)\ unthemed$ ]] \
+  || { echo "FAIL 摘要行形状不是「AlertDialog theme: N files / N builders / 0 unthemed」：$sum" >&2; exit 1; }
+base_files=${BASH_REMATCH[1]}; base_builders=${BASH_REMATCH[2]}
+[[ ${BASH_REMATCH[3]} -eq 0 && ${base_files:-0} -gt 0 && ${base_builders:-0} -ge ${base_files:-0} ]] \
+  || { echo "FAIL 基线关系不成立（要求 unthemed == 0 且 builders >= files）：$sum" >&2; exit 1; }
+ok baseline "真实源码基线绿，关系成立（$sum）"
+
+# 1b 合法新增一个带主题的 Builder → 仍绿（自证基线的是一条关系，不是个数）
+restore
+python3 - "$WORK/$DCA" <<'PY'
+import sys
+p = sys.argv[1]
+text = open(p, encoding='utf-8').read()
+anchor = '    @Override protected void onCreate('
+assert anchor in text, '夹具锚点缺失：DownloadCenterActivity 的 onCreate'
+probe = ('    void probeThemed() { new AlertDialog.Builder(this, dark ? R.style.MedianAlertDialogDark'
+         ' : R.style.MedianAlertDialogLight).setTitle("probe").show(); }\n')
+open(p, 'w', encoding='utf-8').write(text.replace(anchor, probe + anchor, 1))
+PY
+sum1b=$(run "" | tail -1)
+[[ $sum1b =~ ^AlertDialog\ theme:\ ([0-9]+)\ files\ /\ ([0-9]+)\ builders\ /\ ([0-9]+)\ unthemed$ ]] \
+  || { echo "FAIL 新增带主题 Builder 后摘要行形状变了：$sum1b" >&2; exit 1; }
+[[ ${BASH_REMATCH[2]} -eq $((base_builders + 1)) && ${BASH_REMATCH[3]} -eq 0 ]] \
+  || { echo "FAIL 新增带主题 Builder 应仍绿且计数 +1（$base_builders → $((base_builders + 1))）：$sum1b" >&2; exit 1; }
+ok new-themed "合法新增一个带主题 Builder → 仍绿（Builder $base_builders → ${BASH_REMATCH[2]}，不锁个数）"
 
 # 2 pin 清单里的 DownloadDirectory 去主题 → 必红（这就是 r7 交付时漏掉的那一处）
 restore
@@ -100,4 +124,4 @@ restore
 out=$(run "")
 ok restored "复原 → 绿（$(tail -1 <<<"$out")）"
 
-echo "alert-dialog-theme checker passed ($pass/6 条自证全绿）"
+echo "alert-dialog-theme checker passed ($pass/7 条自证全绿）"
