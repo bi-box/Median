@@ -12944,6 +12944,7 @@ public final class MainActivity extends Activity implements Runnable {
                         if (dataStore != null) dataStore.clearHistory();
                         clearConnectionHints();
                         services.downloads().clear();
+                        if (favicons != null) favicons.clear();
                         if (siteSettingsStore != null) siteSettingsStore.clearAll();
                         appliedSiteSettings.clear();
                         for (BrowserTab tab : tabs) if (tab.liveView != null) applySiteSettings(tab.liveView, pageHostFor(tab.liveView));
@@ -12988,6 +12989,7 @@ public final class MainActivity extends Activity implements Runnable {
         if (dataStore != null) dataStore.clearHistory();
         if (dataStore != null) dataStore.clearSession();
         if (siteSettingsStore != null) siteSettingsStore.clearAll();
+        if (favicons != null) favicons.clear();
         try { GeolocationPermissions.getInstance().clearAll(); } catch (RuntimeException e) {
             if (BuildConfig.DEBUG) Log.w(TAG, "退出时清理地理位置授权失败", e);
         }

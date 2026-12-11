@@ -70,3 +70,4 @@ app/src/main/java/com/xinyv/median/SearchEngineStore.java:/^自定义$/  # 自�
 app/src/main/java/com/xinyv/median/UserScriptStore.java:/^脚本内容|^脚本备份|^不是有效|^用户脚本元数据/  # 入库/导入校验的 6 条异常文案（脚本内容无效/为空、脚本备份为空/损坏、不是有效的 UserScript、元数据过长）：tools/tests/userscript_js_syntax_test.sh 用最小 android 存根（无 R、Context 无 getApplicationContext）直接编译本类生成真实 JS 载荷，外置会让该夹具编不过，而 tools/tests/** 不在本批面；需 L0 先给夹具补 R/getString 桩（同 M4 的 AdBlockStartupBehaviorHarness 先例），转 r8
 app/src/main/java/com/xinyv/median/UserScriptStore.java:/^未命名脚本$/  # 脚本 @name 缺省名，写进持久化 JSON（parseUserScript/decodeCache 两处默认值）且是静态嵌套类 Script 的字段初值（无 Context）；同「自定义」理由
 app/src/main/java/com/xinyv/median/OfflinePageStore.java:/^离线页面$/  # 离线条目缺省标题（load() 的 optString 默认值），随条目写入 prefs；资源化会把语言固化进已存条目
+app/src/main/java/com/xinyv/median/FaviconStore.java:/^(修剪|删除)\sfavicon\s缓存/  # 仅 logcat：put() 修剪缓存与 clear() 删目录两处 catch 里的 Log.w(TAG, …)，BuildConfig.DEBUG 才写；不是 UI 文案（FaviconStore 只有 Context.getFilesDir，没有 getString）

@@ -8,6 +8,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.os.SystemClock;
 import android.util.AtomicFile;
+import android.util.Log;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -16,17 +17,27 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
+import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 /** Tiny persistent favicon cache populated from WebView and a bounded lazy HTTPS fallback. */
 final class FaviconStore {
+    private static final String TAG = "FaviconStore";
     private static final int MAX_ICON_BYTES = 64 * 1024;
     private static final int MAX_ICON_DIMENSION = 64;
+    /** 目录里最多留几张图标；超出按 LRU 淘汰（隐私面：缓存多少站点就有多少访问痕迹落盘）。 */
+    static final int MAX_STORED_ICONS = 200;
+    /** 目录总量上限；单图 ≤ 64 KB ⇒ 200 张最多约 12.8 MB，总量上限是更强的那条闸。 */
+    static final long MAX_TOTAL_BYTES = 4L * 1024L * 1024L;
     /** 失败过的站点在进程内冷却，避免每一次主页重绘都重试同一批死链。 */
     private static final long FAILURE_BACKOFF_MS = 30L * 60L * 1000L;
     private static final int CONNECT_TIMEOUT_MS = 1500;
@@ -42,7 +53,12 @@ final class FaviconStore {
 
     FaviconStore(Context context) {
         // Favicons are tiny and user-visible; cacheDir can be evicted between launches.
-        directory = new File(context.getFilesDir(), "favicons");
+        this(new File(context.getFilesDir(), "favicons"));
+    }
+
+    /** 直接指定目录：只为离线自测 clear()/修剪用（Android 侧走上面的 Context 构造器）。 */
+    FaviconStore(File directory) {
+        this.directory = directory;
     }
 
     boolean put(String host, Bitmap icon) {
@@ -72,6 +88,12 @@ final class FaviconStore {
             }
             atomic.finishWrite(output);
             output = null;
+            // 修剪失败（目录不可读、删不动）不影响 put 的返回值：图标已经落盘可用。
+            try {
+                trimToLimits();
+            } catch (RuntimeException ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "修剪 favicon 缓存失败", ignored);
+            }
             return true;
         } catch (Exception ignored) {
             if (atomic != null && output != null) atomic.failWrite(output);
@@ -79,6 +101,15 @@ final class FaviconStore {
             if (source != icon) source.recycle();
         }
         return false;
+    }
+
+    /**
+     * 删掉整个 favicons/ 目录：两条「清理浏览器数据」路径（清除数据对话框 / 退出清理）共用。
+     * 目录本来不存在、或个别文件删不掉时也照样返回（幂等，绝不因为一个删不掉的文件卡住清理）。
+     */
+    void clear() {
+        deleteTree(directory);
+        synchronized (failedAtByHost) { failedAtByHost.clear(); }
     }
 
     InputStream open(String host) {
@@ -185,6 +216,90 @@ final class FaviconStore {
             return FETCH_ABSENT;
         } finally {
             if (connection != null) connection.disconnect();
+        }
+    }
+
+    /** 淘汰决策的输入项：文件名、字节数、最后修改时间。不依赖 Android/文件系统。 */
+    static final class IconEntry {
+        final String name;
+        final long bytes;
+        final long lastModified;
+
+        IconEntry(String name, long bytes, long lastModified) {
+            this.name = name == null ? "" : name;
+            this.bytes = bytes;
+            this.lastModified = lastModified;
+        }
+    }
+
+    /**
+     * 双上限淘汰计划（纯函数）：LRU 口径 = lastModified 最旧优先；同 mtime 按文件名升序，保证结果可复现。
+     * 返回要删除的文件名，按「先删谁」排序；空列表 = 不需要修剪。
+     */
+    static List<String> evictionPlan(List<IconEntry> entries, int maxIcons, long maxTotalBytes) {
+        List<String> plan = new ArrayList<String>();
+        if (entries == null || entries.isEmpty()) return plan;
+        List<IconEntry> ordered = new ArrayList<IconEntry>(entries);
+        Collections.sort(ordered, new Comparator<IconEntry>() {
+            @Override public int compare(IconEntry left, IconEntry right) {
+                if (left.lastModified != right.lastModified) {
+                    return left.lastModified < right.lastModified ? -1 : 1;
+                }
+                return left.name.compareTo(right.name);
+            }
+        });
+        long total = 0L;
+        for (IconEntry entry : ordered) total += Math.max(0L, entry.bytes);
+        int count = ordered.size();
+        for (IconEntry entry : ordered) {
+            if (count <= maxIcons && total <= maxTotalBytes) break;
+            plan.add(entry.name);
+            count--;
+            total -= Math.max(0L, entry.bytes);
+        }
+        return plan;
+    }
+
+    /** 按双上限修剪落盘目录；被淘汰的 key 同步从进程内失败冷却表里移除。 */
+    private void trimToLimits() {
+        File[] files = directory.listFiles();
+        if (files == null || files.length == 0) return;
+        List<IconEntry> entries = new ArrayList<IconEntry>();
+        for (File file : files) {
+            if (file == null || !file.isFile() || !file.getName().endsWith(".png")) continue;
+            entries.add(new IconEntry(file.getName(), file.length(), file.lastModified()));
+        }
+        List<String> plan = evictionPlan(entries, MAX_STORED_ICONS, MAX_TOTAL_BYTES);
+        if (plan.isEmpty()) return;
+        Set<String> evicted = new HashSet<String>();
+        for (String name : plan) {
+            File target = new File(directory, name);
+            if (target.delete() || !target.exists()) evicted.add(name);
+        }
+        forgetFailures(evicted);
+    }
+
+    private void forgetFailures(Set<String> evictedFileNames) {
+        if (evictedFileNames.isEmpty()) return;
+        synchronized (failedAtByHost) {
+            Iterator<String> hosts = failedAtByHost.keySet().iterator();
+            while (hosts.hasNext()) {
+                String host = hosts.next();
+                if (evictedFileNames.contains(key(host) + ".png")) hosts.remove();
+            }
+        }
+    }
+
+    private static void deleteTree(File target) {
+        if (target == null) return;
+        try {
+            File[] children = target.listFiles();
+            if (children != null) {
+                for (File child : children) if (child != null) deleteTree(child);
+            }
+            target.delete();
+        } catch (RuntimeException ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "删除 favicon 缓存目录项失败", ignored);
         }
     }
 
