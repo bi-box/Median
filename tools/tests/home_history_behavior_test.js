@@ -109,6 +109,7 @@ public final class HomeHistoryRegression extends CallbackBase {
     HomePageConfig homePageConfig(){return config;}
     List<HomePage.Shortcut> homeShortcuts(List<BrowserDataStore.Bookmark> value){return Collections.emptyList();}
     String homeRenderKey(HomePageConfig value,List<HomePage.Shortcut> shortcuts){return "render-current";}
+    Map<String,Long> faviconVersions(List<HomePage.Shortcut> shortcuts){return Collections.emptyMap();}
     boolean isHomeRenderCurrent(WebView view){return "render-current".equals(renderedHomeKeys.get(view));}
     void prepareHomeDestination(WebView view){}
     void scheduleHomeFaviconPrefetch(WebView view,List<HomePage.Shortcut> shortcuts,String key){}
@@ -269,7 +270,7 @@ class WebView{
     void loadDataWithBaseURL(String base,String html,String mime,String encoding,String history){loads++;url=base;historyUrl=history==null?"about:blank":history;}
 }
 class HomePageConfig{boolean customHtmlEnabled;}
-class HomePage{static class Shortcut{}static String html(String engine,List<BrowserDataStore.Bookmark> bookmarks,boolean night,String token,HomePageConfig config,Object engines,List<Shortcut> shortcuts){return "generated homepage";}}
+class HomePage{static class Shortcut{}static String html(String engine,List<BrowserDataStore.Bookmark> bookmarks,boolean night,String token,HomePageConfig config,Object engines,List<Shortcut> shortcuts){return html(engine,bookmarks,night,token,config,engines,shortcuts,Collections.<String,Long>emptyMap());}static String html(String engine,List<BrowserDataStore.Bookmark> bookmarks,boolean night,String token,HomePageConfig config,Object engines,List<Shortcut> shortcuts,Map<String,Long> faviconVersions){return "generated homepage";}}
 class BrowserDataStore{static class Bookmark{}List<Bookmark> bookmarks(){return Collections.emptyList();}void recordVisit(String title,String url){}}
 class SearchEngines{Object customEngines(){return null;}}
 class AdBlock{boolean requiresEarlyCosmetic(String host){return false;}}

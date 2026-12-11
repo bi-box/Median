@@ -107,6 +107,17 @@ final class HomePage {
     static String html(String selectedEngine, List<BrowserDataStore.Bookmark> bookmarks, boolean dark,
                        String trustToken, HomePageConfig options, List<SearchEngineStore.Engine> customEngines,
                        List<Shortcut> homeShortcuts) {
+        return html(selectedEngine, bookmarks, dark, trustToken, options, customEngines, homeShortcuts,
+                java.util.Collections.<String, Long>emptyMap());
+    }
+
+    /**
+     * faviconVersions = host → 图标文件版本（mtime，见 FaviconStore.version）。没有版本位的
+     * /favicon 在「先 404 后有图」时会被 Blink 里那条失败记录挡住，主页就停在占位字母上。
+     */
+    static String html(String selectedEngine, List<BrowserDataStore.Bookmark> bookmarks, boolean dark,
+                       String trustToken, HomePageConfig options, List<SearchEngineStore.Engine> customEngines,
+                       List<Shortcut> homeShortcuts, java.util.Map<String, Long> faviconVersions) {
         if (options == null) options = HomePageConfig.defaults();
         String engine = selectedEngineId(selectedEngine, customEngines);
         boolean wallpaper = options.hasWallpaper;
@@ -150,7 +161,9 @@ final class HomePage {
                             .append(percentEncode(item.url)).append("' data-actions='").append(escape(actions))
                             .append("' aria-label='").append(label)
                             .append("'><span class='tile'><img class='favicon' src='/favicon?host=")
-                            .append(percentEncode(shortcutHost)).append("' data-favicon-host='")
+                            .append(percentEncode(shortcutHost))
+                            .append(faviconVersionSuffix(faviconVersions, shortcutHost))
+                            .append("' data-favicon-host='")
                             .append(escape(shortcutHost)).append("' alt='' onload=\"this.nextElementSibling.hidden=true\" onerror=\"this.hidden=true;this.nextElementSibling.hidden=false\">")
                             .append("<span class='fallback'>").append(escape(letter)).append("</span></span><span class='label'>")
                             .append(escape(title)).append("</span></a>");
@@ -246,6 +259,19 @@ final class HomePage {
             if (value == null) return "书签";
             return value.startsWith("www.") ? value.substring(4) : value;
         } catch (Exception ignored) { return "书签"; }
+    }
+
+    /**
+     * /favicon 的版本位（图标文件 mtime，见 FaviconStore.version）。没有可用文件时返回空串，
+     * 调用方据此不加参数；有版本时图标重写会换 URL，绕开 Blink 里同一个 URL 的「失败/旧图」记录。
+     */
+    static String faviconVersionSuffix(long version) {
+        return version > 0L ? "&v=" + version : "";
+    }
+
+    static String faviconVersionSuffix(java.util.Map<String, Long> versions, String host) {
+        Long version = versions == null || host == null ? null : versions.get(host);
+        return faviconVersionSuffix(version == null ? 0L : version.longValue());
     }
 
     static String faviconHostForUrl(String url) {

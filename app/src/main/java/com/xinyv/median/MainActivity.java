@@ -4014,20 +4014,21 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private WebResourceResponse interceptHomeAsset(WebView source, Uri uri) {
-        if (source == null || uri == null || !trustedHomeViews.contains(source) ||
-                !"https".equalsIgnoreCase(uri.getScheme()) || !"median.invalid".equalsIgnoreCase(uri.getHost())) return null;
+        if (source == null || uri == null ||
+                !"https".equalsIgnoreCase(uri.getScheme()) ||
+                !"median.invalid".equalsIgnoreCase(uri.getHost())) return null;
+        // 图标是只读的本机小图、不含任何用户数据，所以放在信任校验之前：冷启恢复时旧主页文档的
+        // token 探针会异步把刚建立的信任清掉，新文档的 <img> 请求正好落进这个窗口（真机实测
+        // 探针 false → 4 个 /favicon 请求 → 探针 true）。要求信任只会把请求退回真实网络
+        // （median.invalid 必然失败），图标退化占位字母且 alreadyRendered 不会再重绘。
+        if ("/favicon".equals(uri.getPath())) return faviconResponse(uri.getQueryParameter("host"));
+        if (!trustedHomeViews.contains(source)) return null;
         if ("/home-custom".equals(uri.getPath())) {
             if (!customHomeViews.contains(source)) return blockedResponse();
             String html = prefs == null ? "" : prefs.getString("home_custom_html", "");
             if (!CustomHomeHtml.valid(html)) return blockedResponse();
             byte[] data = CustomHomeHtml.document(html).getBytes(StandardCharsets.UTF_8);
             return new WebResourceResponse("text/html", "UTF-8", new ByteArrayInputStream(data));
-        }
-        if ("/favicon".equals(uri.getPath())) {
-            InputStream input = favicons == null ? null : favicons.open(uri.getQueryParameter("host"));
-            if (input == null) return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
-                    Collections.<String, String>emptyMap(), new ByteArrayInputStream(EMPTY_RESPONSE));
-            return new WebResourceResponse("image/png", null, input);
         }
         if (homeImages == null) return blockedResponse();
         HomeImageStore.Kind kind;
@@ -4040,6 +4041,19 @@ public final class MainActivity extends Activity implements Runnable {
         } catch (Exception ignored) {
             return blockedResponse();
         }
+    }
+
+    /**
+     * 主页图标的只读响应。no-store 是必需的：一次 404（图标当时还没有）会毒化 Blink 里同 URL
+     * 的图片条目，之后即使 PNG 已经落盘，同一个 url 也不会再渲染（真机实测）。
+     */
+    private WebResourceResponse faviconResponse(String host) {
+        Map<String, String> headers = new HashMap<String, String>(2);
+        headers.put("Cache-Control", "no-store");
+        InputStream input = favicons == null ? null : favicons.open(host);
+        if (input == null) return new WebResourceResponse("text/plain", "UTF-8", 404, "Not Found",
+                headers, new ByteArrayInputStream(EMPTY_RESPONSE));
+        return new WebResourceResponse("image/png", null, 200, "OK", headers, input);
     }
 
     private void scheduleCosmeticInjection(final WebView source, final String pageHost) {
@@ -4739,7 +4753,7 @@ public final class MainActivity extends Activity implements Runnable {
         if (!alreadyRendered) {
             if (!renderKey.equals(cachedHomeKey)) {
                 cachedHomeHtml = HomePage.html(searchEngine, bookmarks, nightMode, homeToken(), config,
-                        searchEngines.customEngines(), shortcuts);
+                        searchEngines.customEngines(), shortcuts, faviconVersions(shortcuts));
                 cachedHomeKey = renderKey;
             }
             renderedHomeKeys.put(webView, renderKey);
@@ -4879,11 +4893,29 @@ public final class MainActivity extends Activity implements Runnable {
         }
     }
 
+    /** 主机 → 图标文件版本。只做本机文件 stat（每屏最多 12 项），不触发任何网络。 */
+    private Map<String, Long> faviconVersions(List<HomePage.Shortcut> shortcuts) {
+        Map<String, Long> versions = new HashMap<String, Long>();
+        if (favicons == null || shortcuts == null) return versions;
+        for (HomePage.Shortcut item : shortcuts) {
+            if (item == null || item.folder) continue;
+            String host = HomePage.faviconHostForUrl(item.url);
+            if (host.length() == 0 || versions.containsKey(host)) continue;
+            long version = favicons.version(host);
+            if (version > 0L) versions.put(host, Long.valueOf(version));
+        }
+        return versions;
+    }
+
     private void refreshHomeFavicon(WebView target, String host) {
         if (target == null || host == null || host.length() == 0) return;
+        // 版本位必须变：同一个 /favicon?host=X&v=<旧值> 已被 Blink 记住「失败」或旧图时不会再取。
+        long storedVersion = favicons == null ? 0L : favicons.version(host);
+        final String version = HomePage.faviconVersionSuffix(
+                storedVersion > 0L ? storedVersion : SystemClock.uptimeMillis());
         String script = "(function(h){var a=document.querySelectorAll('img[data-favicon-host]'),i,x,f;" +
                 "for(i=0;i<a.length;i++){x=a[i];if(x.getAttribute('data-favicon-host')===h){" +
-                "x.hidden=false;x.src='/favicon?host='+encodeURIComponent(h)+'&v=1';" +
+                "x.hidden=false;x.src='/favicon?host='+encodeURIComponent(h)+'" + version + "';" +
                 "f=x.nextElementSibling;if(f)f.hidden=true;}}})(" + JSONObject.quote(host) + ");";
         try { target.evaluateJavascript(script, null); } catch (RuntimeException e) {
             if (BuildConfig.DEBUG) Log.w(TAG, "刷新主页图标失败", e);
