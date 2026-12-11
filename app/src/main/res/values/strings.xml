@@ -987,6 +987,7 @@
     <string name="settings_home_css_error_legacy_behavior">CSS 中包含不安全的旧式行为</string>
     <string name="settings_home_css_error_style_tag">CSS 中不能包含 &lt;/style&gt;</string>
     <string name="settings_home_css_error_too_large">CSS 不能超过 32 KB</string>
+    <string name="settings_home_css_error_unknown">样式已被拒绝（无法识别的原因）</string>
     <string name="settings_home_css_example">/* 示例：更大的圆角搜索框与半透明快捷入口 */\n.search{border-radius:18px;box-shadow:0 8px 28px rgba(0,0,0,.12)}\n.tile{border-radius:18px;background:rgba(255,255,255,.72)}\n.brand{letter-spacing:2px}</string>
     <string name="settings_home_custom_url_done">自定义页面已设为主页</string>
     <string name="settings_home_custom_url_invalid">请输入有效的 HTTP 或 HTTPS 网页地址</string>
@@ -1228,8 +1229,8 @@
     <string name="settings_search_action_add">＋ 添加搜索引擎</string>
     <string name="settings_search_action_add_custom">＋ 添加自定义搜索引擎</string>
     <string name="settings_search_add_title">添加搜索引擎</string>
-    <string name="settings_search_alias_display">字体 字号</string>
-    <string name="settings_search_alias_network">代理 网络</string>
+    <string name="settings_search_alias_display">字体 字号 font size</string>
+    <string name="settings_search_alias_network">代理 网络 proxy network</string>
     <string name="settings_search_custom_subtitle">已保存 %1$d 个 · 轻触一行管理</string>
     <string name="settings_search_custom_summary">管理自定义搜索引擎\n已保存 %1$d 个</string>
     <string name="settings_search_custom_title">自定义搜索引擎</string>

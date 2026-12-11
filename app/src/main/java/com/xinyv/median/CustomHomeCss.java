@@ -23,7 +23,35 @@ final class CustomHomeCss {
     static final String ERROR_EXPRESSION = "expression";
     static final String ERROR_LEGACY_BEHAVIOR = "legacy_behavior";
 
+    /**
+     * Message identities for the codes above. A code without a dedicated identity must report
+     * {@link #TEXT_UNKNOWN} so the UI can say "unknown reason" instead of borrowing a specific
+     * message that happens to be nearby (the r7 defect: an unmapped code claimed the CSS contained
+     * {@code </style>}). They are plain ints, not {@code R.string} ids, because this class is also
+     * compiled and exercised by a plain-JVM self test that has no generated {@code R} class.
+     */
+    static final int TEXT_UNKNOWN = 0;
+    static final int TEXT_TOO_LARGE = 1;
+    static final int TEXT_STYLE_TAG = 2;
+    static final int TEXT_ESCAPE_SEQUENCE = 3;
+    static final int TEXT_IMPORT = 4;
+    static final int TEXT_EXTERNAL_URL = 5;
+    static final int TEXT_EXPRESSION = 6;
+    static final int TEXT_LEGACY_BEHAVIOR = 7;
+
     private CustomHomeCss() {}
+
+    /** Returns the message identity that explains {@code reason}, or {@link #TEXT_UNKNOWN}. */
+    static int errorTextId(String reason) {
+        if (ERROR_TOO_LARGE.equals(reason)) return TEXT_TOO_LARGE;
+        if (ERROR_STYLE_TAG.equals(reason)) return TEXT_STYLE_TAG;
+        if (ERROR_ESCAPE_SEQUENCE.equals(reason)) return TEXT_ESCAPE_SEQUENCE;
+        if (ERROR_IMPORT.equals(reason)) return TEXT_IMPORT;
+        if (ERROR_EXTERNAL_URL.equals(reason)) return TEXT_EXTERNAL_URL;
+        if (ERROR_EXPRESSION.equals(reason)) return TEXT_EXPRESSION;
+        if (ERROR_LEGACY_BEHAVIOR.equals(reason)) return TEXT_LEGACY_BEHAVIOR;
+        return TEXT_UNKNOWN;
+    }
 
     static String clean(String value) {
         if (value == null) return "";

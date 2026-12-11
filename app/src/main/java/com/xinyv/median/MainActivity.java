@@ -214,7 +214,6 @@ public final class MainActivity extends Activity implements Runnable {
             { "zhuti theme", "theme" },
             { "yinsi privacy", "privacy" },
     };
-    private static final int SETTINGS_SEARCH_MAX_RESULTS = 6;
     // B-11: one wording per situation. Four variants of "there is no page" used to disagree
     // across the protection panel, page tools and site settings.
     private String unavailableNeedPage() { return getString(R.string.chrome_value_need_page); }
@@ -1366,7 +1365,8 @@ public final class MainActivity extends Activity implements Runnable {
 
     /** Bottom icons keep their 54dp unless the bar minus its 4+4dp padding leaves less. */
     private int bottomBarButtonHeight() {
-        return dp(Math.min(54, Theme.chromeBarHeightDp(screenHeightDp, Theme.CHROME_BAR_DP) - 8));
+        return dp(Math.min(54,
+                Theme.chromeBarHeightDp(screenHeightDp, Theme.CHROME_BAR_DP) - 2 * CHROME_ROW_PAD_DP));
     }
 
     /**
@@ -9144,7 +9144,8 @@ public final class MainActivity extends Activity implements Runnable {
         // 这里搜索是边输边看结果的，不能把界面让给抽离编辑器。
         field.setImeOptions(EditorInfo.IME_ACTION_SEARCH | EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         field.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        field.setBackground(roundRect(nightMode ? 0xff303337 : SURFACE, 18));
+        // 底色/圆角由 SHEET_TAG_FIELD 规则统一重涂（themeSheetTree 的 DARK_CARD|SURFACE + 14dp）；
+        // 就地 setBackground 只会被覆盖成另一套值，两处口径打架且从不可见。
         field.setPadding(dp(14), 0, dp(14), 0);
         field.setTag(SHEET_TAG_FIELD);
         // 宽度 MATCH_PARENT + 单行 END 省略：横屏/小屏（screenHeightDp < 600 走紧凑 chrome）下
@@ -9183,7 +9184,8 @@ public final class MainActivity extends Activity implements Runnable {
         String query = raw.trim().toLowerCase(Locale.US);
         if (query.length() == 0) return;
         int shown = 0;
-        for (int i = 0; i < SETTINGS_SEARCH_MAP.length && shown < SETTINGS_SEARCH_MAX_RESULTS; i++) {
+        // 上限即表长（SettingsSearchPolicy.limit）：旧常量 6 对 5 行表恒不可达，是死键。
+        for (int i = 0; i < SETTINGS_SEARCH_MAP.length && shown < SettingsSearchPolicy.limit(SETTINGS_SEARCH_MAP.length); i++) {
             String target = SETTINGS_SEARCH_MAP[i][1];
             if (!settingsSearchMatches(SETTINGS_SEARCH_MAP[i][0], target, query)) continue;
             addSettingsSearchResult(results, target);
@@ -9193,13 +9195,11 @@ public final class MainActivity extends Activity implements Runnable {
         else results.setVisibility(View.VISIBLE);
     }
 
-    // 匹配口径：拼音/英文别名逐词比对，中文别名与入口标签同权重（子串命中，按表内顺序，最多 6 条）。
+    // 匹配口径：query 按空白切词，每个词都要命中某个候选词（AND）——旧实现拿整串 query 去比单个词，
+    // 两个词的查询（font size / 字体 字号）恒「无匹配」。规则本体在 SettingsSearchPolicy。
     private boolean settingsSearchMatches(String aliases, String target, String query) {
-        String candidates = aliases + " " + settingsSearchAliases(target) + " " + settingsSearchLabel(target);
-        for (String word : candidates.split("\\s+")) {
-            if (word.length() > 0 && word.toLowerCase(Locale.US).contains(query)) return true;
-        }
-        return false;
+        return SettingsSearchPolicy.matches(aliases + " " + settingsSearchAliases(target),
+                settingsSearchLabel(target), query);
     }
 
     // 结果行文案一律取既有资源原文，且只取首行（这些入口的文案都带「名称\n副标题」两段）。
@@ -9793,7 +9793,7 @@ public final class MainActivity extends Activity implements Runnable {
                 new int[] { BrowserIconView.STORAGE, BrowserIconView.SETTINGS, BrowserIconView.STORAGE },
                 null, null, this, new SheetHandler() {
                     @Override public void onItem(int which) {
-                        if (which == 0) DownloadDirectory.showPickerDialog(MainActivity.this, DOWNLOAD_DIRECTORY_REQUEST, returnHere);
+                        if (which == 0) DownloadDirectory.showPickerDialog(MainActivity.this, DOWNLOAD_DIRECTORY_REQUEST, nightMode, returnHere);
                         else if (which == 1) showDownloadPolicy(returnHere);
                         else showDownloadCenter();
                     }

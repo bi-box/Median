@@ -573,15 +573,25 @@ final class HomeCustomizationController {
         dialog.show();
     }
 
-    /** Maps a {@link CustomHomeCss#error(String)} reason code onto its localized message. */
+    /**
+     * Maps a {@link CustomHomeCss#error(String)} reason code onto its localized message.
+     *
+     * <p>Every {@link CustomHomeCss#errorTextId(String)} identity has an explicit branch, including
+     * {@code TEXT_STYLE_TAG}; an unidentifiable code falls to {@code settings_home_css_error_unknown}
+     * rather than to a specific message the user cannot act on. Pinned by
+     * {@code tools/check_css_error_map.py} and {@code tools/tests/CssErrorMapSelfTest.java}.
+     */
     private String customCssErrorText(String reason) {
-        if (CustomHomeCss.ERROR_TOO_LARGE.equals(reason)) return activity.getString(R.string.settings_home_css_error_too_large);
-        if (CustomHomeCss.ERROR_ESCAPE_SEQUENCE.equals(reason)) return activity.getString(R.string.settings_home_css_error_escape_sequence);
-        if (CustomHomeCss.ERROR_IMPORT.equals(reason)) return activity.getString(R.string.settings_home_css_error_import);
-        if (CustomHomeCss.ERROR_EXTERNAL_URL.equals(reason)) return activity.getString(R.string.settings_home_css_error_external_url);
-        if (CustomHomeCss.ERROR_EXPRESSION.equals(reason)) return activity.getString(R.string.settings_home_css_error_expression);
-        if (CustomHomeCss.ERROR_LEGACY_BEHAVIOR.equals(reason)) return activity.getString(R.string.settings_home_css_error_legacy_behavior);
-        return activity.getString(R.string.settings_home_css_error_style_tag);
+        switch (CustomHomeCss.errorTextId(reason)) {
+            case CustomHomeCss.TEXT_TOO_LARGE: return activity.getString(R.string.settings_home_css_error_too_large);
+            case CustomHomeCss.TEXT_STYLE_TAG: return activity.getString(R.string.settings_home_css_error_style_tag);
+            case CustomHomeCss.TEXT_ESCAPE_SEQUENCE: return activity.getString(R.string.settings_home_css_error_escape_sequence);
+            case CustomHomeCss.TEXT_IMPORT: return activity.getString(R.string.settings_home_css_error_import);
+            case CustomHomeCss.TEXT_EXTERNAL_URL: return activity.getString(R.string.settings_home_css_error_external_url);
+            case CustomHomeCss.TEXT_EXPRESSION: return activity.getString(R.string.settings_home_css_error_expression);
+            case CustomHomeCss.TEXT_LEGACY_BEHAVIOR: return activity.getString(R.string.settings_home_css_error_legacy_behavior);
+            default: return activity.getString(R.string.settings_home_css_error_unknown);
+        }
     }
 
     private EditText compactCodeEditor() {

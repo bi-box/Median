@@ -987,6 +987,7 @@
     <string name="settings_home_css_error_legacy_behavior">CSS contains unsafe legacy behavior</string>
     <string name="settings_home_css_error_style_tag">CSS cannot contain &lt;/style&gt;</string>
     <string name="settings_home_css_error_too_large">CSS cannot exceed 32 KB</string>
+    <string name="settings_home_css_error_unknown">Stylesheet rejected (unknown reason)</string>
     <string name="settings_home_css_example">/* Example: rounder search box and translucent shortcut tiles */\n.search{border-radius:18px;box-shadow:0 8px 28px rgba(0,0,0,.12)}\n.tile{border-radius:18px;background:rgba(255,255,255,.72)}\n.brand{letter-spacing:2px}</string>
     <string name="settings_home_custom_url_done">Custom page set as home</string>
     <string name="settings_home_custom_url_invalid">Enter a valid HTTP or HTTPS web address</string>
