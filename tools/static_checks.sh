@@ -3,6 +3,51 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
+# ---- 模式（r8/W8-G 契约：PLAN-r8 §三.5）---------------------------------------
+# 默认 = 全套断言；--list = 只打印将运行的步骤（含每个 SelfTest 的覆盖入口）不跑断言；
+# --only <SelfTest> = 只编译+运行该自测（走下方通用路径）。未知参数 exit 2。
+SELFTEST_SRC_DIR=app/src/main/java/com/xinyv/median
+MODE=run
+ONLY_SELFTEST=""
+selftests() {  # 全部自测名（不含 .java），按名排序
+  ls tools/tests/*SelfTest.java 2>/dev/null | xargs -r -n1 basename | sed 's/\.java$//' | sort
+}
+invoked_harnesses() {  # 本脚本转调的 node/bash 夹具（它们内部编译+运行某些 SelfTest）
+  grep -oE '(^|[[:space:]])(node|bash)[[:space:]]+tools/tests/[A-Za-z0-9_.-]+' "$0" \
+    | grep -oE 'tools/tests/[A-Za-z0-9_.-]+' | sort -u
+}
+selftest_known_broken() {  # $1=自测名 → 已知失效原因（空串=不是已知失效）
+  # 只放「自动发现新暴露出来的、修它不在本 lane 文件面的」夹具；每条必须写清为什么，
+  # 且只降级成 SKIP（显式打印、可见），绝不静默不跑。
+  case ${1:-} in
+  esac
+}
+selftest_runner() {  # $1=自测名 → 覆盖它的入口（本脚本手写块 / node-bash 夹具 / auto 通用路径）
+  local name=$1 harness
+  if grep -q "tools/tests/$name.java" "$0"; then echo "static_checks(手写块)"; return; fi
+  while read -r harness; do
+    [[ -f $harness ]] || continue
+    if grep -q -- "$name" "$harness"; then echo "$harness"; return; fi
+  done <<< "$(invoked_harnesses)"
+  if [[ -n $(selftest_known_broken "$name") ]]; then echo "auto(自动发现·已知失效)"; return; fi
+  echo "auto(自动发现)"
+}
+
+case "${1:-}" in
+  "") ;;
+  --list) MODE=list ;;
+  --only)
+    MODE=only; ONLY_SELFTEST="${2:-}"
+    if [[ -z $ONLY_SELFTEST ]]; then
+      echo "usage: tools/static_checks.sh [--list | --only <SelfTest>]" >&2; exit 2
+    fi
+    if ! selftests | grep -qx "$ONLY_SELFTEST"; then
+      echo "unknown SelfTest: $ONLY_SELFTEST（tools/static_checks.sh --list 看全量）" >&2; exit 2
+    fi
+    ;;
+  *) echo "usage: tools/static_checks.sh [--list | --only <SelfTest>]" >&2; exit 2 ;;
+esac
+
 # 依赖缺失要立刻说清楚：曾出现过在无 ripgrep 的环境里跑出 200 条
 # 「missing pattern」假红（ANDROID CI 曾因此失败却看不出是缺 rg）。
 for dep in rg python3; do
@@ -20,6 +65,156 @@ fail() {  # fail <ID> <说明>
   echo "FAIL [$1] $2" >&2
   exit 1
 }
+
+# ---- 通用自测运行器（自动发现用；--only 也走它）-------------------------------
+# 分三层尝试，避免维护「每个夹具要哪几个生产源码」的手工清单：
+#   ① 只编译「同名纯函数类 + 测试」（UiTextSelfTest → UiText.java）；
+#   ② 编译失败就补上「测试源码里出现过的同包生产类」（MediaGateSelfTest 不满足同名规则）；
+#   ③ 还失败就补 android.jar + 由引用现生成的 R/BuildConfig（BookmarkFolderStoreSelfTest 这类
+#      依赖 Context/R 的纯逻辑类）。三层都失败才算 FAIL，不会静默跳过。
+selftest_inferred_sources() {  # $1=自测名：被引用的同包生产类（去注释 + 传递闭包，带上限）
+  python3 - "$1" "$SELFTEST_SRC_DIR" <<'PY'
+import os, re, sys
+name, src_dir = sys.argv[1], sys.argv[2]
+base = name[:-len("SelfTest")] if name.endswith("SelfTest") else name
+available = {f[:-5] for f in os.listdir(src_dir) if f.endswith(".java")}
+CAP = 40
+
+
+def code_only(text):
+    """去注释再抽标识符：javadoc 里提一句某类名不应该把它拖进编译集
+    （CssErrorMapSelfTest 只在注释里提 HomeCustomizationController，拖进来就是 88 个源文件）。"""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.S)
+    return re.sub(r"//[^\n]*", "", text)
+
+
+def referenced(path):
+    try:
+        text = code_only(open(path, encoding="utf-8").read())
+    except OSError:
+        return set()
+    return set(re.findall(r"\b[A-Z][A-Za-z0-9_]*\b", text)) & available
+
+
+selected = {base} & available
+selected |= referenced(f"tools/tests/{name}.java")
+while True:
+    added = set()
+    for cls in sorted(selected):
+        added |= referenced(os.path.join(src_dir, cls + ".java"))
+    grown = added - selected
+    if not grown or len(selected | grown) > CAP:
+        break
+    selected |= grown
+for word in sorted(selected):
+    print(os.path.join(src_dir, word + ".java"))
+PY
+}
+write_android_stubs() {  # $1=输出目录，其余=参与编译的源码：按其中的 R.<type>.<name> 引用生成最小 R/BuildConfig
+  local dir=$1; shift
+  mkdir -p "$dir/com/xinyv/median"
+  python3 - "$dir" "$@" <<'PY'
+import re, sys
+from pathlib import Path
+out, sources = Path(sys.argv[1]), sys.argv[2:]
+fields = {}
+for path in sources:
+    try:
+        text = Path(path).read_text(encoding="utf-8")
+    except OSError:
+        continue
+    for kind, name in re.findall(r"\bR\.([a-z]+)\.([A-Za-z0-9_]+)", text):
+        fields.setdefault(kind, set()).add(name)
+lines = ["package com.xinyv.median;", "", "public final class R {"]
+for kind in sorted(fields):
+    lines.append(f"    public static final class {kind} {{")
+    for name in sorted(fields[kind]):
+        lines.append(f"        public static final int {name} = 0;")
+    lines.append("    }")
+lines.append("}")
+(out / "com/xinyv/median/R.java").write_text("\n".join(lines) + "\n", encoding="utf-8")
+(out / "com/xinyv/median/BuildConfig.java").write_text(
+    "package com.xinyv.median;\n\npublic final class BuildConfig {\n"
+    "    public static final boolean DEBUG = false;\n"
+    "    public static final String APPLICATION_ID = \"com.xinyv.median.compat\";\n"
+    "    public static final int VERSION_CODE = 0;\n"
+    "    public static final String VERSION_NAME = \"0.0\";\n"
+    "    public static final String BUILD_TYPE = \"release\";\n"
+    "    public static final String FLAVOR = \"\";\n"
+    "}\n", encoding="utf-8")
+PY
+}
+run_selftest_generic() {  # $1=自测名（不含 .java）：编译+运行，带三层回退
+  local name=$1 base=${1%SelfTest}
+  local out="$TMP/selftest-$name" log="$TMP/selftest-$name.log"
+  local -a srcs=() extra=() args=() stubs=()
+  local android_sdk="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+  local android_jar="$android_sdk/platforms/android-36/android.jar"
+  mkdir -p "$out"
+  [[ -f $SELFTEST_SRC_DIR/$base.java ]] && srcs+=("$SELFTEST_SRC_DIR/$base.java")
+  mapfile -t extra < <(selftest_inferred_sources "$name")
+  local compile_set=("${srcs[@]}" "${extra[@]}" "tools/tests/$name.java")
+  case $name in
+    DownloadFileTypesSelfTest)
+      # 唯一带参数的通用自测：要一个真 APK 验「.bin 内容其实是 APK 会改名 .apk」
+      args=(app/build/outputs/apk/debug/app-debug.apk)
+      if [[ ! -f ${args[0]} ]]; then
+        echo "SKIP  $name 需要 ${args[0]}（先跑 infra/build.sh apk）——不当作通过"
+        return 0
+      fi ;;
+  esac
+  if javac -encoding UTF-8 --release 17 -d "$out" "${srcs[@]}" "tools/tests/$name.java" 2>"$log"; then :
+  elif javac -encoding UTF-8 --release 17 -d "$out" "${compile_set[@]}" 2>"$log"; then :
+  elif [[ -f $android_jar ]] \
+       && write_android_stubs "$TMP/stubs-$name" "${compile_set[@]}" \
+       && mapfile -t stubs < <(ls "$TMP/stubs-$name/com/xinyv/median"/*.java) \
+       && javac -encoding UTF-8 --release 17 -cp "$android_jar" -d "$out" \
+            "${stubs[@]}" "${compile_set[@]}" 2>"$log"; then :
+  else
+    echo "FAIL  $name 编译失败（自动发现的通用路径）：$(head -2 "$log" | tr '\n' ' ')" >&2
+    if [[ ! -f $android_jar ]]; then
+      echo "      缺 $android_jar（ANDROID_SDK_ROOT 未设/无 android-36）时，依赖 R/BuildConfig 的自测无法离线编译" >&2
+    fi
+    return 1
+  fi
+  # 装配 R/BuildConfig 的分层会连带需要 android.jar 的运行期类（org.json 等不是 JDK 的一部分）
+  local -a run_cp=("$out")
+  [[ -n ${stubs[0]:-} ]] && run_cp=("$android_jar" "$out")
+  if timeout -k 10 300 java -cp "$(IFS=:; echo "${run_cp[*]}")" "com.xinyv.median.$name" "${args[@]}" >"$log" 2>&1; then
+    echo "ok    $name（自动发现） $(tail -1 "$log" | cut -c1-100)"
+  else
+    echo "FAIL  $name 运行失败（自动发现的通用路径）：$(tail -2 "$log" | tr '\n' ' ')" >&2
+    return 1
+  fi
+}
+
+discover_selftests() {  # 跑所有「没有手写块、也没有 node/bash 夹具覆盖」的自测
+  local name runner failed=0
+  while read -r name; do
+    runner=$(selftest_runner "$name")
+    [[ $runner == auto* ]] || continue
+    broken=$(selftest_known_broken "$name")
+    if [[ -n $broken ]]; then echo "SKIP  $name 已知失效：$broken"; continue; fi
+    run_selftest_generic "$name" || failed=$((failed + 1))
+  done <<< "$(selftests)"
+  [[ $failed -eq 0 ]] || fail "SELFTEST-AUTO" "$failed 个自动发现的自测失败（新增夹具不接线也会跑：这条失败不是「没接线」而是真红）"
+}
+
+if [[ $MODE == list ]]; then
+  echo "== static_checks 步骤清单（$(date -Is)）=="
+  echo "固定步骤: java_syntax_sanity / AndroidManifest+XML parse / 14 个 node 行为夹具 / GUARD-01..37 / APPBUILD / MAINACTIVITY / 手写 javac+java 块"
+  while read -r name; do printf 'SelfTest %-42s → %s\n' "$name" "$(selftest_runner "$name")"; done <<< "$(selftests)"
+  echo "---- SelfTest 总数 $(selftests | wc -l) ----"
+  exit 0
+fi
+
+if [[ $MODE == only ]]; then
+  TMP_ONLY="$(mktemp -d)"
+  trap 'find "$TMP_ONLY" -depth -delete' EXIT
+  TMP=$TMP_ONLY
+  run_selftest_generic "$ONLY_SELFTEST" || exit 1
+  exit 0
+fi
 
 # 行为契约：安全/权限/数据格式/协议常量/构建必需项，任何重构之后都必须仍然成立。
 require_text() {  # require_text <ID> <needle> <file>
@@ -753,6 +948,10 @@ javac -encoding UTF-8 --release 17 -d "$TMP" tools/tests/WebViewPolicyContractSe
 java -cp "$TMP" com.xinyv.median.WebViewPolicyContractSelfTest \
   || fail "G04-01" 'WebViewPolicy security defaults or an unsafe WebView surface regressed (see FAIL [G04-*] above)'
 bash tools/tests/userscript_js_syntax_test.sh
+
+# r8/W8-G：新增 tools/tests/*SelfTest.java 不手写接线也会被跑到（不再「忘接线 = 静默不跑」）。
+# 手写块与 node/bash 夹具已覆盖的保持原样，剩下的走 run_selftest_generic。
+discover_selftests
 
 if git rev-parse --is-inside-work-tree >/dev/null 2>&1; then
   git diff --check
