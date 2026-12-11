@@ -1,0 +1,1 @@
+2.6.2: home bookmark icons are now cached and survive restarts; more reliable icon fetching; stale pause no longer re-announces finished downloads.
