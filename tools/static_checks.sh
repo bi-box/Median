@@ -21,10 +21,17 @@ trap cleanup_paths EXIT
 # --only <SelfTest> = 只编译+运行该自测（走下方通用路径）。未知参数 exit 2。
 # r9/W9-S：自动发现的那批自测改成**并行执行**（每个自测独立 mktemp -d、失败逐条聚合）；
 # 覆盖面与 `--list`/`--only` 语义逐字不变，并发度 `MAX_JOBS` 可覆盖（缺省 min(nproc,8)）。
+# r10/W10-S 方案 B：手写 javac+java 块（30 组）与 node 夹具（15 个）也改成并行执行 —— 三条路径共用
+# 同一个调度器 schedule_jobs，「每条作业独立 mktemp -d + 失败逐条聚合 + MAX_JOBS 可覆盖 + 打印实际并发度」
+# 四条性质对三条路径一致；覆盖面与 `--list`/`--only` 语义仍然逐字不变。
+# 自证见 tools/tests/static_checks_parallel_selftest.sh（三路径各一组桩，MAX_JOBS=1 必红）。
 SELFTEST_SRC_DIR=app/src/main/java/com/xinyv/median
 MODE=run
 ONLY_SELFTEST=""
 SELFTEST_SELECT_DIR="${STATIC_CHECKS_SELECT_DIR:-}"
+# 内部开关（仅自证用，生产默认不设）：把手写块 / node 夹具的作业集合换成桩目录，其余路径不受影响。
+SELFTEST_HAND_STUB_DIR="${STATIC_CHECKS_HAND_STUB_DIR:-}"
+SELFTEST_NODE_STUB_DIR="${STATIC_CHECKS_NODE_STUB_DIR:-}"
 CPUS=$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)
 [[ $CPUS =~ ^[1-9][0-9]*$ ]] || CPUS=4
 MAX_JOBS="${MAX_JOBS:-$(( CPUS < 8 ? CPUS : 8 ))}"
@@ -75,7 +82,9 @@ case "${1:-}" in
     if [[ -z $ONLY_SELFTEST ]]; then
       echo "usage: tools/static_checks.sh [--list | --only <SelfTest>]" >&2; exit 2
     fi
-    if ! selftests | grep -qx "$ONLY_SELFTEST"; then
+    # G1b：`grep -q` 命中即退 → 上游 `selftests` 收 SIGPIPE(141)，pipefail 下会把合法输入判成失败。
+    # `grep -c` 读完全部输入，判定语义不变（0 行匹配 ⇒ 非 0）。
+    if ! selftests | grep -cx -- "$ONLY_SELFTEST" >/dev/null; then
       echo "unknown SelfTest: $ONLY_SELFTEST（tools/static_checks.sh --list 看全量）" >&2; exit 2
     fi
     ;;
@@ -88,6 +97,16 @@ esac
 if [[ -n $SELFTEST_SELECT_DIR ]]; then
   [[ -d $SELFTEST_SELECT_DIR ]] || { echo "STATIC_CHECKS_SELECT_DIR 不是目录：$SELFTEST_SELECT_DIR" >&2; exit 2; }
   if [[ $MODE == run ]]; then MODE=selftests-only; fi
+fi
+# r10/W10-S 自证入口（同一条纪律）：手写块 / node 夹具各有一个桩目录开关，只与本路径隔离，
+# 走的是生产同一条 run_fixed_jobs → schedule_jobs（不复制并行逻辑、不改生产缺省行为）。
+if [[ -n $SELFTEST_HAND_STUB_DIR ]]; then
+  [[ -d $SELFTEST_HAND_STUB_DIR ]] || { echo "STATIC_CHECKS_HAND_STUB_DIR 不是目录：$SELFTEST_HAND_STUB_DIR" >&2; exit 2; }
+  if [[ $MODE == run ]]; then MODE=hand-only; fi
+fi
+if [[ -n $SELFTEST_NODE_STUB_DIR ]]; then
+  [[ -d $SELFTEST_NODE_STUB_DIR ]] || { echo "STATIC_CHECKS_NODE_STUB_DIR 不是目录：$SELFTEST_NODE_STUB_DIR" >&2; exit 2; }
+  if [[ $MODE == run ]]; then MODE=node-only; fi
 fi
 
 # 依赖缺失要立刻说清楚：曾出现过在无 ripgrep 的环境里跑出 200 条
@@ -250,6 +269,7 @@ SELFTEST_TIMINGS=${STATIC_CHECKS_TIMINGS:-/tmp/static_checks-timings.tsv}
 #   ② 每个自测跑在自己的 mktemp -d 里（run_selftest_generic 自己建/自己删），并行时 javac -d 不会互相覆盖；
 #   ③ 失败逐条收集 + 最后一条 SELFTEST-AUTO 聚合，任一条失败整体非 0（不是 wait 完就 echo ok）；
 #   ④ 并发度 MAX_JOBS 可覆盖，缺省 min(nproc,8)。
+# r10/W10-S：②③④ 的调度部分抽成 schedule_jobs，三条路径共用（本函数只负责名单与输出）。
 autodiscovered_selftests() {  # 每行一个自测名；已知失效的当场打印 SKIP 并排除（必须走 stderr：stdout 是名单）
   local name runner broken
   while read -r name; do
@@ -266,7 +286,7 @@ ms_to_s() {  # $1=毫秒 → 一位小数的秒
 }
 discover_selftests() {  # 并行跑全部自动发现的自测（并发度打印一行；万一失败聚合后再退 1）
   local -a names=()
-  local total name rc ms failed=0 pending=0 wall_ms tic tac total_ms=0 slowest_ms=0 slowest="-"
+  local total name rc ms failed=0 wall_ms tic tac total_ms=0 slowest_ms=0 slowest="-"
   local results
   mapfile -t names < <(autodiscovered_selftests)
   total=${#names[@]}
@@ -279,20 +299,7 @@ discover_selftests() {  # 并行跑全部自动发现的自测（并发度打印
   results=$(mktemp -d)
   CLEANUP_PATHS+=("$results")
   tic=$(date +%s%N)
-  for name in "${names[@]}"; do
-    (
-      set +e
-      job_tic=$(date +%s%N)
-      run_selftest_generic "$name" >"$results/$name.out" 2>&1
-      job_rc=$?
-      job_tac=$(date +%s%N)
-      printf '%s\n' "$job_rc" >"$results/$name.rc"
-      printf '%s\n' "$(( (job_tac - job_tic) / 1000000 ))" >"$results/$name.ms"
-    ) </dev/null &
-    pending=$((pending + 1))
-    if [[ $pending -ge $MAX_JOBS ]]; then wait -n || true; pending=$((pending - 1)); fi
-  done
-  wait || true
+  schedule_jobs "$results" run_selftest_generic "${names[@]}"
   tac=$(date +%s%N)
   wall_ms=$(( (tac - tic) / 1000000 ))
   # 汇总按名单顺序输出（并行完成顺序不可重现；失败行保持 `FAIL  <名> ...` 形态，gate 靠它判红）
@@ -309,10 +316,379 @@ discover_selftests() {  # 并行跑全部自动发现的自测（并发度打印
   [[ $failed -eq 0 ]] || fail "SELFTEST-AUTO" "$failed/$total 个自动发现的自测失败（逐条见上方 FAIL 行；新增夹具不接线也会跑：这条失败不是「没接线」而是真红）"
 }
 
+# ---- 并行调度核心（r10/W10-S 方案 B）-------------------------------------------
+# 三条执行路径（自动发现 / 手写 javac+java 块 / node 夹具）共用这一个调度器，不再各写一份：
+#   ① 每个作业一个子 shell + 一个独立 mktemp -d（导出成 $TMP 给作业用）。并行时 javac -d 与中间产物
+#      （生成的 .js、class 文件）不得互相覆盖 —— 原来手写块 30 组共用同一个 $TMP 就是并行的硬阻塞；
+#   ② 并发度 MAX_JOBS（缺省 min(nproc,8)），用 `wait -n` 维持窗口，不一次性 fork 全部作业；
+#   ③ 结果落 $1/<作业名>.{out,rc,ms}；失败不吞（调用方逐条聚合后决定退出码）。
+schedule_jobs() {  # $1=结果目录 $2=作业执行函数名 $3...=作业名
+  local dir=$1 runner=$2; shift 2
+  local name pending=0 job_tic job_rc job_tac
+  for name in "$@"; do
+    (
+      set +e
+      TMP=$(mktemp -d)
+      export TMP
+      job_tic=$(date +%s%N)
+      ( set -e; "$runner" "$name" ) >"$dir/$name.out" 2>&1
+      job_rc=$?
+      job_tac=$(date +%s%N)
+      find "$TMP" -depth -delete 2>/dev/null
+      printf '%s\n' "$job_rc" >"$dir/$name.rc"
+      printf '%s\n' "$(( (job_tac - job_tic) / 1000000 ))" >"$dir/$name.ms"
+    ) </dev/null &
+    pending=$((pending + 1))
+    if [[ $pending -ge $MAX_JOBS ]]; then wait -n || true; pending=$((pending - 1)); fi
+  done
+  wait || true
+}
+
+# 固定步骤（手写块 / node 夹具）的批次执行：调度走 schedule_jobs，这里只负责表头、逐条结果与汇总。
+# 任一条失败就聚合出一行 `FAIL [<聚合 ID>] n/total …` 并以非 0 退出（不是 wait 完就 echo ok）。
+run_fixed_jobs() {  # $1=聚合 ID $2=人读标签 $3=作业执行函数名 $4...=作业名
+  local tag=$1 label=$2 runner=$3; shift 3
+  local -a names=("$@")
+  local total=${#names[@]} name rc ms failed=0 wall_ms tic tac total_ms=0 slowest_ms=0 slowest="-"
+  local results
+  if [[ $total -eq 0 ]]; then echo "== $label：0 个作业"; return 0; fi
+  echo "== $label 并行执行：并发度 MAX_JOBS=$MAX_JOBS（nproc=$CPUS，缺省上限 8；MAX_JOBS 可覆盖），本批 $total 个"
+  results=$(mktemp -d)
+  CLEANUP_PATHS+=("$results")
+  tic=$(date +%s%N)
+  schedule_jobs "$results" "$runner" "${names[@]}"
+  tac=$(date +%s%N)
+  wall_ms=$(( (tac - tic) / 1000000 ))
+  for name in "${names[@]}"; do  # 汇总按名单顺序（并行完成顺序不可重现）
+    rc=$(cat "$results/$name.rc" 2>/dev/null || echo 1)
+    ms=$(cat "$results/$name.ms" 2>/dev/null || echo 0)
+    [[ $rc == 0 ]] || failed=$((failed + 1))
+    total_ms=$((total_ms + ms))
+    if [[ $ms -gt $slowest_ms ]]; then slowest_ms=$ms; slowest=$name; fi
+    if [[ $rc == 0 ]]; then
+      cat "$results/$name.out"
+    else
+      { echo "FAIL  $name（$label） rc=$rc"; sed 's/^/      /' "$results/$name.out"; } >&2
+    fi
+  done
+  echo "== $label 耗时汇总：$total 个 / 并发度 $MAX_JOBS / 墙钟 $(ms_to_s "$wall_ms") s（逐个耗时合计 $(ms_to_s "$total_ms") s，最慢 $slowest $(ms_to_s "$slowest_ms") s，省下 $(awk -v w="$wall_ms" -v t="$total_ms" 'BEGIN{printf "%.1f", (w > 0 ? t/w : 0)}')×）"
+  [[ $failed -eq 0 ]] || fail "$tag" "$failed/$total 个 $label 作业失败（逐条见上方 FAIL 行）"
+}
+
+# 自证桩（仅自证模式用）：手写块路径的作业形状 =「javac 一组 + java 跑它」，node 路径 =「node 跑一个夹具」。
+# 桩名不带 SelfTest 后缀 ⇒ 永远不会进生产自动发现集合（与 r9 的桩同一纪律）。
+hand_stub_names() { ls "$SELFTEST_HAND_STUB_DIR"/*.java 2>/dev/null | xargs -r -n1 basename | sed 's/\.java$//' | sort; }
+hand_stub_job() {  # $1=桩类名
+  javac -encoding UTF-8 --release 17 -d "$TMP" "$SELFTEST_HAND_STUB_DIR/$1.java"
+  java -cp "$TMP" "com.xinyv.median.$1"
+}
+node_stub_names() { ls "$SELFTEST_NODE_STUB_DIR"/*.js 2>/dev/null | xargs -r -n1 basename | sed 's/\.js$//' | sort; }
+node_stub_job() {  # $1=桩脚本名（不含 .js）
+  node "$SELFTEST_NODE_STUB_DIR/$1.js"
+}
+
+# ---- node 夹具（15 个，原来串行 379-413 行）-----------------------------------
+# 每个夹具是一个作业：各自独立 $TMP、独立进程；connection_hints_script 这一条自带 javac 前置（它的
+# class 目录也从 mktemp 改成本次作业的 $TMP，并行下不会与别人撞）。命令与判定语义逐字未变。
+node_job_names() {
+  cat <<'EOF'
+startup_script_registration_behavior_test
+startup_compat_behavior_test
+webview_startup_behavior_test
+startup_data_loader_behavior_test
+adblock_startup_behavior_test
+main_connection_hints_behavior_test
+home_customization_behavior_test
+home_history_behavior_test
+userscript_network_behavior_test
+release_performance_behavior_test
+bounded_file_reader_test
+cookie_flush_behavior_test
+connection_hints_script_behavior_test
+main_media_capture_behavior_test
+request_interception_behavior_test
+EOF
+}
+node_job() {  # $1=夹具名（见 node_job_names）
+  case $1 in
+  startup_script_registration_behavior_test)
+    node tools/tests/startup_script_registration_behavior_test.js --jdk "${JAVA_HOME:-}" ;;
+  startup_compat_behavior_test)
+    node tools/tests/startup_compat_behavior_test.js --jdk "${JAVA_HOME:-}" ;;
+  webview_startup_behavior_test)
+    node tools/tests/webview_startup_behavior_test.js --jdk "${JAVA_HOME:-}" ;;
+  startup_data_loader_behavior_test)
+    node tools/tests/startup_data_loader_behavior_test.js --jdk "${JAVA_HOME:-}" ;;
+  adblock_startup_behavior_test)
+    node tools/tests/adblock_startup_behavior_test.js --jdk "${JAVA_HOME:-}" ;;
+  main_connection_hints_behavior_test)
+    node tools/tests/main_connection_hints_behavior_test.js --jdk "${JAVA_HOME:-}" ;;
+  home_customization_behavior_test)
+    node tools/tests/home_customization_behavior_test.js --jdk "${JAVA_HOME:-}" ;;
+  home_history_behavior_test)
+    node tools/tests/home_history_behavior_test.js --jdk "${JAVA_HOME:-}" ;;
+  userscript_network_behavior_test)
+    node tools/tests/userscript_network_behavior_test.js --jdk "${JAVA_HOME:-}" ;;
+  release_performance_behavior_test)
+    node tools/tests/release_performance_behavior_test.js --jdk "${JAVA_HOME:-}" ;;
+  bounded_file_reader_test)
+    node tools/tests/bounded_file_reader_test.js ;;
+  cookie_flush_behavior_test)
+    node tools/tests/cookie_flush_behavior_test.js --jdk "${JAVA_HOME:-}" ;;
+  connection_hints_script_behavior_test)
+    # 传可执行文件路径（不是 --jdk 选项）：JAVA_HOME 未设时退回 PATH 上的 java。
+    local hints_java="${JAVA_HOME:+$JAVA_HOME/bin/java}"
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/ConnectionHintsScript.java \
+      tools/tests/ConnectionHintsScriptDump.java
+    node tools/tests/connection_hints_script_behavior_test.js "${hints_java:-java}" "$TMP" ;;
+  main_media_capture_behavior_test)
+    node tools/tests/main_media_capture_behavior_test.js --jdk "${JAVA_HOME:-}" ;;
+  request_interception_behavior_test)
+    node tools/tests/request_interception_behavior_test.js --jdk "${JAVA_HOME:-}" ;;
+  *) echo "unknown node job: $1" >&2; return 2 ;;
+  esac
+}
+
+# ---- 手写 javac+java 块（30 组，原来串行 927-1090 行）-------------------------
+# 30 组原来是「共用同一个 $TMP 串行跑」。现在每组是一个作业，由 run_fixed_jobs 并行调度，每组在自己的
+# mktemp -d（$TMP）里编译 / 生成中间产物 —— javac -d 不再互相覆盖，失败逐条聚合。
+# 命令、顺序依赖与判定语义逐字保留：一组一个 case 分支（不是重写断言）。
+hand_job_names() {
+  cat <<'EOF'
+UiText
+SessionIndexPolicy
+UrlStoragePolicy
+InternalNavigationPolicy
+StartupNavigationPolicy
+EdgeNavigationPolicy
+NavigationGestureGuard
+MainFrameNavigationContext
+StartupReadiness
+InitialNavigationGuard
+ScriptTabStateStore
+MediaResourceSniffer
+MediaProbeScript
+UiScript
+CredentialAutofill
+MediaManifestParser
+UserScriptInstallPolicy
+NetworkSecurity
+DownloadRetryPolicy
+OmniboxInput
+HomeOpenPolicy
+CustomHomeCss
+CustomHomeHtml
+HomePageConfigLogoMarkup
+ThemeContrast
+ThemeMode
+AddressBarSync
+ErrorPageUrlSync
+BrowserIconPath
+WebViewPolicyContract
+EOF
+}
+hand_job() {  # $1=组名（见 hand_job_names）
+  case $1 in
+  UiText)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/UiText.java \
+      tools/tests/UiTextSelfTest.java
+    java -cp "$TMP" com.xinyv.median.UiTextSelfTest ;;
+  SessionIndexPolicy)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/SessionIndexPolicy.java \
+      tools/tests/SessionIndexPolicySelfTest.java
+    java -cp "$TMP" com.xinyv.median.SessionIndexPolicySelfTest ;;
+  UrlStoragePolicy)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/UrlStoragePolicy.java \
+      tools/tests/UrlStoragePolicySelfTest.java
+    java -cp "$TMP" com.xinyv.median.UrlStoragePolicySelfTest ;;
+  InternalNavigationPolicy)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/InternalNavigationPolicy.java \
+      tools/tests/InternalNavigationPolicySelfTest.java
+    java -cp "$TMP" com.xinyv.median.InternalNavigationPolicySelfTest ;;
+  StartupNavigationPolicy)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/StartupNavigationPolicy.java \
+      tools/tests/StartupNavigationPolicySelfTest.java
+    java -cp "$TMP" com.xinyv.median.StartupNavigationPolicySelfTest ;;
+  EdgeNavigationPolicy)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/EdgeNavigationPolicy.java \
+      tools/tests/EdgeNavigationPolicySelfTest.java
+    java -cp "$TMP" com.xinyv.median.EdgeNavigationPolicySelfTest ;;
+  NavigationGestureGuard)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/NavigationGestureGuard.java \
+      tools/tests/NavigationGestureGuardSelfTest.java
+    java -cp "$TMP" com.xinyv.median.NavigationGestureGuardSelfTest ;;
+  MainFrameNavigationContext)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/MainFrameNavigationContext.java \
+      tools/tests/MainFrameNavigationContextSelfTest.java
+    java -cp "$TMP" com.xinyv.median.MainFrameNavigationContextSelfTest ;;
+  StartupReadiness)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/StartupReadiness.java \
+      tools/tests/StartupReadinessSelfTest.java
+    java -cp "$TMP" com.xinyv.median.StartupReadinessSelfTest ;;
+  InitialNavigationGuard)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/InitialNavigationGuard.java \
+      tools/tests/InitialNavigationGuardSelfTest.java
+    java -cp "$TMP" com.xinyv.median.InitialNavigationGuardSelfTest ;;
+  ScriptTabStateStore)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/ScriptTabStateStore.java \
+      tools/tests/ScriptTabStateStoreSelfTest.java
+    java -cp "$TMP" com.xinyv.median.ScriptTabStateStoreSelfTest ;;
+  MediaResourceSniffer)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/MediaResourceSniffer.java \
+      tools/tests/MediaResourceSnifferSelfTest.java
+    java -cp "$TMP" com.xinyv.median.MediaResourceSnifferSelfTest ;;
+  MediaProbeScript)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/MediaProbeScript.java \
+      tools/tests/MediaProbeScriptSelfTest.java
+    java -cp "$TMP" com.xinyv.median.MediaProbeScriptSelfTest
+    java -cp "$TMP" com.xinyv.median.MediaProbeScriptSelfTest install > "$TMP/media-install.js"
+    java -cp "$TMP" com.xinyv.median.MediaProbeScriptSelfTest build > "$TMP/media-probe.js"
+    node --check "$TMP/media-install.js" >/dev/null
+    node --check "$TMP/media-probe.js" >/dev/null
+    node tools/tests/media_probe_behavior_test.js "$TMP/media-install.js" "$TMP/media-probe.js"
+    echo 'Generated media probe JavaScript syntax passed' ;;
+  UiScript)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/AdPickerScript.java \
+      app/src/main/java/com/xinyv/median/QrScannerPage.java \
+      tools/tests/UiScriptSelfTest.java
+    java -cp "$TMP" com.xinyv.median.UiScriptSelfTest ad > "$TMP/ad-picker.js"
+    java -cp "$TMP" com.xinyv.median.UiScriptSelfTest ad-hide > "$TMP/ad-hide.js"
+    java -cp "$TMP" com.xinyv.median.UiScriptSelfTest ad-validate > "$TMP/ad-validate.js"
+    java -cp "$TMP" com.xinyv.median.UiScriptSelfTest ad-validate-picked > "$TMP/ad-validate-picked.js"
+    java -cp "$TMP" com.xinyv.median.UiScriptSelfTest ad-hide-picked > "$TMP/ad-hide-picked.js"
+    java -cp "$TMP" com.xinyv.median.UiScriptSelfTest qr > "$TMP/qr-scanner.js"
+    node --check "$TMP/ad-picker.js" >/dev/null
+    node --check "$TMP/ad-hide.js" >/dev/null
+    node --check "$TMP/ad-validate.js" >/dev/null
+    node --check "$TMP/ad-validate-picked.js" >/dev/null
+    node --check "$TMP/ad-hide-picked.js" >/dev/null
+    node tools/tests/ad_picker_behavior_test.js "$TMP/ad-picker.js" "$TMP/ad-hide.js" "$TMP/ad-validate-picked.js" "$TMP/ad-hide-picked.js"
+    node --check "$TMP/qr-scanner.js" >/dev/null
+    echo 'Generated ad picker and QR scanner JavaScript syntax passed' ;;
+  CredentialAutofill)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/CredentialAutofill.java \
+      tools/tests/CredentialAutofillSelfTest.java
+    java -cp "$TMP" com.xinyv.median.CredentialAutofillSelfTest
+    java -cp "$TMP" com.xinyv.median.CredentialAutofillSelfTest detect > "$TMP/credential-detect.js"
+    java -cp "$TMP" com.xinyv.median.CredentialAutofillSelfTest fill > "$TMP/credential-fill.js"
+    java -cp "$TMP" com.xinyv.median.CredentialAutofillSelfTest fill-overwrite > "$TMP/credential-overwrite.js"
+    java -cp "$TMP" com.xinyv.median.CredentialAutofillSelfTest capture > "$TMP/credential-capture.js"
+    java -cp "$TMP" com.xinyv.median.CredentialAutofillSelfTest fields > "$TMP/credential-fields.js"
+    node --check "$TMP/credential-detect.js" >/dev/null
+    node --check "$TMP/credential-fill.js" >/dev/null
+    node --check "$TMP/credential-overwrite.js" >/dev/null
+    node --check "$TMP/credential-capture.js" >/dev/null
+    node --check "$TMP/credential-fields.js" >/dev/null
+    node tools/tests/credential_autofill_behavior_test.js \
+      "$TMP/credential-detect.js" "$TMP/credential-fill.js" "$TMP/credential-capture.js" \
+      "$TMP/credential-overwrite.js" "$TMP/credential-fields.js" ;;
+  MediaManifestParser)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/NetworkSecurity.java \
+      app/src/main/java/com/xinyv/median/MediaManifestParser.java \
+      tools/tests/MediaManifestParserSelfTest.java
+    java -cp "$TMP" com.xinyv.median.MediaManifestParserSelfTest ;;
+  UserScriptInstallPolicy)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/UserScriptInstallPolicy.java \
+      tools/tests/UserScriptInstallPolicySelfTest.java
+    java -cp "$TMP" com.xinyv.median.UserScriptInstallPolicySelfTest ;;
+  NetworkSecurity)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/NetworkSecurity.java \
+      tools/tests/NetworkSecuritySelfTest.java
+    java -cp "$TMP" com.xinyv.median.NetworkSecuritySelfTest ;;
+  DownloadRetryPolicy)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/DownloadRetryPolicy.java \
+      tools/tests/DownloadRetryPolicySelfTest.java
+    java -cp "$TMP" com.xinyv.median.DownloadRetryPolicySelfTest ;;
+  OmniboxInput)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/OmniboxInput.java \
+      tools/tests/OmniboxInputSelfTest.java
+    java -cp "$TMP" com.xinyv.median.OmniboxInputSelfTest ;;
+  HomeOpenPolicy)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/HomeOpenPolicy.java \
+      tools/tests/HomeOpenPolicySelfTest.java
+    java -cp "$TMP" com.xinyv.median.HomeOpenPolicySelfTest ;;
+  CustomHomeCss)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/CustomHomeCss.java \
+      tools/tests/CustomHomeCssSelfTest.java
+    java -cp "$TMP" com.xinyv.median.CustomHomeCssSelfTest ;;
+  CustomHomeHtml)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/CustomHomeHtml.java \
+      tools/tests/CustomHomeHtmlSelfTest.java
+    java -cp "$TMP" com.xinyv.median.CustomHomeHtmlSelfTest ;;
+  HomePageConfigLogoMarkup)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/LogoMarkup.java \
+      app/src/main/java/com/xinyv/median/CustomHomeCss.java \
+      app/src/main/java/com/xinyv/median/HomePageConfig.java \
+      tools/tests/HomePageConfigSelfTest.java \
+      tools/tests/LogoMarkupSelfTest.java
+    java -cp "$TMP" com.xinyv.median.HomePageConfigSelfTest
+    java -cp "$TMP" com.xinyv.median.LogoMarkupSelfTest ;;
+  ThemeContrast)
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/Theme.java \
+      tools/tests/ThemeContrastSelfTest.java
+    java -cp "$TMP" com.xinyv.median.ThemeContrastSelfTest ;;
+  ThemeMode)
+    # r2/E-10：三态主题（跟随系统/浅/深）的解析与迁移是纯函数，直接断言期望值
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/ThemeMode.java \
+      tools/tests/ThemeModeSelfTest.java
+    java -cp "$TMP" com.xinyv.median.ThemeModeSelfTest ;;
+  AddressBarSync)
+    # r2/A-05：地址标"获焦未编辑必须同步 / 编辑中不得覆盖"的策略也是纯函数
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/AddressBarSync.java \
+      tools/tests/AddressBarSyncSelfTest.java
+    java -cp "$TMP" com.xinyv.median.AddressBarSyncSelfTest ;;
+  ErrorPageUrlSync)
+    # r7/A-05b：错误页回到前台时地址标必须显示失败的 URL（不是它前面那条），也是纯函数
+    javac -encoding UTF-8 --release 17 -d "$TMP" \
+      app/src/main/java/com/xinyv/median/ErrorPageUrlSync.java \
+      tools/tests/ErrorPageUrlSyncSelfTest.java
+    java -cp "$TMP" com.xinyv.median.ErrorPageUrlSyncSelfTest \
+      || fail "A05B-01" 'Error page address bar policy regressed (ERROR_PAGE_SHOWS_FAILED_URL / BACK_FROM_ERROR_PAGE_KEEPS_FAILED_URL in tools/tests/ErrorPageUrlSyncSelfTest.java)' ;;
+  BrowserIconPath)
+    # 只编译测试本身：它直接读 BrowserIconView.java 源码校验图标编码表（该类依赖 android.view.View）
+    javac -encoding UTF-8 --release 17 -d "$TMP" tools/tests/BrowserIconPathSelfTest.java
+    java -cp "$TMP" com.xinyv.median.BrowserIconPathSelfTest ;;
+  WebViewPolicyContract)
+    # G-04：断言 WebViewPolicy 实际生效的 setter 取值，并扫描全仓危险取值（只读源码，不依赖 android.jar）
+    javac -encoding UTF-8 --release 17 -d "$TMP" tools/tests/WebViewPolicyContractSelfTest.java
+    java -cp "$TMP" com.xinyv.median.WebViewPolicyContractSelfTest \
+      || fail "G04-01" 'WebViewPolicy security defaults or an unsafe WebView surface regressed (see FAIL [G04-*] above)' ;;
+  *) echo "unknown hand job: $1" >&2; return 2 ;;
+  esac
+}
+
 if [[ $MODE == list ]]; then
   echo "== static_checks 步骤清单（$(date -Is)）=="
-  echo "固定步骤: java_syntax_sanity / AndroidManifest+XML parse / 14 个 node 行为夹具 / GUARD-01..37 / APPBUILD / MAINACTIVITY / 手写 javac+java 块"
-  # 上次真跑的耗时（毫秒）：只有 auto 路径会写（手写块 / node 夹具在固定步骤里，无法逐个归因）
+  echo "固定步骤: java_syntax_sanity / AndroidManifest+XML parse / 15 个 node 行为夹具（并行）/ GUARD-01..37 / APPBUILD / MAINACTIVITY / 手写 javac+java 块（30 组，并行）"
+  # 上次真跑的耗时（毫秒）：只有 auto 路径会写（手写块 / node 夹具并行时也打印各自的耗时汇总行）
   declare -A _ms=()
   _total=0; _slow=0
   if [[ -f $SELFTEST_TIMINGS ]]; then
@@ -347,6 +723,15 @@ if [[ $MODE == selftests-only ]]; then
   SELFTEST_TIMINGS="$(mktemp)"
   CLEANUP_PATHS+=("$SELFTEST_TIMINGS")
   discover_selftests
+  exit 0
+fi
+# 自证专用（内部）：手写块 / node 夹具两个桩入口，同样只跑本路径的并行批次。
+if [[ $MODE == hand-only ]]; then
+  run_fixed_jobs SELFTEST-HAND "手写 javac+java 块" hand_stub_job $(hand_stub_names)
+  exit 0
+fi
+if [[ $MODE == node-only ]]; then
+  run_fixed_jobs SELFTEST-NODE "node 行为夹具" node_stub_job $(node_stub_names)
   exit 0
 fi
 
@@ -385,40 +770,28 @@ for p in Path('app/src/main').rglob('*.xml'):
 print('Android XML parse passed')
 PY
 
-node tools/tests/startup_script_registration_behavior_test.js --jdk "${JAVA_HOME:-}"
-node tools/tests/startup_compat_behavior_test.js --jdk "${JAVA_HOME:-}"
-node tools/tests/webview_startup_behavior_test.js --jdk "${JAVA_HOME:-}"
-node tools/tests/startup_data_loader_behavior_test.js --jdk "${JAVA_HOME:-}"
-node tools/tests/adblock_startup_behavior_test.js --jdk "${JAVA_HOME:-}"
-node tools/tests/main_connection_hints_behavior_test.js --jdk "${JAVA_HOME:-}"
-node tools/tests/home_customization_behavior_test.js --jdk "${JAVA_HOME:-}"
-node tools/tests/home_history_behavior_test.js --jdk "${JAVA_HOME:-}"
-node tools/tests/userscript_network_behavior_test.js --jdk "${JAVA_HOME:-}"
-node tools/tests/release_performance_behavior_test.js --jdk "${JAVA_HOME:-}"
-
-# G-10：下面 5 个行为测试原先没有任何门禁入口（“僵尸覆盖率”），这里全部并入默认门禁。
-# 两个基准（media_probe_performance.js / rule_compile_benchmark.js）刻意不入默认门：
-# 前者是宿主侧耗时对比、后者需要冻结的历史引擎源码，见 tools/tests/benchmarks.sh。
-HINTS_CLASSES="$(mktemp -d)"
-# 传可执行文件路径（不是 --jdk 选项）：JAVA_HOME 未设时退回 PATH 上的 java。
-HINTS_JAVA="${JAVA_HOME:+$JAVA_HOME/bin/java}"
-node tools/tests/bounded_file_reader_test.js
-node tools/tests/cookie_flush_behavior_test.js --jdk "${JAVA_HOME:-}"
-javac -encoding UTF-8 --release 17 -d "$HINTS_CLASSES" \
-  app/src/main/java/com/xinyv/median/ConnectionHintsScript.java \
-  tools/tests/ConnectionHintsScriptDump.java
-node tools/tests/connection_hints_script_behavior_test.js "${HINTS_JAVA:-java}" "$HINTS_CLASSES"
-rm -rf "$HINTS_CLASSES"
-node tools/tests/main_media_capture_behavior_test.js --jdk "${JAVA_HOME:-}"
-node tools/tests/request_interception_behavior_test.js --jdk "${JAVA_HOME:-}"
+# G-10：bounded_file_reader / cookie_flush 与 connection_hints_script（自带 javac 前置）等 5 个行为测试
+# 原先没有任何门禁入口（“僵尸覆盖率”），现全部并入默认门禁；两个基准（media_probe_performance.js /
+# rule_compile_benchmark.js）刻意不入默认门：前者是宿主侧耗时对比、后者需要冻结的历史引擎源码，
+# 见 tools/tests/benchmarks.sh。r10/W10-S：这 15 个夹具改成本批次并行跑（每条独立 $TMP）。
+run_fixed_jobs SELFTEST-NODE "node 行为夹具" node_job $(node_job_names)
 
 if rg -n 'addJavascriptInterface|MIXED_CONTENT_ALWAYS_ALLOW|setAllowFileAccess\(true\)|setAllowUniversalAccessFromFileURLs\(true\)|setInstanceFollowRedirects\(true\)' app/src/main; then
   fail "GUARD-01" 'Unsafe WebView or redirect surface found.'
 fi
-if rg -n 'median-debug|STOREPASS:-android|versionName=.1\.3\.|Median Browser 1\.2' --glob '!CHANGELOG.md' --glob '!UPGRADE_NOTES.md' --glob '!tools/static_checks.sh' --glob '!out/**' --glob '!_oldsource/**' .; then
+# r10/W10-S（V10a P2-4）：扫描面加 scratch 后缀排除 —— 并行 lane 会在工作区里留 `tools/static_checks.sh.new`
+# 这类候选副本（本身就是本脚本的副本，自然带着这些字串），不排除就会把全量跑打成假红（实测 WALL≈13 s RC=1）。
+# 不改成 `git ls-files` 是有意的：那样会漏扫尚未 git add 的新源码（真正的新缺陷恰恰在未跟踪文件里）。
+SCRATCH_GLOBS=(--glob '!*.new' --glob '!*.bak' --glob '!*.bak-*' --glob '!*.orig' --glob '!*.rej')
+if rg -n 'median-debug|STOREPASS:-android|versionName=.1\.3\.|Median Browser 1\.2' --glob '!CHANGELOG.md' --glob '!UPGRADE_NOTES.md' --glob '!tools/static_checks.sh' --glob '!out/**' --glob '!_oldsource/**' "${SCRATCH_GLOBS[@]}" .; then
   fail "GUARD-02" 'Stale release/debug metadata found.'
 fi
-if [[ -e gradle.local.properties ]] || find . -path './out' -prune -o -path './_oldsource' -prune -o -name '*.p12' -print | grep -q .; then
+# GUARD-03 的命中形状是 `*.p12` / `gradle.local.properties`，scratch 副本（`x.p12.new` / `*.new`）不会命中，
+# 所以这里不额外剪枝；真出现跟踪目录里的 .p12 仍然是硬红。
+# G1b：这条原来的写法是「find … -print 管道接 grep -q .」—— grep 命中即退 ⇒ find 收 SIGPIPE(141) ⇒ pipefail 下假红；
+# 现在改成管道接 grep -c . >/dev/null（读完全部输入），判据仍是「find 有计划外输出 ⇒ 红」。
+if [[ -e gradle.local.properties ]] \
+   || find . -path './out' -prune -o -path './_oldsource' -prune -o -name '*.p12' -print | grep -c . >/dev/null; then
   fail "GUARD-03" 'Release signing material must stay outside the source delivery tree.'
 fi
 if rg -n '^[[:space:]]*MEDIAN_(KEYSTORE|STOREPASS|KEY_ALIAS|KEYPASS)=' gradle.properties gradle.local.properties 2>/dev/null; then
@@ -915,7 +1288,7 @@ pin_impl 'MAINACTIVITY-71' 'confirmDeleteBookmarkFolder(current, false)' app/src
 pin_impl 'MAINACTIVITY-72' 'R.string.menu_script_row_paste' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 文案已外置
 pin_impl 'STRINGS-72' 'name="menu_script_row_paste"' app/src/main/res/values/strings.xml  # impl: 资源 key 存在
 require_text 'MAINACTIVITY-73' 'UserScriptInstallPolicy.MAX_FETCH_ATTEMPTS' app/src/main/java/com/xinyv/median/MainActivity.java
-if rg -n 'STOREPASS.*android|KEYPASS.*android|median-debug\.p12|keytool.*-storepass android' --glob '!CHANGELOG.md' --glob '!UPGRADE_NOTES.md' --glob '!tools/static_checks.sh' --glob '!out/**' --glob '!_oldsource/**' .; then
+if rg -n 'STOREPASS.*android|KEYPASS.*android|median-debug\.p12|keytool.*-storepass android' --glob '!CHANGELOG.md' --glob '!UPGRADE_NOTES.md' --glob '!tools/static_checks.sh' --glob '!out/**' --glob '!_oldsource/**' "${SCRATCH_GLOBS[@]}" .; then
   fail "GUARD-37" 'Weak or auto-generated release signing material found.'
 fi
 bash -n build.sh tools/build_500kb_apk.sh tools/verify.sh tools/verify_release_tag.sh tools/tests/userscript_js_syntax_test.sh
@@ -924,169 +1297,10 @@ bash tools/tests/home_page_script_syntax_test.sh
 node --check tools/tests/homepage_behavior_test.js
 sh -n gradlew
 
-TMP="$(mktemp -d)"
-CLEANUP_PATHS+=("$TMP")
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/UiText.java \
-  tools/tests/UiTextSelfTest.java
-java -cp "$TMP" com.xinyv.median.UiTextSelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/SessionIndexPolicy.java \
-  tools/tests/SessionIndexPolicySelfTest.java
-java -cp "$TMP" com.xinyv.median.SessionIndexPolicySelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/UrlStoragePolicy.java \
-  tools/tests/UrlStoragePolicySelfTest.java
-java -cp "$TMP" com.xinyv.median.UrlStoragePolicySelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/InternalNavigationPolicy.java \
-  tools/tests/InternalNavigationPolicySelfTest.java
-java -cp "$TMP" com.xinyv.median.InternalNavigationPolicySelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/StartupNavigationPolicy.java \
-  tools/tests/StartupNavigationPolicySelfTest.java
-java -cp "$TMP" com.xinyv.median.StartupNavigationPolicySelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/EdgeNavigationPolicy.java \
-  tools/tests/EdgeNavigationPolicySelfTest.java
-java -cp "$TMP" com.xinyv.median.EdgeNavigationPolicySelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/NavigationGestureGuard.java \
-  tools/tests/NavigationGestureGuardSelfTest.java
-java -cp "$TMP" com.xinyv.median.NavigationGestureGuardSelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/MainFrameNavigationContext.java \
-  tools/tests/MainFrameNavigationContextSelfTest.java
-java -cp "$TMP" com.xinyv.median.MainFrameNavigationContextSelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/StartupReadiness.java \
-  tools/tests/StartupReadinessSelfTest.java
-java -cp "$TMP" com.xinyv.median.StartupReadinessSelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/InitialNavigationGuard.java \
-  tools/tests/InitialNavigationGuardSelfTest.java
-java -cp "$TMP" com.xinyv.median.InitialNavigationGuardSelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/ScriptTabStateStore.java \
-  tools/tests/ScriptTabStateStoreSelfTest.java
-java -cp "$TMP" com.xinyv.median.ScriptTabStateStoreSelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/MediaResourceSniffer.java \
-  tools/tests/MediaResourceSnifferSelfTest.java
-java -cp "$TMP" com.xinyv.median.MediaResourceSnifferSelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/MediaProbeScript.java \
-  tools/tests/MediaProbeScriptSelfTest.java
-java -cp "$TMP" com.xinyv.median.MediaProbeScriptSelfTest
-java -cp "$TMP" com.xinyv.median.MediaProbeScriptSelfTest install > "$TMP/media-install.js"
-java -cp "$TMP" com.xinyv.median.MediaProbeScriptSelfTest build > "$TMP/media-probe.js"
-node --check "$TMP/media-install.js" >/dev/null
-node --check "$TMP/media-probe.js" >/dev/null
-node tools/tests/media_probe_behavior_test.js "$TMP/media-install.js" "$TMP/media-probe.js"
-echo 'Generated media probe JavaScript syntax passed'
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/AdPickerScript.java \
-  app/src/main/java/com/xinyv/median/QrScannerPage.java \
-  tools/tests/UiScriptSelfTest.java
-java -cp "$TMP" com.xinyv.median.UiScriptSelfTest ad > "$TMP/ad-picker.js"
-java -cp "$TMP" com.xinyv.median.UiScriptSelfTest ad-hide > "$TMP/ad-hide.js"
-java -cp "$TMP" com.xinyv.median.UiScriptSelfTest ad-validate > "$TMP/ad-validate.js"
-java -cp "$TMP" com.xinyv.median.UiScriptSelfTest ad-validate-picked > "$TMP/ad-validate-picked.js"
-java -cp "$TMP" com.xinyv.median.UiScriptSelfTest ad-hide-picked > "$TMP/ad-hide-picked.js"
-java -cp "$TMP" com.xinyv.median.UiScriptSelfTest qr > "$TMP/qr-scanner.js"
-node --check "$TMP/ad-picker.js" >/dev/null
-node --check "$TMP/ad-hide.js" >/dev/null
-node --check "$TMP/ad-validate.js" >/dev/null
-node --check "$TMP/ad-validate-picked.js" >/dev/null
-node --check "$TMP/ad-hide-picked.js" >/dev/null
-node tools/tests/ad_picker_behavior_test.js "$TMP/ad-picker.js" "$TMP/ad-hide.js" "$TMP/ad-validate-picked.js" "$TMP/ad-hide-picked.js"
-node --check "$TMP/qr-scanner.js" >/dev/null
-echo 'Generated ad picker and QR scanner JavaScript syntax passed'
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/CredentialAutofill.java \
-  tools/tests/CredentialAutofillSelfTest.java
-java -cp "$TMP" com.xinyv.median.CredentialAutofillSelfTest
-java -cp "$TMP" com.xinyv.median.CredentialAutofillSelfTest detect > "$TMP/credential-detect.js"
-java -cp "$TMP" com.xinyv.median.CredentialAutofillSelfTest fill > "$TMP/credential-fill.js"
-java -cp "$TMP" com.xinyv.median.CredentialAutofillSelfTest fill-overwrite > "$TMP/credential-overwrite.js"
-java -cp "$TMP" com.xinyv.median.CredentialAutofillSelfTest capture > "$TMP/credential-capture.js"
-java -cp "$TMP" com.xinyv.median.CredentialAutofillSelfTest fields > "$TMP/credential-fields.js"
-node --check "$TMP/credential-detect.js" >/dev/null
-node --check "$TMP/credential-fill.js" >/dev/null
-node --check "$TMP/credential-overwrite.js" >/dev/null
-node --check "$TMP/credential-capture.js" >/dev/null
-node --check "$TMP/credential-fields.js" >/dev/null
-node tools/tests/credential_autofill_behavior_test.js \
-  "$TMP/credential-detect.js" "$TMP/credential-fill.js" "$TMP/credential-capture.js" \
-  "$TMP/credential-overwrite.js" "$TMP/credential-fields.js"
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/NetworkSecurity.java \
-  app/src/main/java/com/xinyv/median/MediaManifestParser.java \
-  tools/tests/MediaManifestParserSelfTest.java
-java -cp "$TMP" com.xinyv.median.MediaManifestParserSelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/UserScriptInstallPolicy.java \
-  tools/tests/UserScriptInstallPolicySelfTest.java
-java -cp "$TMP" com.xinyv.median.UserScriptInstallPolicySelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/NetworkSecurity.java \
-  tools/tests/NetworkSecuritySelfTest.java
-java -cp "$TMP" com.xinyv.median.NetworkSecuritySelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/DownloadRetryPolicy.java \
-  tools/tests/DownloadRetryPolicySelfTest.java
-java -cp "$TMP" com.xinyv.median.DownloadRetryPolicySelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/OmniboxInput.java \
-  tools/tests/OmniboxInputSelfTest.java
-java -cp "$TMP" com.xinyv.median.OmniboxInputSelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/HomeOpenPolicy.java \
-  tools/tests/HomeOpenPolicySelfTest.java
-java -cp "$TMP" com.xinyv.median.HomeOpenPolicySelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/CustomHomeCss.java \
-  tools/tests/CustomHomeCssSelfTest.java
-java -cp "$TMP" com.xinyv.median.CustomHomeCssSelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/CustomHomeHtml.java \
-  tools/tests/CustomHomeHtmlSelfTest.java
-java -cp "$TMP" com.xinyv.median.CustomHomeHtmlSelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/LogoMarkup.java \
-  app/src/main/java/com/xinyv/median/CustomHomeCss.java \
-  app/src/main/java/com/xinyv/median/HomePageConfig.java \
-  tools/tests/HomePageConfigSelfTest.java \
-  tools/tests/LogoMarkupSelfTest.java
-java -cp "$TMP" com.xinyv.median.HomePageConfigSelfTest
-java -cp "$TMP" com.xinyv.median.LogoMarkupSelfTest
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/Theme.java \
-  tools/tests/ThemeContrastSelfTest.java
-java -cp "$TMP" com.xinyv.median.ThemeContrastSelfTest
-# r2/E-10：三态主题（跟随系统/浅/深）的解析与迁移是纯函数，直接断言期望值
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/ThemeMode.java \
-  tools/tests/ThemeModeSelfTest.java
-java -cp "$TMP" com.xinyv.median.ThemeModeSelfTest
-# r2/A-05：地址栏"获焦未编辑必须同步 / 编辑中不得覆盖"的策略也是纯函数
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/AddressBarSync.java \
-  tools/tests/AddressBarSyncSelfTest.java
-java -cp "$TMP" com.xinyv.median.AddressBarSyncSelfTest
-# r7/A-05b：错误页回到前台时地址栏必须显示失败的 URL（不是它前面那条），也是纯函数
-javac -encoding UTF-8 --release 17 -d "$TMP" \
-  app/src/main/java/com/xinyv/median/ErrorPageUrlSync.java \
-  tools/tests/ErrorPageUrlSyncSelfTest.java
-java -cp "$TMP" com.xinyv.median.ErrorPageUrlSyncSelfTest \
-  || fail "A05B-01" 'Error page address bar policy regressed (ERROR_PAGE_SHOWS_FAILED_URL / BACK_FROM_ERROR_PAGE_KEEPS_FAILED_URL in tools/tests/ErrorPageUrlSyncSelfTest.java)'
-# 只编译测试本身：它直接读 BrowserIconView.java 源码校验图标编码表（该类依赖 android.view.View）
-javac -encoding UTF-8 --release 17 -d "$TMP" tools/tests/BrowserIconPathSelfTest.java
-java -cp "$TMP" com.xinyv.median.BrowserIconPathSelfTest
-# G-04：断言 WebViewPolicy 实际生效的 setter 取值，并扫描全仓危险取值（只读源码，不依赖 android.jar）
-javac -encoding UTF-8 --release 17 -d "$TMP" tools/tests/WebViewPolicyContractSelfTest.java
-java -cp "$TMP" com.xinyv.median.WebViewPolicyContractSelfTest \
-  || fail "G04-01" 'WebViewPolicy security defaults or an unsafe WebView surface regressed (see FAIL [G04-*] above)'
+# r10/W10-S：手写 30 组改成本批次并行跑（每组一个作业、各自独立 $TMP；失败逐条聚合）。
+# 组定义在文件前部的 hand_job_names / hand_job（为的是自证入口能在固定步骤前只跑这一路径）。
+run_fixed_jobs SELFTEST-HAND "手写 javac+java 块" hand_job $(hand_job_names)
+# 这个夹具自己读全仓 *.js / *.sh 做语法校验（只读、无中间产物）：不在 30 组内，保持串行。
 bash tools/tests/userscript_js_syntax_test.sh
 
 # r8/W8-G：新增 tools/tests/*SelfTest.java 不手写接线也会被跑到（不再「忘接线 = 静默不跑」）。
