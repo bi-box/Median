@@ -40,11 +40,13 @@ public final class DownloadControlConcurrencySelfTest {
         void finish();
         void completeStored() throws Exception;
         void seedStatus(String status);
+        void seedFailure(String reason);
         void setLookupHook(Runnable hook);
         String status();
         String reason();
         boolean hasPartial();
         boolean scheduled();
+        int notifies();
     }
 
     private static final String STRINGS_XML = "app/src/main/res/values/strings.xml";
@@ -62,6 +64,7 @@ public final class DownloadControlConcurrencySelfTest {
         completionHoldsCommitBoundary();
         stopHoldsCommitBoundary();
         cancelAfterCatchBeforeFinally();
+        staleCancelFailedKeepsFailedBanner();
         staleLookupAfterRetirement(false);
         staleLookupAfterRetirement(true);
         ExecutorService pool = Executors.newFixedThreadPool(2, task -> {
@@ -228,13 +231,16 @@ public final class DownloadControlConcurrencySelfTest {
                 "private final DownloadStore store = new DownloadStore();\n" +
                 "private volatile Runnable lookupHook = () -> {};\n" +
                 "private volatile boolean partial = true;\n" +
+                "private volatile int notifies;\n" +
                 "public ActualDownloadLifecycleProbe() { CONTROLS.put(Long.valueOf(-1L), control); }\n" +
                 "public void setLookupHook(Runnable hook) { lookupHook = hook; }\n" +
                 "public void seedStatus(String status) { store.updateAdaptive(-1L, status, status, 0L, 5L, 0L, null); }\n" +
+                "public void seedFailure(String reason) { store.updateAdaptive(-1L, DownloadStore.STATUS_FAILED, reason, 0L, 5L, 0L, null); }\n" +
                 "public String status() { return store.get(-1L).status; }\n" +
                 "public String reason() { return store.get(-1L).reason; }\n" +
                 "public boolean hasPartial() { return partial; }\n" +
                 "public boolean scheduled() { return CONTROLS.containsKey(Long.valueOf(-1L)); }\n" +
+                "public int notifies() { return notifies; }\n" +
                 "public void cancelAction() { cancelCommand(); }\n" +
                 "private int cancelCommand() { final long id = -1L; final int startId = 1; " +
                 "String action = ACTION_CANCEL; " + cancel + " return START_NOT_STICKY; }\n" +
@@ -248,12 +254,13 @@ public final class DownloadControlConcurrencySelfTest {
                 "private void deleteQuietly(File file) { partial = false; }\n" +
                 "private void deleteStateFile(File file) {}\n" +
                 "private void notifyTask(Task task, String text, int percent, long downloaded, long total, " +
-                "boolean ongoing, boolean resumable) {}\n" +
+                "boolean ongoing, boolean resumable) { notifies++; }\n" +
                 "private static final class Locks { void release() {} }\n" +
                 "private static final class Task { long id = -1L; " +
                 "static Task fromStore(Object context, DownloadStore.Item item) { return new Task(); } }\n" +
                 "private static final class DownloadStore {\n" +
-                "static final String STATUS_COMPLETED = \"completed\", STATUS_CANCELLED = \"cancelled\";\n" +
+                "static final String STATUS_COMPLETED = \"completed\", STATUS_FAILED = \"failed\", " +
+                "STATUS_CANCELLED = \"cancelled\";\n" +
                 "private Item item = new Item();\n" +
                 "synchronized Item get(long id) { Item copy = new Item(); copy.status = item.status; " +
                 "copy.reason = item.reason; copy.downloadedBytes = item.downloadedBytes; " +
@@ -274,7 +281,9 @@ public final class DownloadControlConcurrencySelfTest {
     }
 
     private static void cancelAfterCatchBeforeFinally() throws Exception {
-        for (String status : new String[] { "paused", "failed" }) {
+        // A failed record is no longer part of this scenario: r11 sends it down CLEAN_PARTIAL_ONLY
+        // (STALE_CANCEL_FAILED_KEEPS_FAILED_BANNER below), so only an active record is cancelled here.
+        for (String status : new String[] { "paused" }) {
             LifecycleProbe probe = freshLifecycle();
             probe.seedStatus(status);
             probe.cancelAction();
@@ -284,6 +293,22 @@ public final class DownloadControlConcurrencySelfTest {
             assertEquals("已取消", probe.reason(), "catch-to-finally cancel settles its message");
             assertTrue(!probe.hasPartial() && !probe.scheduled(), "late cancel retires and cleans worker");
         }
+    }
+
+    /**
+     * STALE_CANCEL_FAILED_KEEPS_FAILED_BANNER: a stale cancel on a failed record retires the partial
+     * files only — the failure banner, its reason stay, and not a single notification is posted.
+     */
+    private static void staleCancelFailedKeepsFailedBanner() throws Exception {
+        LifecycleProbe probe = freshLifecycle();
+        probe.seedFailure("download failed: timeout");
+        probe.cancelAction();
+        assertTrue(!probe.hasPartial(), "failed record retires its partial files");
+        assertEquals("failed", probe.status(), "failed record keeps its status (no rewrite to cancelled)");
+        assertEquals("download failed: timeout", probe.reason(), "failed record keeps its failure reason");
+        assertTrue(probe.notifies() == 0, "failed record posts no cancellation notice");
+        System.out.println("STALE_CANCEL_FAILED_KEEPS_FAILED_BANNER: partial removed, status/reason unchanged, "
+                + "0 notifications");
     }
 
     private static void staleLookupAfterRetirement(boolean complete) throws Exception {

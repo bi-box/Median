@@ -171,12 +171,22 @@ public final class AdaptiveDownloadService extends Service {
             // A stale notification action can arrive after completion telemetry
             // was committed but while the worker is still cleaning up. Never turn
             // a completed record back into cancelled or hide its published URI.
-            if (current != null && DownloadCancelPolicy.decide(current.status) == DownloadCancelPolicy.SKIP) {
-                // Post nothing: the 82xx completion notification (own channel, open/share
-                // actions) is already up for this record, so re-notifying here would only
-                // resurrect the retired 72xx progress id on the LOW channel.
-                stopSelfResult(startId);
-                return START_NOT_STICKY;
+            if (current != null) {
+                int decision = DownloadCancelPolicy.decide(current.status);
+                if (decision == DownloadCancelPolicy.SKIP) {
+                    // Post nothing: the 82xx completion notification (own channel, open/share
+                    // actions) is already up for this record, so re-notifying here would only
+                    // resurrect the retired 72xx progress id on the LOW channel.
+                    stopSelfResult(startId);
+                    return START_NOT_STICKY;
+                }
+                if (decision == DownloadCancelPolicy.CLEAN_PARTIAL_ONLY) {
+                    // A failed record keeps its failure banner and reason: only the leftover
+                    // partial bytes go, so a retry starts over instead of resuming a corpse.
+                    deletePartialFiles(id);
+                    stopSelfResult(startId);
+                    return START_NOT_STICKY;
+                }
             }
             Control control = CONTROLS.get(Long.valueOf(id));
             boolean handled = false;
@@ -196,14 +206,21 @@ public final class AdaptiveDownloadService extends Service {
                 DownloadStore.Item item = store.get(id);
                 // The worker may have committed and removed its Control after the
                 // earlier lookup. Re-read before acting on a stale notification.
-                if (item != null && DownloadCancelPolicy.decide(item.status) == DownloadCancelPolicy.SKIP) {
+                int decision = item == null ? DownloadCancelPolicy.NOTIFY_CANCELLED : DownloadCancelPolicy.decide(item.status);
+                if (decision == DownloadCancelPolicy.SKIP) {
+                    stopSelfResult(startId);
+                    return START_NOT_STICKY;
+                }
+                if (decision == DownloadCancelPolicy.CLEAN_PARTIAL_ONLY) {
+                    // Same rule as above, now for the re-read record: the failed banner stays put.
+                    deletePartialFiles(id);
                     stopSelfResult(startId);
                     return START_NOT_STICKY;
                 }
                 deletePartialFiles(id);
                 long total = item == null ? 0L : item.totalBytes;
                 store.updateAdaptive(id, DownloadStore.STATUS_CANCELLED, getString(R.string.downloads_status_cancelled), 0L, total, 0L, null);
-                if (item != null && DownloadCancelPolicy.decide(item.status) == DownloadCancelPolicy.NOTIFY_CANCELLED) {
+                if (item != null && decision == DownloadCancelPolicy.NOTIFY_CANCELLED) {
                     notifyTask(Task.fromStore(this, item), getString(R.string.downloads_status_cancelled), 0, 0L, total, false, false);
                 }
                 stopSelfResult(startId);
