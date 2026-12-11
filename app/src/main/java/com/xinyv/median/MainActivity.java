@@ -505,6 +505,12 @@ public final class MainActivity extends Activity implements Runnable {
     private final Set<WebView> unresponsiveWebViews = ConcurrentHashMap.newKeySet();
     private final Set<WebView> trustedHomeViews = ConcurrentHashMap.newKeySet();
     private final Set<WebView> customHomeViews = ConcurrentHashMap.newKeySet();
+    // Every showHome() render takes a new monotonic document generation; the per-view map says which
+    // generation the view's current document has. A probe issued for an older generation must not
+    // revoke the trust that the newer document established (r9: a restored document's probe killed the
+    // freshly rendered home page's trust). Written on the UI thread, read from renderer callbacks.
+    private long homeDocGeneration;
+    private final ConcurrentHashMap<WebView, Long> homeDocGens = new ConcurrentHashMap<WebView, Long>();
     private final Set<WebView> adPickerViews = ConcurrentHashMap.newKeySet();
     private static final class AdPickerSession {
         final String documentUrl;
@@ -2873,6 +2879,7 @@ public final class MainActivity extends Activity implements Runnable {
                 if (InternalNavigationPolicy.shouldClearHomeTrust(isHomeUrl(url), url)) {
                     trustedHomeViews.remove(view);
                     customHomeViews.remove(view);
+                    homeDocGens.remove(view);
                 }
                 boolean offline = isOfflineUrl(url);
                 if (offline) prepareOfflineDestination(view, url);
@@ -3216,14 +3223,24 @@ public final class MainActivity extends Activity implements Runnable {
                     return true;
                 }
                 if (homeToken != null && homeToken.equals(message)) {
-                    boolean accepted = result != null && view == webView && isHomeUrl(view.getUrl()) &&
-                            trustedHomeViews.contains(view) && !customHomeViews.contains(view) &&
+                    // Commands belong to the document that emitted them. Besides the existing token /
+                    // trust / built-in-home checks, the emitting view must currently own the live
+                    // home document generation — a restored, not yet re-rendered home page has none
+                    // (0) and is refused until showHome() issues a generation.
+                    final long commandGen = homeDocGens.getOrDefault(view, 0L);
+                    final long activeGen = homeDocGens.getOrDefault(webView, 0L);
+                    boolean homeDocument = isHomeUrl(view.getUrl());
+                    boolean accepted = result != null && view == webView && homeDocument &&
+                            HomeTrustPolicy.allowCommand(trustedHomeViews.contains(view),
+                                    customHomeViews.contains(view), homeDocument,
+                                    HomeTrustPolicy.validGeneration(activeGen) && commandGen == activeGen) &&
                             defaultValue != null && defaultValue.startsWith("median://");
                     if (result != null) result.confirm("");
                     if (accepted) view.post(new Runnable() {
                         @Override public void run() {
                             if (activityDestroyed || view != webView || !isHomeUrl(view.getUrl()) ||
                                     !trustedHomeViews.contains(view) || customHomeViews.contains(view)) return;
+                            if (commandGen != homeDocGens.getOrDefault(view, 0L)) return;
                             handleNavigation(view, defaultValue);
                         }
                     });
@@ -4511,6 +4528,7 @@ public final class MainActivity extends Activity implements Runnable {
     private void prepareNetworkDestination(WebView target, String url, String host) {
         trustedHomeViews.remove(target);
         customHomeViews.remove(target);
+        homeDocGens.remove(target);
         applyPageAccessPolicy(target, url);
         applySiteSettings(target, host);
         installConnectionHintScript(target, url);
@@ -4705,6 +4723,7 @@ public final class MainActivity extends Activity implements Runnable {
                 clearMainFrameNavigation(webView);
                 trustedHomeViews.remove(webView);
                 customHomeViews.remove(webView);
+                homeDocGens.remove(webView);
                 applyPageAccessPolicy(webView, text);
                 currentPageUrl = text;
                 currentPageHost = "";
@@ -4740,6 +4759,12 @@ public final class MainActivity extends Activity implements Runnable {
         if (webView == null) return;
         prepareHomeDestination(webView);
         currentPageUrl = HOME_URL;
+        // Advance the document generation before anything else: trust this render establishes is
+        // bound to the new document only, and probes issued for the document it replaces lose their
+        // authority. This must happen even when alreadyRendered skips the reload below — that branch
+        // still re-asserts trust, so it needs a generation of its own to be revocable at all.
+        long docGeneration = ++homeDocGeneration;
+        homeDocGens.put(webView, Long.valueOf(docGeneration));
         trustedHomeViews.add(webView);
         HomePageConfig config = homePageConfig();
         if (config.customHtmlEnabled) customHomeViews.add(webView);
@@ -5023,6 +5048,11 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void verifyTrustedHome(final WebView view) {
         if (view == null || activityDestroyed || tabForView(view) == null) return;
+        // The probe answers for the document that is current now. A later showHome() renders a new
+        // document and bumps the generation; the callback must then keep its hands off that newer
+        // document's trust (r9: the restored document's failing probe revoked the trust of the home
+        // page that had just replaced it, so /home-* assets and median:// commands fell through).
+        final long probeGen = homeDocGens.getOrDefault(view, 0L);
         String probe = "(function(){var m=document.querySelector('meta[name=median-home-token]');return !!m&&m.content===" +
                 JSONObject.quote(homeToken()) + ";})();";
         view.evaluateJavascript(probe, new ValueCallback<String>() {
@@ -5035,20 +5065,43 @@ public final class MainActivity extends Activity implements Runnable {
                         customHomeViews.remove(view);
                         return;
                     }
-                    if ("true".equals(value) && isHomeUrl(view.getUrl())) {
-                        trustedHomeViews.add(view);
-                        if (homePageConfig().customHtmlEnabled) customHomeViews.add(view);
-                        else customHomeViews.remove(view);
-                    } else {
+                    long currentGen = homeDocGens.getOrDefault(view, 0L);
+                    if (!"true".equals(value)) {
+                        if (!HomeTrustPolicy.canRevoke(probeGen, currentGen)) {
+                            logStaleHomeProbe(probeGen, currentGen);
+                            return;
+                        }
                         trustedHomeViews.remove(view);
                         customHomeViews.remove(view);
+                        return;
                     }
+                    if (!HomeTrustPolicy.canGrant(probeGen, currentGen)) {
+                        logStaleHomeProbe(probeGen, currentGen);
+                        return;
+                    }
+                    if (!isHomeUrl(view.getUrl())) {
+                        trustedHomeViews.remove(view);
+                        customHomeViews.remove(view);
+                        return;
+                    }
+                    trustedHomeViews.add(view);
+                    if (homePageConfig().customHtmlEnabled) customHomeViews.add(view);
+                    else customHomeViews.remove(view);
                 } catch (RuntimeException ignored) {
                     trustedHomeViews.remove(view);
                     customHomeViews.remove(view);
                 }
             }
         });
+    }
+
+    /** Renderer-thread safe: touches no view state, only a debug line about a dropped probe. */
+    private void logStaleHomeProbe(long probeGen, long currentGen) {
+        if (BuildConfig.DEBUG) {
+            // ASCII on purpose: E-19 only allowlists user-visible/诊断文案 patterns in
+            // tools/cjk_allowlist.txt, and this line is logcat-only.
+            Log.d(TAG, "dropped stale home probe probeGen=" + probeGen + " currentGen=" + currentGen);
+        }
     }
 
     private void schedulePageEnhancements(final String url, final long sequence) {
@@ -8344,6 +8397,7 @@ public final class MainActivity extends Activity implements Runnable {
         pageHosts.put(source, currentPageHost);
         trustedHomeViews.remove(source);
         customHomeViews.remove(source);
+        homeDocGens.remove(source);
         qrScannerViews.remove(source);
         renderedHomeKeys.remove(source);
         source.loadDataWithBaseURL(ERROR_URL,
@@ -8455,6 +8509,7 @@ public final class MainActivity extends Activity implements Runnable {
         qrScannerViews.add(source);
         trustedHomeViews.remove(source);
         customHomeViews.remove(source);
+        homeDocGens.remove(source);
         renderedHomeKeys.remove(source);
         // #53: never start a capture that cannot finish. A device without a usable camera, or one where
         // the user already refused CAMERA, otherwise raises the OS dialog and (measured on AVD
@@ -12178,6 +12233,7 @@ public final class MainActivity extends Activity implements Runnable {
         cosmeticInjected.remove(view);
         trustedHomeViews.remove(view);
         customHomeViews.remove(view);
+        homeDocGens.remove(view);
         adPickerViews.remove(view);
         adPickerSessions.remove(view);
         qrScannerViews.remove(view);
