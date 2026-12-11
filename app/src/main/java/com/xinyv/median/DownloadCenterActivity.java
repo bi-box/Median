@@ -272,7 +272,7 @@ public final class DownloadCenterActivity extends Activity {
         directory.setContentDescription(getString(R.string.downloads_a11y_directory));
         directory.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
-                DownloadDirectory.showPickerDialog(DownloadCenterActivity.this, DOWNLOAD_DIRECTORY_REQUEST, null);
+                DownloadDirectory.showPickerDialog(DownloadCenterActivity.this, DOWNLOAD_DIRECTORY_REQUEST, dark, null);
             }
         });
         bar.addView(directory, new LinearLayout.LayoutParams(dp(64), dp(38)));

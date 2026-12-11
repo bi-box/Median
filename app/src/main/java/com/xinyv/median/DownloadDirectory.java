@@ -54,8 +54,15 @@ final class DownloadDirectory {
         return intent;
     }
 
-    static void showPickerDialog(final Activity activity, final int requestCode, final Runnable returnAction) {
-        new AlertDialog.Builder(activity).setTitle(activity.getString(R.string.downloads_directory_dialog_title))
+    /**
+     * @param dark the caller's resolved theme state; this helper builds the dialog so it cannot
+     *             inherit it, and a bare {@code Builder(activity)} would fall back to the Light
+     *             {@code alertDialogTheme} on the (Light-themed) download centre
+     */
+    static void showPickerDialog(final Activity activity, final int requestCode, final boolean dark,
+                                 final Runnable returnAction) {
+        new AlertDialog.Builder(activity, dark ? R.style.MedianAlertDialogDark : R.style.MedianAlertDialogLight)
+                .setTitle(activity.getString(R.string.downloads_directory_dialog_title))
                 .setMessage(activity.getString(R.string.downloads_directory_dialog_message, label(activity)))
                 .setPositiveButton(activity.getString(R.string.downloads_directory_action_choose), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {

@@ -93,6 +93,11 @@ public final class AdaptiveDownloadService extends Service {
     // the progress channel stays IMPORTANCE_LOW and must not be raised.
     static final String CHANNEL_ID_COMPLETE = "median_downloads_complete_v1";
     private static final int FOREGROUND_ID = 7101;
+    // Completion notification request codes are keyed by (record, action); see
+    // DownloadNotificationIdentity.requestCode. Order matters: these are the value halves.
+    private static final int PENDING_ACTION_CONTENT = 0;
+    private static final int PENDING_ACTION_OPEN = 1;
+    private static final int PENDING_ACTION_SHARE = 2;
     private static final int BUFFER_BYTES = 128 * 1024;
     private static final int RETRIES = 4;
     private static final int CONNECT_TIMEOUT_MS = 20000;
@@ -166,9 +171,10 @@ public final class AdaptiveDownloadService extends Service {
             // A stale notification action can arrive after completion telemetry
             // was committed but while the worker is still cleaning up. Never turn
             // a completed record back into cancelled or hide its published URI.
-            if (current != null && DownloadStore.STATUS_COMPLETED.equals(current.status)) {
-                notifyTask(Task.fromStore(this, current), getString(R.string.downloads_status_completed_long), 100, current.downloadedBytes,
-                        current.totalBytes, false, false);
+            if (current != null && DownloadCancelPolicy.decide(current.status) == DownloadCancelPolicy.SKIP) {
+                // Post nothing: the 82xx completion notification (own channel, open/share
+                // actions) is already up for this record, so re-notifying here would only
+                // resurrect the retired 72xx progress id on the LOW channel.
                 stopSelfResult(startId);
                 return START_NOT_STICKY;
             }
@@ -190,14 +196,16 @@ public final class AdaptiveDownloadService extends Service {
                 DownloadStore.Item item = store.get(id);
                 // The worker may have committed and removed its Control after the
                 // earlier lookup. Re-read before acting on a stale notification.
-                if (item != null && DownloadStore.STATUS_COMPLETED.equals(item.status)) {
+                if (item != null && DownloadCancelPolicy.decide(item.status) == DownloadCancelPolicy.SKIP) {
                     stopSelfResult(startId);
                     return START_NOT_STICKY;
                 }
                 deletePartialFiles(id);
                 long total = item == null ? 0L : item.totalBytes;
                 store.updateAdaptive(id, DownloadStore.STATUS_CANCELLED, getString(R.string.downloads_status_cancelled), 0L, total, 0L, null);
-                if (item != null) notifyTask(Task.fromStore(this, item), getString(R.string.downloads_status_cancelled), 0, 0L, total, false, false);
+                if (item != null && DownloadCancelPolicy.decide(item.status) == DownloadCancelPolicy.NOTIFY_CANCELLED) {
+                    notifyTask(Task.fromStore(this, item), getString(R.string.downloads_status_cancelled), 0, 0L, total, false, false);
+                }
                 stopSelfResult(startId);
             }
             return START_NOT_STICKY;
@@ -1196,8 +1204,8 @@ public final class AdaptiveDownloadService extends Service {
     private Notification buildCompletionNotification(Task task) {
         Notification.Builder builder = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL_ID_COMPLETE) : new Notification.Builder(this);
-        int requestCode = completionNotificationId(task.id);
-        PendingIntent content = PendingIntent.getActivity(this, requestCode,
+        PendingIntent content = PendingIntent.getActivity(this,
+                DownloadNotificationIdentity.requestCode(task.id, PENDING_ACTION_CONTENT),
                 openDownloadIntent(task.id, false),
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         builder.setSmallIcon(android.R.drawable.stat_sys_download_done)
@@ -1211,19 +1219,31 @@ public final class AdaptiveDownloadService extends Service {
                 .setVisibility(Notification.VISIBILITY_PRIVATE)
                 .addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_view,
                         getString(R.string.downloads_action_open),
-                        PendingIntent.getActivity(this, requestCode + 1, openDownloadIntent(task.id, false),
+                        PendingIntent.getActivity(this,
+                                DownloadNotificationIdentity.requestCode(task.id, PENDING_ACTION_OPEN),
+                                openDownloadIntent(task.id, false),
                                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build())
                 .addAction(new Notification.Action.Builder(android.R.drawable.ic_menu_share,
                         getString(R.string.downloads_action_share),
-                        PendingIntent.getActivity(this, requestCode + 2, openDownloadIntent(task.id, true),
+                        PendingIntent.getActivity(this,
+                                DownloadNotificationIdentity.requestCode(task.id, PENDING_ACTION_SHARE),
+                                openDownloadIntent(task.id, true),
                                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE)).build());
         return builder.build();
     }
 
-    /** The download centre reads these extras and jumps straight to open/share instead of the list. */
+    /**
+     * The download centre reads these extras and jumps straight to open/share instead of the list.
+     *
+     * <p>The data URI is load-bearing, not decoration: {@code Intent.filterEquals} ignores extras,
+     * so without it two completions differing only in {@code EXTRA_OPEN_ID} would be the same
+     * {@code PendingIntent} under {@code FLAG_UPDATE_CURRENT} and the older notification would open
+     * the newer file. See {@link DownloadNotificationIdentity#dataUri}.
+     */
     private Intent openDownloadIntent(long id, boolean share) {
         Intent intent = new Intent(this, DownloadCenterActivity.class);
         intent.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        intent.setData(Uri.parse(DownloadNotificationIdentity.dataUri(id, share)));
         intent.putExtra(DownloadCenterActivity.EXTRA_OPEN_ID, id);
         if (share) intent.putExtra(DownloadCenterActivity.EXTRA_OPEN_SHARE, true);
         return intent;
@@ -1270,8 +1290,8 @@ public final class AdaptiveDownloadService extends Service {
                 PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
     }
 
-    private static int notificationId(long id) { return 7200 + (int) Math.abs(id % 100000L); }
-    private static int completionNotificationId(long id) { return 8200 + (int) Math.abs(id % 100000L); }
+    private static int notificationId(long id) { return DownloadNotificationIdentity.progressId(id); }
+    private static int completionNotificationId(long id) { return DownloadNotificationIdentity.completionId(id); }
     private static int percent(long downloaded, long total) {
         return DownloadCenterPolicy.progressPermille(downloaded, total) / 10;
     }
