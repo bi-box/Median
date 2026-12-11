@@ -745,7 +745,9 @@ public final class DownloadCenterActivity extends Activity {
             if (name == null || name.length() == 0) return getString(R.string.downloads_toast_file_missing_removed);
             return deleteLocalFile(new File(DownloadContentProvider.root(this), name).getAbsolutePath());
         }
-        return getString(R.string.downloads_toast_file_missing_removed);
+        // MediaStore 删除返回 0：既可能是行已经不在了，也可能是没有删除权限。无法区分时保守处理——
+        // 保留记录并报失败（V10b P2-1），不让「文件可能还在」被静默说成「已删」。用户仍可用「移除」清记录。
+        throw new IllegalStateException(getString(R.string.downloads_toast_file_missing));
     }
 
     private String deleteLocalFile(String path) {
