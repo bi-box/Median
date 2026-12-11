@@ -235,6 +235,15 @@ public final class AdaptiveDownloadService extends Service {
             stopSelfResult(startId);
             return START_NOT_STICKY;
         }
+        // 同一个缺口在 start/resume 上：过期的通知「继续」按钮（或 START_REDELIVER_INTENT 重放）
+        // 点名一条已完成记录时，runTask 的 completed 守卫会立刻返回，但这里已经弹过 72xx
+        // 「准备下载」并进了前台（Android 15 的 dataSync 额度白花；startForeground 被拒时
+        // 下面的 catch 还会把完成记录改写成 failed）。完成横幅已经拥有这个 id，什么都不发。
+        if (DownloadStartPolicy.decide(current.status) == DownloadStartPolicy.SKIP) {
+            if (BuildConfig.DEBUG) Log.i(TAG, "stale start ignored for " + current.status + " record " + id);
+            stopSelfResult(startId);
+            return START_NOT_STICKY;
+        }
 
         final Task task = ACTION_RESUME.equals(action) ? taskFromStore(id) : Task.fromIntent(intent);
         if (task == null || task.id >= 0L || task.url.length() == 0) {

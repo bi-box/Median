@@ -27,9 +27,9 @@ app/src/main/java/androidx/webkit/internal/WebViewGlueCommunicator.java:182  # �
 app/src/main/java/com/xinyv/median/AdBlockRuleLoader.java:55  # 保留：Process.setThreadPriority 只是后台优先级提示，失败不影响规则解析结果
 
 # AdaptiveDownloadService.java
-app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1318  # 保留：setCurrentThreadPriority 是 I/O 优先级提示（Process.myTid），失败不改变下载数据正确性
-app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1517  # 保留：Connection.disconnect() 属收尾动作，连接已由调用方判为失效，断开失败不再影响状态机
-app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1560  # 保留：WakeLock.release() 是资源归还，重复释放/已释放失败无害；续期与创建失败处已各自记日志
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1365  # 保留：setCurrentThreadPriority 是 I/O 优先级提示（Process.myTid），失败不改变下载数据正确性
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1564  # 保留：Connection.disconnect() 属收尾动作，连接已由调用方判为失效，断开失败不再影响状态机
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1607  # 保留：WakeLock.release() 是资源归还，重复释放/已释放失败无害；续期与创建失败处已各自记日志
 
 # BackgroundExecutor.java
 app/src/main/java/com/xinyv/median/BackgroundExecutor.java:39  # 保留：线程构造时的一次性优先级提示，失败仅让任务以默认优先级跑
