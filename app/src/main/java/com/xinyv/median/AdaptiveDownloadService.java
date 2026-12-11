@@ -306,10 +306,11 @@ public final class AdaptiveDownloadService extends Service {
         DownloadStore.Item item = store.get(id);
         if (item == null || !item.isAdaptive()) return;
         // Notification actions can outlive the task that created them. A late pause must
-        // never turn a completed/cancelled record back into an active-looking state.
-        if (item.isTerminal()) {
-            notifyTask(Task.fromStore(this, item), item.reason, percent(item.downloadedBytes, item.totalBytes),
-                    item.downloadedBytes, item.totalBytes, false, false);
+        // never turn a terminal record back into an active-looking notice: the completion,
+        // failure or cancellation banner is already there, so post nothing
+        // (DownloadPausePolicy.SKIP covers all three terminal statuses).
+        if (DownloadPausePolicy.decide(item.status) == DownloadPausePolicy.SKIP) {
+            if (BuildConfig.DEBUG) Log.i(TAG, "stale pause ignored for terminal record " + id);
             return;
         }
         store.updateAdaptiveTelemetry(id, DownloadStore.STATUS_PAUSED, reason,
