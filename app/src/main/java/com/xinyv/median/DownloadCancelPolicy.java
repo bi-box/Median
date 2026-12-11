@@ -48,6 +48,8 @@ final class DownloadCancelPolicy {
     static int decide(String status) {
         if (STATUS_COMPLETED.equals(status)) return SKIP;
         if (STATUS_FAILED.equals(status)) return CLEAN_PARTIAL_ONLY;
+        // fallthrough: STATUS_CANCELLED —— 重发同一条取消通知是幂等的，历史路径已经清过 partial，
+        // 加第四个分支不改变用户看到的东西（gate-r12 H2 要求每个终态都有分支或这条显式豁免）。
         return NOTIFY_CANCELLED;
     }
 }
