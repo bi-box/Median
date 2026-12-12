@@ -57,4 +57,20 @@ final class DownloadSelectionPolicy {
     static boolean canDelete(boolean selecting, int selectedCount) {
         return selecting && selectedCount > 0;
     }
+
+    /**
+     * A legacy (DownloadManager-backed) record may still own a live system task in these states:
+     * pending/queued, waiting for a network, downloading, or paused with bytes on disk. Dropping
+     * such a record without {@code DownloadManager.remove()} would leave the task running (or
+     * parked) with no row left to reach it — invisible bytes and, for an active one, a download
+     * that keeps writing into the public directory after the user deleted its row.
+     *
+     * <p>Terminal states are deliberately out: {@code DownloadManager.remove()} also deletes the
+     * downloaded file, and dropping a finished record's row must not touch its file (that is what
+     * the separate "delete file" button and {@link DownloadDeletePolicy} are for).
+     */
+    static boolean ownsSystemTask(String status) {
+        return STATUS_PENDING.equals(status) || STATUS_WAITING.equals(status)
+                || STATUS_DOWNLOADING.equals(status) || STATUS_PAUSED.equals(status);
+    }
 }

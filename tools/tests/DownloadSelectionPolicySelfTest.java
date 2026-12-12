@@ -11,6 +11,7 @@ public final class DownloadSelectionPolicySelfTest {
         selectUnknownStatusRejected();
         actionMatchesSingleRowPath();
         canDeleteRequiresSelection();
+        ownsSystemTaskCoversUnfinishedOnly();
         System.out.println("DownloadSelectionPolicySelfTest passed");
     }
 
@@ -61,6 +62,23 @@ public final class DownloadSelectionPolicySelfTest {
         assertTrue(DownloadSelectionPolicy.canDelete(true, 1), "CAN_DELETE_REQUIRES_SELECTION one row");
         assertTrue(DownloadSelectionPolicy.canDelete(true, 9), "CAN_DELETE_REQUIRES_SELECTION many rows");
         System.out.println("passed CAN_DELETE_REQUIRES_SELECTION");
+    }
+
+    /**
+     * Dropping a legacy row must also detach its system task while that task can still run (or be
+     * resumed); in terminal states the task must be left alone, because removing it would delete
+     * the downloaded file. Any status this class does not know is never treated as live.
+     */
+    private static void ownsSystemTaskCoversUnfinishedOnly() {
+        String[] live = { "pending", "waiting", "downloading", "paused" };
+        for (String status : live) {
+            assertTrue(DownloadSelectionPolicy.ownsSystemTask(status), "OWNS_SYSTEM_TASK_UNFINISHED " + status);
+        }
+        String[] terminal = { "completed", "failed", "cancelled", "", "publishing", "COMPLETED" };
+        for (String status : terminal) {
+            assertFalse(DownloadSelectionPolicy.ownsSystemTask(status), "OWNS_SYSTEM_TASK_TERMINAL " + status);
+        }
+        System.out.println("passed OWNS_SYSTEM_TASK_UNFINISHED");
     }
 
     private static void assertTrue(boolean value, String message) {

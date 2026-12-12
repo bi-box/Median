@@ -125,6 +125,7 @@
     <string name="chrome_value_period">。</string>
     <string name="chrome_value_unknown">未知</string>
     <string name="downloads_a11y_cleanup">清理下载记录</string>
+    <string name="downloads_a11y_delete_selection">删除所选的 %1$d 条下载</string>
     <string name="downloads_a11y_directory">修改下载文件夹</string>
     <string name="downloads_a11y_progress">下载进度 %1$s</string>
     <string name="downloads_a11y_progress_unknown">下载进度未知</string>

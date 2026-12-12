@@ -126,6 +126,7 @@
     <string name="chrome_value_period">.</string>
     <string name="chrome_value_unknown">Unknown</string>
     <string name="downloads_a11y_cleanup">Clean up download history</string>
+    <string name="downloads_a11y_delete_selection">Delete the selected %1$d downloads</string>
     <string name="downloads_a11y_directory">Change download folder</string>
     <string name="downloads_a11y_progress">Download progress %1$s</string>
     <string name="downloads_a11y_progress_unknown">Download progress unknown</string>

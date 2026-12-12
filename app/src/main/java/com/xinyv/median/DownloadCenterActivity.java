@@ -494,7 +494,7 @@ public final class DownloadCenterActivity extends Activity {
         boolean live = DownloadSelectionPolicy.canDelete(selecting, count);
         selectionDelete.setEnabled(live);
         selectionDelete.setAlpha(live ? 1f : 0.45f);
-        selectionDelete.setContentDescription(getString(R.string.downloads_dialog_cleanup_count, count));
+        selectionDelete.setContentDescription(getString(R.string.downloads_a11y_delete_selection, count));
     }
 
     private void recoverInterruptedTasks(List<DownloadStore.Item> items) {
@@ -827,10 +827,33 @@ public final class DownloadCenterActivity extends Activity {
     }
 
     private void removeRecord(final DownloadStore.Item item) {
-        String status = effectiveStatus(item);
-        if (item.isAdaptive() && !DownloadStore.STATUS_COMPLETED.equals(status)) cancelSilently(item.id);
+        releaseTaskForDrop(item);
         store.remove(item.id);
         refreshData();
+    }
+
+    /**
+     * Stops whatever still runs for a record that is about to be dropped — the single-row buttons,
+     * the batch delete and the cleanup dialog all share this one entry, so no path can drop a row
+     * while its task keeps running.
+     *
+     * <p>Adaptive records go through the service's cancel action (except completed ones, which have
+     * nothing running). Legacy records are removed from {@link DownloadManager} while their system
+     * task can still be queued, wait for a network, download or stay paused with bytes on disk —
+     * otherwise that task would outlive its row and keep writing into the public directory with no
+     * way to reach it. Terminal legacy states are left alone on purpose: {@code DownloadManager
+     * .remove()} also deletes the downloaded file, and dropping a finished record's row must not
+     * touch its file (that is what the separate delete-file action is for).
+     */
+    private void releaseTaskForDrop(final DownloadStore.Item item) {
+        String status = effectiveStatus(item);
+        if (!item.isAdaptive()) {
+            if (!DownloadSelectionPolicy.ownsSystemTask(status)) return;
+            DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
+            if (manager != null) manager.remove(item.id);
+            return;
+        }
+        if (!DownloadStore.STATUS_COMPLETED.equals(status)) cancelSilently(item.id);
     }
 
     /**
@@ -899,9 +922,10 @@ public final class DownloadCenterActivity extends Activity {
                     if (failedName.length() == 0) failedName = displayName(item);
                     continue;
                 }
-            } else if (item.isAdaptive()) {
-                // 与单条「删除/移除」一致：先让服务停掉任务，再删记录（legacy 记录不碰系统任务）。
-                cancelSilently(item.id);
+            } else {
+                // 与单条「删除/移除」同一条口径（releaseTaskForDrop）：adaptive 经服务取消，legacy 在
+                // 系统任务还能跑/还能恢复时一并 DownloadManager.remove，否则删了记录会留下一个看不见的任务。
+                releaseTaskForDrop(item);
             }
             store.remove(item.id);
             removed++;
@@ -1047,8 +1071,7 @@ public final class DownloadCenterActivity extends Activity {
                         ArrayList<Long> ids = new ArrayList<Long>();
                         for (DownloadStore.Item item : candidates) {
                             ids.add(Long.valueOf(item.id));
-                            String status = effectiveStatus(item);
-                            if (item.isAdaptive() && !DownloadStore.STATUS_COMPLETED.equals(status)) cancelSilently(item.id);
+                            releaseTaskForDrop(item);
                         }
                         int removed = store.removeAll(ids);
                         toast(getString(R.string.downloads_toast_cleaned, removed));
