@@ -63,7 +63,7 @@ git log --oneline --no-merges upstream/main..main
 | 弹层与设置 | 设置内搜索（拼音/英文别名）；文件夹编辑器与页面工具迁自绘 sheet、入口与命名统一；错误页「返回上一页」按 URL 判步长 |
 | 主题与无障碍 | 三态主题跟随系统、深色弹窗与下载中心调色板统一；字体放大真正生效（WebView `textZoom` 跟随系统）；`reduceMotion` 下零动画；chrome 触摸目标 48 dp、焦点环与无障碍角色补齐 |
 | 首页与隐私 | 主页脚本注入转义、外观面板值直选与撤销；书签图标持久缓存，冷启不再退回占位字母；favicon 双上限 + LRU 淘汰并纳入「清除数据」 |
-| 工程与判据 | `gradlew` 换成自研 bootstrap（干净 clone 不依赖执行位）；版本号单源、发版产物名固定；CI 去掉失效的 setup-android 依赖；静态检查与自测带「改坏必红」的阴性控制（判据自身也要被证明有判别力） |
+| 工程与判据 | 构建脚本执行位修正（干净 clone 上 `./gradlew` / `./tools/*.sh` 不再 permission denied）；版本号单源、发版产物名固定；CI 去掉已失效的 `android-actions/setup-android` 依赖；静态检查与自测带「改坏必红」的阴性控制（判据自身也要被证明有判别力） |
 
 给上游的缺陷报告：<https://github.com/bi-box/Median/issues/54>（切回前台被重置成启动目的地）。
 
