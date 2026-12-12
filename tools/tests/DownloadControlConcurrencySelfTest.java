@@ -250,6 +250,9 @@ public final class DownloadControlConcurrencySelfTest {
                 "File stateFile = new File(\"state\"); Locks locks = null; " +
                 "boolean completed = false; boolean cancelled = false; try {} " + workerFinally + " }\n" +
                 "private boolean stopSelfResult(int id) { return true; }\n" +
+                // r18/P2：服务改走 stopServiceIfIdle；该 stub 只让抽出的 ACTION_CANCEL 块能编译，
+                // 「到底停不停服务」由 gate 的静态 pin 负责，不在这个夹具里。
+                "private void stopServiceIfIdle(int id) { }\n" +
                 "private void deletePartialFiles(long id) { partial = false; }\n" +
                 "private void deleteQuietly(File file) { partial = false; }\n" +
                 "private void deleteStateFile(File file) {}\n" +

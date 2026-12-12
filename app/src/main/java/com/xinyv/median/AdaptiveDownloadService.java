@@ -162,7 +162,7 @@ public final class AdaptiveDownloadService extends Service {
             }
             if (!handled) {
                 markPaused(id, getString(R.string.downloads_reason_paused_manual));
-                stopSelfResult(startId);
+                stopServiceIfIdle(startId);
             }
             return START_NOT_STICKY;
         }
@@ -177,14 +177,14 @@ public final class AdaptiveDownloadService extends Service {
                     // Post nothing: the 82xx completion notification (own channel, open/share
                     // actions) is already up for this record, so re-notifying here would only
                     // resurrect the retired 72xx progress id on the LOW channel.
-                    stopSelfResult(startId);
+                    stopServiceIfIdle(startId);
                     return START_NOT_STICKY;
                 }
                 if (decision == DownloadCancelPolicy.CLEAN_PARTIAL_ONLY) {
                     // A failed record keeps its failure banner and reason: only the leftover
                     // partial bytes go, so a retry starts over instead of resuming a corpse.
                     deletePartialFiles(id);
-                    stopSelfResult(startId);
+                    stopServiceIfIdle(startId);
                     return START_NOT_STICKY;
                 }
             }
@@ -208,13 +208,13 @@ public final class AdaptiveDownloadService extends Service {
                 // earlier lookup. Re-read before acting on a stale notification.
                 int decision = item == null ? DownloadCancelPolicy.NOTIFY_CANCELLED : DownloadCancelPolicy.decide(item.status);
                 if (decision == DownloadCancelPolicy.SKIP) {
-                    stopSelfResult(startId);
+                    stopServiceIfIdle(startId);
                     return START_NOT_STICKY;
                 }
                 if (decision == DownloadCancelPolicy.CLEAN_PARTIAL_ONLY) {
                     // Same rule as above, now for the re-read record: the failed banner stays put.
                     deletePartialFiles(id);
-                    stopSelfResult(startId);
+                    stopServiceIfIdle(startId);
                     return START_NOT_STICKY;
                 }
                 deletePartialFiles(id);
@@ -223,7 +223,7 @@ public final class AdaptiveDownloadService extends Service {
                 if (item != null && decision == DownloadCancelPolicy.NOTIFY_CANCELLED) {
                     notifyTask(Task.fromStore(this, item), getString(R.string.downloads_status_cancelled), 0, 0L, total, false, false);
                 }
-                stopSelfResult(startId);
+                stopServiceIfIdle(startId);
             }
             return START_NOT_STICKY;
         }
@@ -232,7 +232,7 @@ public final class AdaptiveDownloadService extends Service {
         DownloadStore.Item current = store.get(id);
         if (current == null || DownloadStore.STATUS_CANCELLED.equals(current.status)) {
             deletePartialFiles(id);
-            stopSelfResult(startId);
+            stopServiceIfIdle(startId);
             return START_NOT_STICKY;
         }
         // 同一个缺口在 start/resume 上：过期的通知「继续」按钮（或 START_REDELIVER_INTENT 重放）
@@ -241,13 +241,13 @@ public final class AdaptiveDownloadService extends Service {
         // 下面的 catch 还会把完成记录改写成 failed）。完成横幅已经拥有这个 id，什么都不发。
         if (DownloadStartPolicy.decide(current.status) == DownloadStartPolicy.SKIP) {
             if (BuildConfig.DEBUG) Log.i(TAG, "stale start ignored for " + current.status + " record " + id);
-            stopSelfResult(startId);
+            stopServiceIfIdle(startId);
             return START_NOT_STICKY;
         }
 
         final Task task = ACTION_RESUME.equals(action) ? taskFromStore(id) : Task.fromIntent(intent);
         if (task == null || task.id >= 0L || task.url.length() == 0) {
-            stopSelfResult(startId);
+            stopServiceIfIdle(startId);
             return START_NOT_STICKY;
         }
         // 同一个 id 的进度通知只能有一个主人：先占 Control，再进前台。反过来（先 startForegroundCompat
@@ -265,7 +265,7 @@ public final class AdaptiveDownloadService extends Service {
             CONTROLS.remove(Long.valueOf(task.id), control);
             store.updateAdaptive(task.id, DownloadStore.STATUS_FAILED,
                     getString(R.string.downloads_reason_background_blocked), 0L, 0L, 0L, null);
-            stopSelfResult(startId);
+            stopServiceIfIdle(startId);
             return START_NOT_STICKY;
         }
         activeTasks.incrementAndGet();
@@ -281,16 +281,13 @@ public final class AdaptiveDownloadService extends Service {
                 }
             });
         } catch (RejectedExecutionException overloaded) {
-            CONTROLS.remove(Long.valueOf(task.id));
-            int remaining = activeTasks.decrementAndGet();
+            // 两参 remove：只摘自己刚占的 Control（单参会把 pause 或新 worker 换上的 Control 一起删掉）。
+            CONTROLS.remove(Long.valueOf(task.id), control);
+            activeTasks.decrementAndGet();
             store.updateAdaptive(task.id, DownloadStore.STATUS_FAILED,
                     getString(R.string.downloads_reason_queue_full), 0L, 0L, 0L, null);
             notifyTask(task, getString(R.string.downloads_reason_queue_full), 0, 0L, 0L, false, true);
-            if (remaining <= 0) {
-                if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
-                else stopForeground(true);
-                stopSelfResult(startId);
-            }
+            stopServiceIfIdle(startId);
             return START_NOT_STICKY;
         }
         // If Android kills the foreground service mid-transfer, redeliver the original
@@ -327,6 +324,14 @@ public final class AdaptiveDownloadService extends Service {
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(FOREGROUND_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         } else startForeground(FOREGROUND_ID, notification);
+    }
+
+    /** 只有当没有 worker 还持有记录时才离开前台并停服务：别的任务可能还在下载，它们的进度通知属于它们。 */
+    private void stopServiceIfIdle(int startId) {
+        if (!CONTROLS.isEmpty()) return;   // 还有 worker 活着 ⇒ 服务与它拥有的 FGS 通知都必须继续
+        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
+        else stopForeground(true);
+        stopSelfResult(startId);
     }
 
     private Task taskFromStore(long id) {
