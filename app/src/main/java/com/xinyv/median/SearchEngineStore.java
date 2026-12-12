@@ -4,6 +4,7 @@
 package com.xinyv.median;
 
 import android.content.SharedPreferences;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -13,6 +14,8 @@ import java.util.List;
 
 /** Small JSON-backed registry for user-defined search engines. */
 final class SearchEngineStore {
+    private static final String TAG = "SearchEngineStore";
+
     static final class Engine {
         final String id;
         final String name;
@@ -101,7 +104,9 @@ final class SearchEngineStore {
         for (Engine item : custom) {
             try {
                 result.put(new JSONObject().put("id", item.id).put("name", item.name).put("template", item.template));
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "序列化搜索引擎失败", ignored);
+            }
         }
         return result;
     }

@@ -22,10 +22,54 @@ jobs:
         with:
           gradle-version: '8.13'
           cache-read-only: ${{ github.event_name == 'pull_request' }}
+      - name: Locate Android SDK
+        # android-actions/setup-android@v3 内部会跑 `sdkmanager tools`，而新版 cmdline-tools
+        # 已不再提供 tools 包（`Warning: Failed to find package 'tools'` ⇒ exit 1），
+        # 因此不再依赖该 action：只把 runner 预装的 cmdline-tools 放进 PATH，
+        # 具体包由下一步显式安装（build-tools 版本见「Install Android SDK」步的注释）。
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          test -d "$SDK_ROOT" || { echo "runner 未预装 SDK: $SDK_ROOT"; exit 1; }
+          SDK_BIN="$(ls -d "$SDK_ROOT"/cmdline-tools/*/bin 2>/dev/null | head -n1)"
+          test -n "$SDK_BIN" || { echo "找不到 cmdline-tools: $SDK_ROOT"; exit 1; }
+          {
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+            echo "ANDROID_HOME=$SDK_ROOT"
+          } >> "$GITHUB_ENV"
+          {
+            echo "$SDK_BIN"
+            echo "$SDK_ROOT/platform-tools"
+            echo "$SDK_ROOT/emulator"
+          } >> "$GITHUB_PATH"
+          echo "sdkmanager: $SDK_BIN/sdkmanager"
+
+      - name: Install Android SDK
+        run: |
+          # 与 verify.yml/android-instrumentation.yml 保持同一段：不依赖 runner 预装；build-tools 版本必须等于 AGP 的默认值
+          # （AGP 8.10.1 → 35.0.0。app/build.gradle 不再声明 buildToolsVersion，升 AGP 时改这一行）
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
+      - name: Install static check dependency
+        run: sudo apt-get update && sudo apt-get install -y ripgrep
       - name: Static security checks
         run: ./tools/static_checks.sh
       - name: Lint, tests and build
-        run: ./gradlew --no-daemon clean lintDebug testDebugUnitTest assembleDebug bundleRelease
+        # assembleDebugAndroidTest 放在 PR 门：androidTest 的编译错误不必等周更 instrumentation cron 才暴露；lintRelease 留给发版门（verify.sh）
+        run: ./gradlew --no-daemon clean lintDebug testDebugUnitTest assembleDebug assembleDebugAndroidTest bundleRelease
+      - name: Debug APK trailing-residual gate
+        # G-19 兜底（不是构建成功判据）：AGP 增量打包会把被替换的大 dex 旧字节写成条目间空洞
+        # （inner_gap，~544 KB），内容正确所以 lint/tests/apksigner 全绿，只有按 zip 结构解析才看得见
+        # （findings/r5-G19-forensics.md 及勘误：存量问题，与 AGP 版本无关）。任一残余 > 64 KB 即 FAIL；
+        # 失败时按 gate.sh build 的同一配方清三处中间件、重建一次，复检仍 FAIL 就让本步 exit 1。
+        run: |
+          apk=app/build/outputs/apk/debug/app-debug.apk
+          if ! python3 tools/check_apk_trailing.py "$apk"; then
+            echo '==> debug APK 带残余载荷，清中间件重建一次'
+            rm -rf app/build/outputs/apk/debug app/build/intermediates/dex \
+                   app/build/intermediates/packaged_manifests app/build/intermediates/merged_manifest
+            ./gradlew --no-daemon assembleDebug
+            python3 tools/check_apk_trailing.py "$apk"
+          fi
       - name: Checksums
         run: sha256sum app/build/outputs/apk/debug/app-debug.apk app/build/outputs/bundle/release/app-release.aab | tee SHA256SUMS.txt
       - uses: actions/upload-artifact@v4

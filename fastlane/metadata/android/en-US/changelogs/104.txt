@@ -1,0 +1,13 @@
+2.5.0
+
+• Bookmarks now open in a dedicated list page with cross-folder search, empty state and counts
+• Fixed a crash when deleting a history entry; delete/copy update in place
+• Fixed sheets closing on any swipe inside them, so long panels scroll to the end
+• Single-choice settings unified into self-drawn sheets (search engine, text scale, downloads, performance, backup)
+• Unified unavailable-state copy, confirmation for resetting site settings, selected state in the performance panel
+• Chrome and theme polish: progress bar no longer overlaps page content, accent colors follow the theme, error page re-renders on theme change
+• Tab rows gained a tools entry and a pinned badge; offline pages became a list page; QR scanner offers a permission shortcut
+• Privacy window and downloads use the shared palette; RTL fixes
+• Home page: escaped search-engine injection, inline value pickers with undo, relative font sizes
+• Engineering: five unused regression tests wired into the gate, single-source version, explicit cleartext policy
+

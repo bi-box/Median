@@ -1,5 +1,18 @@
 # Release checklist — Google Play + GitHub
 
+> 本仓库实际发布路径（2026-12 起）：**只在 fork `xiaquwan1001/Median` 发 GitHub Release**（用户明确：上游只提 issue/PR，不在上游发版）。Play 相关条目保持原样，作为上游维护者使用时的清单。
+
+## 0. Fork 发布路径（本机）
+
+- 版本真源：`app/build.gradle` 的 `medianVersionCode` / `medianVersionName`（打包脚本 sed 取值，gate 只断言三处一致）。
+- 签名：keystore `~/release.keystore`，alias `mykey`，密码在 GNOME login keyring 的 `app=android-release type=storepass|keypass`。
+  **无图形会话时 keyring 是锁着的**（`secret-tool: Cannot get secret of a locked object`）⇒ 发版前先确认 `secret-tool lookup app=android-release type=storepass` 能返回；不能就先把 `MEDIAN_STOREPASS`/`MEDIAN_KEYPASS` 放进 `~/.config/pi-auto/tokens.env`（`pi-cred` 通道）。
+- GitHub 操作一律 `export GH_TOKEN=$(sed -n 's/^GH_TOKEN=//p' ~/.config/pi-auto/tokens.env | head -1)`（`gh` 走 HTTPS 会碰 keyring 阻塞）；`git push` 走 SSH `fork` remote。
+- 发版前确认 fork 上的 `Signed release` workflow 是 `disabled_manually`（否则 tag 会触发出一次失败运行）。
+- 签名事实（必须记住）：fork 的 2.5.0 / 2.5.1 用自家钥匙 `CN=Xu Qianhui` / `a40fefb9…`，与官方 2.4.0 的 `CN=Median Browser Release` / `80daf48c…` **不同** ⇒ fork 包之间可覆盖升级，**从官方 2.4.0 升级需先卸载**（会清应用数据）。Release notes 首段必须写这一条。
+- 产物：`MedianBrowser-<ver>.apk`、`-<ver>.aab`（可选）、`-<ver>-mapping.txt`、`SHA256SUMS.txt`；发布后从 Release 下载回来复验 sha256 与 `apksigner verify --print-certs`。
+
+
 ## 1. Identity and legal
 
 - [ ] 确认应用名、applicationId `com.xinyv.median.compat`、开发者名称和商标不会与他人冲突。

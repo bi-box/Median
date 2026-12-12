@@ -6,6 +6,7 @@ package com.xinyv.median;
 import android.content.Context;
 import android.os.Handler;
 import android.util.AtomicFile;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -25,6 +26,8 @@ import java.util.Locale;
  * Reads never touch disk after construction and navigation never waits for a write.
  */
 final class BrowserDataStore {
+    private static final String TAG = "BrowserDataStore";
+
     static final class Bookmark {
         final String title;
         final String url;
@@ -75,6 +78,7 @@ final class BrowserDataStore {
 
     private final AtomicFile file;
     private final AtomicFile backup;
+    private final Context context;
     private final Object lock = new Object();
     private final ArrayList<Bookmark> bookmarks = new ArrayList<Bookmark>();
     private final ArrayList<HistoryItem> history = new ArrayList<HistoryItem>();
@@ -90,6 +94,7 @@ final class BrowserDataStore {
     };
 
     BrowserDataStore(Context context) {
+        this.context = context.getApplicationContext();
         File directory = context.getFilesDir();
         file = new AtomicFile(new File(directory, FILE_NAME));
         backup = new AtomicFile(new File(directory, FILE_NAME + ".good"));
@@ -232,6 +237,27 @@ final class BrowserDataStore {
         synchronized (lock) { return history.size(); }
     }
 
+    /**
+     * Removes exactly one visit. {@link #removeHistory(String)} drops every visit of the URL, which
+     * is right for "forget this site" but wrong for a per-row delete in the history list.
+     */
+    void removeHistoryEntry(String url, long visitedAt) {
+        String normalized = normalizeUrl(url);
+        if (!isWebUrl(normalized)) return;
+        boolean changed = false;
+        synchronized (lock) {
+            for (int i = history.size() - 1; i >= 0; i--) {
+                HistoryItem item = history.get(i);
+                if (item.visitedAt == visitedAt && sameNormalizedUrl(item.url, normalized)) {
+                    history.remove(i);
+                    changed = true;
+                    break;
+                }
+            }
+        }
+        if (changed) scheduleWrite();
+    }
+
     void removeHistory(String url) {
         String normalized = normalizeUrl(url);
         if (!isWebUrl(normalized)) return;
@@ -323,16 +349,20 @@ final class BrowserDataStore {
             root.put("version", 2);
             root.put("type", "median-bookmarks");
             root.put("bookmarks", bookmarkArray);
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "序列化书签数据失败", ignored);
+        }
         return root.toString();
     }
 
     JSONObject exportPortable() { return snapshotJson(); }
 
     int importPortable(JSONObject root) throws Exception {
-        if (root == null) throw new IllegalArgumentException("备份中没有浏览数据");
+        if (root == null) throw new IllegalArgumentException(
+                context.getString(R.string.menu_bookmarks_error_no_browsing_data));
         JSONArray savedBookmarks = root.optJSONArray("bookmarks");
-        if (savedBookmarks == null) throw new IllegalArgumentException("备份中没有书签数据");
+        if (savedBookmarks == null) throw new IllegalArgumentException(
+                context.getString(R.string.menu_bookmarks_error_no_bookmark_data));
         ArrayList<Bookmark> loadedBookmarks = new ArrayList<Bookmark>();
         ArrayList<HistoryItem> loadedHistory = new ArrayList<HistoryItem>();
         ArrayList<SessionTab> loadedSession = new ArrayList<SessionTab>();
@@ -377,10 +407,12 @@ final class BrowserDataStore {
     }
 
     int importJson(String raw) throws Exception {
-        if (raw == null || raw.getBytes(UTF8).length > 4 * 1024 * 1024) throw new IllegalArgumentException("备份超过 4 MB");
+        if (raw == null || raw.getBytes(UTF8).length > 4 * 1024 * 1024) throw new IllegalArgumentException(
+                context.getString(R.string.menu_bookmarks_error_backup_too_large));
         JSONObject object = new JSONObject(raw);
         JSONArray incoming = object.optJSONArray("bookmarks");
-        if (incoming == null) throw new IllegalArgumentException("备份中没有书签数据");
+        if (incoming == null) throw new IllegalArgumentException(
+                context.getString(R.string.menu_bookmarks_error_no_bookmark_data));
         int imported = 0;
         synchronized (lock) {
             HashSet<String> known = new HashSet<String>();
@@ -489,7 +521,9 @@ final class BrowserDataStore {
             root.put("history", historyArray);
             root.put("session", sessionArray);
             root.put("sessionIndex", selectedIndex);
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "序列化浏览数据失败", ignored);
+        }
         return root;
     }
 

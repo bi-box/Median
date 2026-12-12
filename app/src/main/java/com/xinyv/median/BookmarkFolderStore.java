@@ -5,6 +5,7 @@ package com.xinyv.median;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -21,6 +22,8 @@ import java.util.UUID;
 
 /** Hierarchical bookmark folders; bookmark content remains in BrowserDataStore. */
 final class BookmarkFolderStore {
+    private static final String TAG = "BookmarkFolderStore";
+
     static final String ROOT = "";
 
     static final class Folder {
@@ -41,19 +44,28 @@ final class BookmarkFolderStore {
 
     private static final String PREFS = "median_bookmark_folders_v1";
     private static final String KEY = "tree";
+    private final Context context;
     private final SharedPreferences prefs;
+    /** 「全部书签」的解析结果；无 Context 的自测实例由构造器传入。 */
+    private final String rootLabel;
     private final LinkedHashMap<String, Folder> folders = new LinkedHashMap<String, Folder>();
     private final HashMap<String, String> bookmarkParents = new HashMap<String, String>();
 
     BookmarkFolderStore(Context context) {
+        this.context = context;
+        // 根节点的显示名是用户可见文案（「全部书签」），只解析一次：path() 每次刷新都会用到它。
+        this.rootLabel = context.getString(R.string.menu_bookmarks_all);
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         load(prefs.getString(KEY, "{}"));
     }
 
-    /** In-memory store used by the JVM tree-behavior self-test. */
-    BookmarkFolderStore() { prefs = null; }
-
-    BookmarkFolderStore(String raw) {
+    /**
+     * In-memory store used by the JVM tree-behavior self-test: 那里没有 Android 资源可读，
+     * 根节点文案与预置 JSON 都由调用方给（测试里传字面量）。
+     */
+    BookmarkFolderStore(String raw, String rootLabel) {
+        this.context = null;
+        this.rootLabel = rootLabel;
         prefs = null;
         load(raw);
     }
@@ -163,7 +175,7 @@ final class BookmarkFolderStore {
 
     synchronized String path(String id) {
         Folder current = folders.get(safeId(id));
-        if (current == null) return "全部收藏";
+        if (current == null) return rootLabel;
         ArrayList<String> parts = new ArrayList<String>();
         HashSet<String> seen = new HashSet<String>();
         while (current != null && seen.add(current.id)) {
@@ -171,7 +183,7 @@ final class BookmarkFolderStore {
             current = folders.get(current.parentId);
         }
         Collections.reverse(parts);
-        StringBuilder value = new StringBuilder("全部收藏");
+        StringBuilder value = new StringBuilder(rootLabel);
         for (String part : parts) value.append(" / ").append(part);
         return value.toString();
     }
@@ -189,7 +201,9 @@ final class BookmarkFolderStore {
             }
             for (Map.Entry<String, String> item : bookmarkParents.entrySet()) parents.put(item.getKey(), item.getValue());
             root.put("version", 1).put("folders", list).put("bookmarkParents", parents);
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "序列化文件夹数据失败", ignored);
+        }
         return root.toString();
     }
 
@@ -219,8 +233,18 @@ final class BookmarkFolderStore {
         }
     }
 
-    private static State parse(String raw) throws Exception {
-        if (raw == null || raw.length() > 2 * 1024 * 1024) throw new IllegalArgumentException("收藏文件夹数据过大");
+    /**
+     * 损坏数据只可能来自持久化文件，而那些实例都带 Context；JVM 自测的无 Context 实例读不到资源，
+     * 这里回落到资源名而不是再硬编码一份中文（否则 E-19 的裸字面量又回来了）。
+     */
+    private String messageDataTooLarge() {
+        return context == null
+                ? "menu_bookmarks_error_data_too_large"
+                : context.getString(R.string.menu_bookmarks_error_data_too_large);
+    }
+
+    private State parse(String raw) throws Exception {
+        if (raw == null || raw.length() > 2 * 1024 * 1024) throw new IllegalArgumentException(messageDataTooLarge());
         JSONObject root = new JSONObject(raw.length() == 0 ? "{}" : raw);
         LinkedHashMap<String, Folder> parsedFolders = new LinkedHashMap<String, Folder>();
         JSONArray list = root.optJSONArray("folders");

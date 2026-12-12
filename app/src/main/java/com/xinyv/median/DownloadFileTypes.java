@@ -5,6 +5,7 @@ package com.xinyv.median;
 
 import android.content.ContentResolver;
 import android.net.Uri;
+import android.util.Log;
 import android.webkit.MimeTypeMap;
 import android.webkit.URLUtil;
 
@@ -15,6 +16,8 @@ import java.util.zip.ZipFile;
 
 /** Small, shared filename/MIME resolver for WebView, HTTP and completed downloads. */
 final class DownloadFileTypes {
+    private static final String TAG = "DownloadFileTypes";
+
     static final String APK_MIME = "application/vnd.android.package-archive";
     private static final String BINARY_MIME = "application/octet-stream";
 
@@ -44,7 +47,9 @@ final class DownloadFileTypes {
         if (isApk(filename, storedMime)) return APK_MIME;
         String provider = "";
         try { provider = resolver == null || uri == null ? "" : value(resolver.getType(uri)); }
-        catch (RuntimeException ignored) {}
+        catch (RuntimeException ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "查询 MIME 类型失败", ignored);
+        }
         return bestMime(filename, storedMime, provider);
     }
 

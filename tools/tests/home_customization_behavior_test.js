@@ -131,10 +131,47 @@ function source(relative, contents) {
   fs.writeFileSync(file, contents);
   sources.push(file);
 }
+// E-19：控制器文案已外置到 res/values/strings.xml。stub 必须按真实资源解析 getString，
+// 否则「资源文案被改错」这种回归会被一份手写常量表掩盖；key 集合每次现读 strings.xml，
+// 所以新增 key 不会静默失配（少生成一条 R 字段就编译失败）。
+const stringsXml = fs.readFileSync(path.join(repo, 'app/src/main/res/values/strings.xml'), 'utf8');
+const stringEntries = [...stringsXml.matchAll(/<string name="([^"]+)">([\s\S]*?)<\/string>/g)]
+  .map(([, name, body]) => [name, body]);
+if (stringEntries.length < 10) throw new Error('strings.xml 解析结果异常: ' + stringEntries.length);
+const decodeXml = value => value.replace(/&#37;/g, '%').replace(/&#39;/g, "'")
+  .replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<')
+  .replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+// Android 资源转义（\n、\'、\"）在这里还原成真实字符，断言才能比对真实界面文案。
+const androidText = value => decodeXml(value)
+  .replace(/\\n/g, '\n').replace(/\\t/g, '\t').replace(/\\'/g, "'").replace(/\\"/g, '"');
+const javaLiteral = text => '"' + text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  .replace(/\n/g, '\\n').replace(/\r/g, '\\r') + '"';
+source('com/xinyv/median/R.java', `package com.xinyv.median;
+public final class R {
+ public static final class string {
+` +
+  stringEntries.map(([name], index) =>
+    `  public static final int ${name} = ${index + 1};`).join('\n') +
+  `
+ }
+}`);
+source('com/xinyv/median/StringTable.java', `package com.xinyv.median;
+public final class StringTable {
+ private static final String[] TEXT = new String[] { null,
+` +
+  stringEntries.map(([, body]) => '  ' + javaLiteral(androidText(body))).join(',\n') +
+  `
+ };
+ public static String get(int id) { return TEXT[id]; }
+}`);
 source('android/content/Context.java', `package android.content;
 public class Context {
  public final android.content.res.Resources resources = new android.content.res.Resources();
  public android.content.res.Resources getResources() { return resources; }
+ public String getString(int id) { return com.xinyv.median.StringTable.get(id); }
+ public String getString(int id, Object... args) {
+  return String.format(java.util.Locale.ROOT, com.xinyv.median.StringTable.get(id), args);
+ }
 }`);
 source('android/content/res/Resources.java', `package android.content.res;
 public final class Resources {
@@ -366,19 +403,60 @@ public final class HomeCustomizationBehaviorSelfTest {
   void backgroundPicker() { show(); item(4); item(0); }
  }
  public static void main(String[] args) throws Exception {
-  mainNavigation(); layoutAndText(); logo(); searchAndShortcut(); css(); html(); imagePaths(); reset(); destroyedReturn(); imageLifecycle();
+  mainNavigation(); appearanceValueRows(); layoutAndText(); logo(); searchAndShortcut(); css(); html(); imagePaths(); reset(); destroyedReturn(); imageLifecycle();
   System.out.println("HomeCustomizationController behavior: " + cases + " assertions passed");
  }
  static void expect(boolean condition, String message) { check(condition, message); cases++; }
  static void mainNavigation() {
   Fixture f = new Fixture(); final int[] back = {0}; Runnable returnAction = new Runnable() { public void run() { back[0]++; }};
   f.controller.show(returnAction);
-  expect("主页与外观".equals(f.title) && f.items.length == 7 && f.back == returnAction, "main menu/back identity");
+  expect("主页与外观".equals(f.title) && f.back == returnAction, "main menu/back identity");
   f.item(1); expect(f.homeOpen == 1 && f.prefs.values.isEmpty(), "startup mode stays owned by host");
   f.controller.continueCustomization(); expect(f.transitions.size() == 1, "return deferred to frame");
   f.frames(); expect("主页与外观".equals(f.title), "host startup settings returns to main appearance panel");
   f.item(0); f.back.run(); expect("主页与外观".equals(f.title), "sheet back returns main immediately after dismissal");
   f.frames(); expect("主页与外观".equals(f.title), "sheet back does not queue a second return");
+ }
+ static void appearanceValueRows() {
+  // D-13：一级面板保留原 7 个入口（每一行仍能进入对应子面板），并追加 8 行「值直选」，
+  // 让改布局/Logo 类型/壁纸从 4 层降到 1 次点击；下面逐条断言行为而不是行号或行数快照。
+  Fixture f = new Fixture(); f.show();
+  expect(f.items[7].indexOf("✓ ") == 0 && f.items[7].indexOf("当前选择") > 0,
+    "level-one layout value row marks the current center layout");
+  expect(f.items[9].indexOf("✓ ") == 0 && f.items[12].indexOf("✓ ") == 0,
+    "level-one logo and wallpaper value rows mark their current values");
+  expect(f.items[14].indexOf("撤销上一次外观改动") == 0 &&
+    f.items[14].indexOf("暂无可撤销") > 0,
+    "undo row reports an empty history before any change");
+  int[] entrances = new int[] {0, 2, 3, 4, 5, 6};
+  String[] titles = new String[] {"页面布局", "Logo", "搜索框", "背景", "快捷网站", "自定义主页"};
+  for (int i = 0; i < entrances.length; i++) {
+    f.show(); f.item(entrances[i]);
+    expect(titles[i].equals(f.title), "entry row " + entrances[i] + " still opens " + titles[i]);
+  }
+  f.show(); f.item(8); f.frames();
+  expect("compact".equals(f.prefs.getString("home_layout", "")) && "主页与外观".equals(f.title),
+    "compact layout applied from level one and returns to the main panel");
+  f.show(); f.item(11); f.frames();
+  expect("none".equals(f.prefs.getString("home_logo_mode", "")) && "主页 Logo 已隐藏".equals(f.toast),
+    "hidden logo applied from level one");
+  f.show(); f.item(12);
+  expect("当前已经是默认纯色背景".equals(f.toast) && !f.prefs.values.containsKey("home_wallpaper_dim"),
+    "default wallpaper row is a no-op when the page already uses the solid background");
+  f.show(); f.item(13);
+  expect(f.activity.requestCode == 409, "custom wallpaper row opens the wallpaper picker");
+  Fixture undo = new Fixture(); undo.show(); undo.item(8); undo.frames();
+  expect("compact".equals(undo.prefs.getString("home_layout", "")), "level-one value change is saved before undo");
+  undo.show();
+  expect(undo.items[14].indexOf("恢复到上一次改动之前") > 0,
+    "undo row reports a pending snapshot once something changed");
+  undo.item(14); undo.frames();
+  expect("center".equals(undo.prefs.getString("home_layout", "")) && "已撤销上一次外观改动".equals(undo.toast),
+    "undo restores the previous layout");
+  expect(!undo.prefs.values.containsKey("home_appearance_undo"), "undo consumes the single-level snapshot");
+  undo.show(); undo.item(14); undo.frames();
+  expect("没有可撤销的外观改动".equals(undo.toast) && "主页与外观".equals(undo.title),
+    "a second undo reports an empty history instead of flipping the state back");
  }
  static void layoutAndText() {
   Fixture f = new Fixture(); f.show(); f.item(0); f.item(2);

@@ -1,0 +1,108 @@
+# emptycatch_allowlist.txt — G-17 空 catch 台账（M2/W3 消账后由 L0 resync；批 2 收口口径）。
+# 口径（gate-r6 S11）：**去字符串/去注释后的 Java 空 catch** 才计数——Java 字符串里生成的 JS `catch(){}` 不算
+#（r6 实测：原始正则 87 处里 34 处是 JS，true 数 53）。台账行数必须等于真实数，且逐条校验落点（起始行）。
+# 格式：path:line  # 理由；行号随代码漂移，lane 改完代码必须重建自己那一段。
+# 已排除的 JS catch（仅留档，不计数；原始正则命中 87 处，true Java 空 catch 53 处，差 34 处是字符串内的 JS）：
+#   AdPickerScript.java: 4 处（字符串内的 JS catch）
+#   ConnectionPreconnectScript.java: 1 处（字符串内的 JS catch）
+#   CredentialAutofill.java: 2 处（字符串内的 JS catch）
+#   ErrorPage.java: 1 处（字符串内的 JS catch）
+#   MainActivity.java: 2 处（字符串内的 JS catch）
+#   MediaProbeScript.java: 13 处（字符串内的 JS catch）
+#   QrScannerPage.java: 2 处（字符串内的 JS catch）
+#   UserScriptStore.java: 16 处（字符串内的 JS catch）
+
+# WebViewNavigationWarmupCompat.java
+app/src/main/java/androidx/webkit/WebViewNavigationWarmupCompat.java:256  # TODO: 加日志
+
+# WebViewStartupCompat.java
+app/src/main/java/androidx/webkit/WebViewStartupCompat.java:122  # TODO: 加日志
+app/src/main/java/androidx/webkit/WebViewStartupCompat.java:124  # TODO: 加日志
+
+# WebViewGlueCommunicator.java
+app/src/main/java/androidx/webkit/internal/WebViewGlueCommunicator.java:96  # 保留：diagreport 里 WebView.getCurrentWebViewPackage() 是纯探测，取不到就写「未知」，属允许保留的探测类
+app/src/main/java/androidx/webkit/internal/WebViewGlueCommunicator.java:182  # 保留：ScriptHandler.remove() 是解绑回调；上游 vendored 类持有者已置 null，重复解绑失败无后续影响
+
+# AdBlockRuleLoader.java
+app/src/main/java/com/xinyv/median/AdBlockRuleLoader.java:55  # 保留：Process.setThreadPriority 只是后台优先级提示，失败不影响规则解析结果
+
+# AdaptiveDownloadService.java
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1389  # 保留：setCurrentThreadPriority 是 I/O 优先级提示（Process.myTid），失败不改变下载数据正确性
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1588  # 保留：Connection.disconnect() 属收尾动作，连接已由调用方判为失效，断开失败不再影响状态机
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:1631  # 保留：WakeLock.release() 是资源归还，重复释放/已释放失败无害；续期与创建失败处已各自记日志
+
+# BackgroundExecutor.java
+app/src/main/java/com/xinyv/median/BackgroundExecutor.java:39  # 保留：线程构造时的一次性优先级提示，失败仅让任务以默认优先级跑
+
+# ExternalDownloadIntents.java
+app/src/main/java/com/xinyv/median/ExternalDownloadIntents.java:75  # 保留：getActivityInfo 的 NameNotFoundException 表示目标应用已卸载，此时按包名展示是预期结果（允许保留的探测类）
+
+# FilterSubscriptionStore.java
+app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java:190  # 保留：后台线程优先级提示，失败不影响订阅刷新循环
+
+# HomeImageStore.java
+app/src/main/java/com/xinyv/median/HomeImageStore.java:110  # 保留：finally 里 input.close() 属资源关闭，主流程异常已由外层抛出/记录，关闭失败不再有可诊断信息
+app/src/main/java/com/xinyv/median/HomeImageStore.java:123  # 保留：finally 里 AssetFileDescriptor.close()，同上，长度校验失败已由外层 IOException 上报
+app/src/main/java/com/xinyv/median/HomeImageStore.java:139  # 保留：finally 里 input.close()，方向值已取出或已在上一个 catch 记日志，关闭失败无可诊断价值
+
+# MainActivity.java
+app/src/main/java/com/xinyv/median/MainActivity.java:2561  # 保留：Activity 销毁时反注册 API33 预测返回回调；重复反注册或回调已失效都无副作用
+app/src/main/java/com/xinyv/median/MainActivity.java:2743  # 保留：configureWebView 里渲染进程 terminate 失败后的兜底 stopLoading；视图已无响应，再失败无可补救
+app/src/main/java/com/xinyv/median/MainActivity.java:3336  # 保留：非当前 WebView 发来的文件选择回调直接回传 null 释放；该视图已脱离，回调失败无副作用
+app/src/main/java/com/xinyv/median/MainActivity.java:5118  # 保留：schedulePageEnhancements 的线程优先级是性能提示，失败不影响正确性；每条导航都会执行，加日志属热路径噪声
+app/src/main/java/com/xinyv/median/MainActivity.java:8618  # 保留：launchExternalQrScanner 逐个探测可用扫码 Activity，失败即尝试下一个候选项（Intent 探测语义）
+app/src/main/java/com/xinyv/median/MainActivity.java:10741  # 保留：installScriptFromUrl 的线程优先级设置；性能提示，失败不影响安装结果
+app/src/main/java/com/xinyv/median/MainActivity.java:10784  # 保留：installScriptFromSource 的线程优先级设置；性能提示，失败不影响安装结果
+app/src/main/java/com/xinyv/median/MainActivity.java:10871  # 保留：submitScriptAsset 抓取脚本资源时的线程优先级设置；性能提示，失败不影响下载结果
+app/src/main/java/com/xinyv/median/MainActivity.java:10990  # 保留：updateUserScripts 检查脚本更新时的线程优先级设置；性能提示，失败不影响更新流程
+app/src/main/java/com/xinyv/median/MainActivity.java:11047  # TODO: 加日志
+app/src/main/java/com/xinyv/median/MainActivity.java:11288  # 保留：tabFaviconBitmap 里 favicon 流读取完成后关闭失败；位图已解码返回，关闭异常无可补救
+app/src/main/java/com/xinyv/median/MainActivity.java:12241  # 保留：destroyWebView 前 stopLoading；视图即将 destroy，失败无副作用
+app/src/main/java/com/xinyv/median/MainActivity.java:12242  # 保留：destroyWebView 前 onPause 停掉计时/媒体；视图即将 destroy，失败无副作用
+app/src/main/java/com/xinyv/median/MainActivity.java:12897  # 保留：dismissFindBar 关闭查找栏时清理查找监听；控件随即隐藏，下次打开会重设监听
+app/src/main/java/com/xinyv/median/MainActivity.java:13179  # 保留：runDocumentStartSelfTest 清理里反注册探针脚本；探针视图即将移除，失败无副作用
+app/src/main/java/com/xinyv/median/MainActivity.java:13181  # 保留：runDocumentStartSelfTest 清理里停掉隐藏探针的加载；探针即将 destroy，失败无副作用
+app/src/main/java/com/xinyv/median/MainActivity.java:13267  # 保留：applyPerformanceMode 的渲染进程优先级是性能提示；失败仅退回默认调度，不影响页面正确性
+
+# MediaManifestParser.java
+app/src/main/java/com/xinyv/median/MediaManifestParser.java:104  # 保留：Long.parseLong(bandwidth) 遇非数字带宽即省略 kbps 文案，是清单属性探索而非失败；本类由 static_checks 用无 android.jar 的 javac 单独编译，不能引 Log
+app/src/main/java/com/xinyv/median/MediaManifestParser.java:130  # 保留：add() 里 URL 解析失败即跳过该变体（continue 语义，同 UserScriptStore:640）；本类由 static_checks 用无 android.jar 的 javac 单独编译，不能引 Log
+app/src/main/java/com/xinyv/median/MediaManifestParser.java:143  # 保留：variantLabel 的 bandwidth 非数字探测，失败只少一段 kbps 说明；同上受纯 Java 编译约束
+
+# NavigationConnectionHints.java
+app/src/main/java/com/xinyv/median/NavigationConnectionHints.java:69  # 保留：ScriptHandler.remove() 解绑已置 null 的处理器，重复移除无意义也无副作用
+app/src/main/java/com/xinyv/median/NavigationConnectionHints.java:110  # TODO: 加日志
+
+# NetworkSecurity.java
+app/src/main/java/com/xinyv/median/NetworkSecurity.java:42  # 保留：closeQuietly 本就是「关流不抛」的共享工具（调用方在 finally 里关），在此记日志会变成刷屏来源
+
+# PasswordVault.java
+app/src/main/java/com/xinyv/median/PasswordVault.java:210  # TODO: 加日志
+app/src/main/java/com/xinyv/median/PasswordVault.java:221  # TODO: 加日志
+app/src/main/java/com/xinyv/median/PasswordVault.java:238  # 保留：worker 线程优先级提示，失败不影响加解密结果
+
+# PrivateActivity.java
+app/src/main/java/com/xinyv/median/PrivateActivity.java:202  # 保留：WebView 初始化已失败（creationError 已上报用户），此处 destroy 半成品引擎属清理，失败无可诊断价值
+app/src/main/java/com/xinyv/median/PrivateActivity.java:739  # 保留：unregisterOnBackInvokedCallback 解绑预测性返回回调，失败说明注册本就没生效，已置 null
+app/src/main/java/com/xinyv/median/PrivateActivity.java:750  # 保留：onPause 里 webView.onPause() 是生命周期转发，引擎已销毁时抛错属预期
+app/src/main/java/com/xinyv/median/PrivateActivity.java:760  # 保留：onResume 里 webView.onResume() 生命周期转发，同上
+app/src/main/java/com/xinyv/median/PrivateActivity.java:779  # 保留：onDestroy 里 stopLoading/onPause/clearHistory/clearCache 是销毁序列，引擎已死时失败属预期，后续 setWebChromeClient(null) 继续
+
+# RendererWatchdog.java
+app/src/main/java/com/xinyv/median/RendererWatchdog.java:43  # 保留：detach 用 setWebViewRenderProcessClient(null) 解绑，失败说明客户端已被系统回收，无需处理
+
+# ScriptValueStore.java
+app/src/main/java/com/xinyv/median/ScriptValueStore.java:68  # 保留：catch 里回滚内存 Map 的 put/remove，失败只影响本次写入的内存态，方法已返回 false 并由调用方处理
+
+# StartupDataLoader.java
+app/src/main/java/com/xinyv/median/StartupDataLoader.java:108  # 保留：queue.execute 抛 RejectedExecutionException 时 accepted 仍为 false，紧随的 if (!accepted) finishPart() 已处理该失败
+
+# UrlStoragePolicy.java
+app/src/main/java/com/xinyv/median/UrlStoragePolicy.java:17  # 保留：URL 解析失败即「不是绝对 URL」，原样返回 value 是正确语义（纯探测）；本类同上受无 android.jar 的 javac 编译约束
+
+# UserScriptNetwork.java
+app/src/main/java/com/xinyv/median/UserScriptNetwork.java:115  # 保留：取消请求时 disconnect() 收尾，连接已标记 cancelled，断开失败不影响回调补发
+app/src/main/java/com/xinyv/median/UserScriptNetwork.java:126  # 保留：close() 里逐条 disconnect() 收尾（循环内），失败不改变 closed 状态与后续拒绝语义
+
+# UserScriptStore.java
+app/src/main/java/com/xinyv/median/UserScriptStore.java:640  # 保留：授权规则里的 value 不是合法 URL 时跳过该条（continue），属取值探测而非失败

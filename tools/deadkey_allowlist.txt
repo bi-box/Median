@@ -1,0 +1,7 @@
+# deadkey_allowlist.txt — S5 死字符串键例外台账（r7-W5 建骨架）。
+# 口径：values/strings.xml 里每个 key 必须在 Java / AndroidManifest 里被引用至少一次；
+#       确有理由保留的在此登记，每行 `key  # 理由`（无理由行 = 非法，exit 2）。
+# 引用来源包含 AndroidManifest.xml 的 @string/<key>，所以「只在 Manifest 用」的 key
+# 不需要进本台账；这里只收「真正的动态/间接引用」例外。
+# 提交前必跑：python3 tools/check_dead_strings.py --check --allowlist tools/deadkey_allowlist.txt
+app_name  # 仅 AndroidManifest.xml android:label 引用；虽已被 Manifest 来源覆盖，留在此处作为台账首条样例，防止后人误删 label 后 gate 静默变绿

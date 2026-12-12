@@ -49,6 +49,23 @@ public final class JSONObject {
  }
 }
 `);
+// Stub surface for the diagnostics added in MainActivity: the sliced methods call
+// android.util.Log behind BuildConfig.DEBUG. No assertion depends on these classes.
+const logStub = save('android/util/Log.java', `package android.util;
+public final class Log {
+ public static int w(String tag, String message) { return 0; }
+ public static int w(String tag, String message, Throwable error) { return 0; }
+ public static int e(String tag, String message) { return 0; }
+ public static int e(String tag, String message, Throwable error) { return 0; }
+ public static int d(String tag, String message) { return 0; }
+ public static int d(String tag, String message, Throwable error) { return 0; }
+ public static int i(String tag, String message) { return 0; }
+ public static int i(String tag, String message, Throwable error) { return 0; }
+}
+`);
+const buildConfigStub = save('com/xinyv/median/BuildConfig.java', `package com.xinyv.median;
+public final class BuildConfig { public static final boolean DEBUG = true; }
+`);
 const methods = [
   '    private boolean isCurrentLiveMediaDocument(',
   '    private static String liveMediaLoadGateScript(',
@@ -57,8 +74,11 @@ const methods = [
   '    private static String navigationDocumentUrl('
 ].map(extract).join('\n');
 const harness = save('MainMediaRegression.java', String.raw`package com.xinyv.median;
+import android.util.Log;
 import java.util.*; import org.json.JSONObject;
 public final class MainMediaRegression {
+ // Mirrors the production TAG constant the sliced methods log with.
+ private static final String TAG = "MainActivity";
  private WebView webView=new WebView();
  private final Handler uiHandler=new Handler();
  private final Map<WebView,String> startedPageUrls=new HashMap<>();
@@ -142,7 +162,7 @@ function run(name, arguments_) {
   if (result.error || result.status !== 0) throw result.error || new Error(name + ' exit ' + result.status + '\n' + result.stdout + result.stderr);
   return result.stdout;
 }
-run('javac', ['-encoding', 'UTF-8', '--release', '17', '-d', out, json, harness,
+run('javac', ['-encoding', 'UTF-8', '--release', '17', '-d', out, json, harness, logStub, buildConfigStub,
   path.join(project, 'app/src/main/java/com/xinyv/median/MediaProbeScript.java'),
   path.join(project, 'tools/tests/MediaProbeScriptSelfTest.java')]);
 process.stdout.write(run('java', ['-cp', out, 'com.xinyv.median.MainMediaRegression']));

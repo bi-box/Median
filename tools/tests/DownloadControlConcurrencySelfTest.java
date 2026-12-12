@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.util.LinkedHashSet;
+import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
@@ -15,6 +17,8 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import javax.tools.JavaCompiler;
 import javax.tools.ToolProvider;
 
@@ -36,12 +40,16 @@ public final class DownloadControlConcurrencySelfTest {
         void finish();
         void completeStored() throws Exception;
         void seedStatus(String status);
+        void seedFailure(String reason);
         void setLookupHook(Runnable hook);
         String status();
         String reason();
         boolean hasPartial();
         boolean scheduled();
+        int notifies();
     }
+
+    private static final String STRINGS_XML = "app/src/main/res/values/strings.xml";
 
     private static Class<?> fixture;
     private static Class<?> lifecycleFixture;
@@ -56,6 +64,7 @@ public final class DownloadControlConcurrencySelfTest {
         completionHoldsCommitBoundary();
         stopHoldsCommitBoundary();
         cancelAfterCatchBeforeFinally();
+        staleCancelFailedKeepsFailedBanner();
         staleLookupAfterRetirement(false);
         staleLookupAfterRetirement(true);
         ExecutorService pool = Executors.newFixedThreadPool(2, task -> {
@@ -85,7 +94,7 @@ public final class DownloadControlConcurrencySelfTest {
                 extractClass(service, "Cancelled") + "\n" +
                 extractClass(service, "Paused") + "\n" +
                 "private static String value(String text) { return text == null ? \"\" : text; }\n" +
-                "private final Control control = new Control();\n" +
+                "private final Control control = new Control(\"paused\");\n" +
                 "public Object monitor() { return control; }\n" +
                 "public boolean cancel() { return control.cancel(); }\n" +
                 "public boolean pause(String text) { return control.pause(text); }\n" +
@@ -100,13 +109,17 @@ public final class DownloadControlConcurrencySelfTest {
         Path output = Files.createTempDirectory("median-download-control-test-");
         Path fixtureSource = output.resolve("ActualDownloadControlProbe.java");
         Files.write(fixtureSource, generated.getBytes(StandardCharsets.UTF_8));
+        Path stringsXml = repositoryRoot(serviceSource).resolve(STRINGS_XML);
         Path lifecycleSource = output.resolve("ActualDownloadLifecycleProbe.java");
-        Files.write(lifecycleSource, lifecycleSource(service).getBytes(StandardCharsets.UTF_8));
+        Files.write(lifecycleSource, lifecycleSource(service, stringsXml).getBytes(StandardCharsets.UTF_8));
+        // The real cancel path consults DownloadCancelPolicy, so compile that actual sibling too.
+        Path cancelPolicySource = serviceSource.toAbsolutePath().getParent().resolve("DownloadCancelPolicy.java");
+        assertTrue(Files.isRegularFile(cancelPolicySource), "missing actual " + cancelPolicySource);
         JavaCompiler compiler = ToolProvider.getSystemJavaCompiler();
         assertTrue(compiler != null, "run using a JDK, rather than a JRE");
         int result = compiler.run(null, null, null, "-encoding", "UTF-8", "-classpath",
                 System.getProperty("java.class.path"), "-d", output.toString(), fixtureSource.toString(),
-                lifecycleSource.toString());
+                lifecycleSource.toString(), cancelPolicySource.toString());
         assertTrue(result == 0, "actual Control compilation");
         URLClassLoader loader = new URLClassLoader(new URL[] { output.toUri().toURL() },
                 DownloadControlConcurrencySelfTest.class.getClassLoader());
@@ -148,7 +161,51 @@ public final class DownloadControlConcurrencySelfTest {
         throw new AssertionError("unterminated actual " + marker);
     }
 
-    private static String lifecycleSource(String service) {
+    private static Path repositoryRoot(Path serviceSource) {
+        Path candidate = serviceSource.toAbsolutePath().getParent();
+        while (candidate != null) {
+            if (Files.isRegularFile(candidate.resolve(STRINGS_XML))) return candidate;
+            candidate = candidate.getParent();
+        }
+        throw new AssertionError("missing " + STRINGS_XML + " above " + serviceSource);
+    }
+
+    /**
+     * Minimal {@code R}/{@code getString} stand-in for the extracted cancel path. The ids and their
+     * messages are read from the real string table, so the assertions keep checking the shipped
+     * wording instead of a copy made up here.
+     */
+    private static String resourceStub(String extractedCode, Path stringsXml) throws Exception {
+        String resources = new String(Files.readAllBytes(stringsXml), StandardCharsets.UTF_8);
+        Set<String> used = new LinkedHashSet<>();
+        Matcher reference = Pattern.compile("R\\.string\\.([A-Za-z0-9_]+)").matcher(extractedCode);
+        while (reference.find()) used.add(reference.group(1));
+        assertTrue(!used.isEmpty(), "extracted cancel path must reference R.string resources");
+        StringBuilder rClass = new StringBuilder("static final class R { static final class string {\n");
+        StringBuilder getString = new StringBuilder("private String getString(int id) { switch (id) {\n");
+        int id = 0;
+        for (String name : used) {
+            Matcher definition = Pattern.compile("<string name=\"" + Pattern.quote(name) + "\">([^<]*)</string>")
+                    .matcher(resources);
+            assertTrue(definition.find(), "missing string resource " + name + " in " + stringsXml);
+            rClass.append("static final int ").append(name).append(" = ").append(id++).append(";\n");
+            getString.append("case R.string.").append(name).append(": return ")
+                    .append(javaLiteral(definition.group(1))).append(";\n");
+        }
+        return rClass.append("} }\n").append(getString).append("default: return \"\"; } }\n").toString();
+    }
+
+    private static String javaLiteral(String text) {
+        StringBuilder literal = new StringBuilder("\"");
+        for (char ch : text.toCharArray()) {
+            if (ch == '"' || ch == '\\') literal.append('\\').append(ch);
+            else if (ch == '\n') literal.append("\\n");
+            else literal.append(ch);
+        }
+        return literal.append('"').toString();
+    }
+
+    private static String lifecycleSource(String service, Path stringsXml) throws Exception {
         String cancel = extractBlock(service, "if (ACTION_CANCEL.equals(action))");
         String lookup = "Control control = CONTROLS.get(Long.valueOf(id));";
         assertTrue(cancel.contains(lookup), "actual cancel must perform Control lookup");
@@ -166,20 +223,24 @@ public final class DownloadControlConcurrencySelfTest {
                 extractClass(service, "Cancelled") + "\n" +
                 extractClass(service, "Paused") + "\n" +
                 "private static String value(String text) { return text == null ? \"\" : text; }\n" +
+                resourceStub(cancel + workerFinally, stringsXml) +
                 "private static final String ACTION_CANCEL = \"cancel\";\n" +
                 "private static final int START_NOT_STICKY = 2;\n" +
                 "private final ConcurrentHashMap<Long, Control> CONTROLS = new ConcurrentHashMap<>();\n" +
-                "private final Control control = new Control();\n" +
+                "private final Control control = new Control(\"paused\");\n" +
                 "private final DownloadStore store = new DownloadStore();\n" +
                 "private volatile Runnable lookupHook = () -> {};\n" +
                 "private volatile boolean partial = true;\n" +
+                "private volatile int notifies;\n" +
                 "public ActualDownloadLifecycleProbe() { CONTROLS.put(Long.valueOf(-1L), control); }\n" +
                 "public void setLookupHook(Runnable hook) { lookupHook = hook; }\n" +
                 "public void seedStatus(String status) { store.updateAdaptive(-1L, status, status, 0L, 5L, 0L, null); }\n" +
+                "public void seedFailure(String reason) { store.updateAdaptive(-1L, DownloadStore.STATUS_FAILED, reason, 0L, 5L, 0L, null); }\n" +
                 "public String status() { return store.get(-1L).status; }\n" +
                 "public String reason() { return store.get(-1L).reason; }\n" +
                 "public boolean hasPartial() { return partial; }\n" +
                 "public boolean scheduled() { return CONTROLS.containsKey(Long.valueOf(-1L)); }\n" +
+                "public int notifies() { return notifies; }\n" +
                 "public void cancelAction() { cancelCommand(); }\n" +
                 "private int cancelCommand() { final long id = -1L; final int startId = 1; " +
                 "String action = ACTION_CANCEL; " + cancel + " return START_NOT_STICKY; }\n" +
@@ -189,16 +250,20 @@ public final class DownloadControlConcurrencySelfTest {
                 "File stateFile = new File(\"state\"); Locks locks = null; " +
                 "boolean completed = false; boolean cancelled = false; try {} " + workerFinally + " }\n" +
                 "private boolean stopSelfResult(int id) { return true; }\n" +
+                // r18/P2：服务改走 stopServiceIfIdle；该 stub 只让抽出的 ACTION_CANCEL 块能编译，
+                // 「到底停不停服务」由 gate 的静态 pin 负责，不在这个夹具里。
+                "private void stopServiceIfIdle(int id) { }\n" +
                 "private void deletePartialFiles(long id) { partial = false; }\n" +
                 "private void deleteQuietly(File file) { partial = false; }\n" +
                 "private void deleteStateFile(File file) {}\n" +
                 "private void notifyTask(Task task, String text, int percent, long downloaded, long total, " +
-                "boolean ongoing, boolean resumable) {}\n" +
+                "boolean ongoing, boolean resumable) { notifies++; }\n" +
                 "private static final class Locks { void release() {} }\n" +
                 "private static final class Task { long id = -1L; " +
                 "static Task fromStore(Object context, DownloadStore.Item item) { return new Task(); } }\n" +
                 "private static final class DownloadStore {\n" +
-                "static final String STATUS_COMPLETED = \"completed\", STATUS_CANCELLED = \"cancelled\";\n" +
+                "static final String STATUS_COMPLETED = \"completed\", STATUS_FAILED = \"failed\", " +
+                "STATUS_CANCELLED = \"cancelled\";\n" +
                 "private Item item = new Item();\n" +
                 "synchronized Item get(long id) { Item copy = new Item(); copy.status = item.status; " +
                 "copy.reason = item.reason; copy.downloadedBytes = item.downloadedBytes; " +
@@ -219,7 +284,9 @@ public final class DownloadControlConcurrencySelfTest {
     }
 
     private static void cancelAfterCatchBeforeFinally() throws Exception {
-        for (String status : new String[] { "paused", "failed" }) {
+        // A failed record is no longer part of this scenario: r11 sends it down CLEAN_PARTIAL_ONLY
+        // (STALE_CANCEL_FAILED_KEEPS_FAILED_BANNER below), so only an active record is cancelled here.
+        for (String status : new String[] { "paused" }) {
             LifecycleProbe probe = freshLifecycle();
             probe.seedStatus(status);
             probe.cancelAction();
@@ -229,6 +296,22 @@ public final class DownloadControlConcurrencySelfTest {
             assertEquals("已取消", probe.reason(), "catch-to-finally cancel settles its message");
             assertTrue(!probe.hasPartial() && !probe.scheduled(), "late cancel retires and cleans worker");
         }
+    }
+
+    /**
+     * STALE_CANCEL_FAILED_KEEPS_FAILED_BANNER: a stale cancel on a failed record retires the partial
+     * files only — the failure banner, its reason stay, and not a single notification is posted.
+     */
+    private static void staleCancelFailedKeepsFailedBanner() throws Exception {
+        LifecycleProbe probe = freshLifecycle();
+        probe.seedFailure("download failed: timeout");
+        probe.cancelAction();
+        assertTrue(!probe.hasPartial(), "failed record retires its partial files");
+        assertEquals("failed", probe.status(), "failed record keeps its status (no rewrite to cancelled)");
+        assertEquals("download failed: timeout", probe.reason(), "failed record keeps its failure reason");
+        assertTrue(probe.notifies() == 0, "failed record posts no cancellation notice");
+        System.out.println("STALE_CANCEL_FAILED_KEEPS_FAILED_BANNER: partial removed, status/reason unchanged, "
+                + "0 notifications");
     }
 
     private static void staleLookupAfterRetirement(boolean complete) throws Exception {

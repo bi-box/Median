@@ -6,6 +6,7 @@ package com.xinyv.median;
 import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Handler;
+import android.util.Log;
 import android.webkit.ValueCallback;
 import android.webkit.WebView;
 
@@ -25,6 +26,8 @@ import java.util.concurrent.ConcurrentHashMap;
 
 /** Owns learned connection hints and document registrations for one browser Activity. */
 final class NavigationConnectionHints {
+    private static final String TAG = "NavigationConnectionHints";
+
     static final String PREF_CONNECTION_HINTS = "connection_hints_v1";
 
     interface Host {
@@ -167,7 +170,9 @@ final class NavigationConnectionHints {
                             // An empty observation also supersedes a still-loading disk snapshot.
                             connectionHintsGeneration++;
                             prefs.edit().putString(PREF_CONNECTION_HINTS, connectionHints.snapshot(now)).apply();
-                        } catch (Exception ignored) {}
+                        } catch (Exception ignored) {
+                            if (BuildConfig.DEBUG) Log.w(TAG, "解析连接提示失败", ignored);
+                        }
                     }
                 });
             }

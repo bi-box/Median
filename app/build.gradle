@@ -3,13 +3,14 @@ plugins {
 }
 
 
-final int medianVersionCode = 103
-final String medianVersionName = '2.4.0'
+final int medianVersionCode = 121
+final String medianVersionName = '2.9.1'
 
 android {
     namespace 'com.xinyv.median'
     compileSdk 36
-    buildToolsVersion '35.0.0'
+    // 不声明 build-tools 版本：交给 AGP 默认值（8.10.1 → 35.0.0）。
+    // 硬编码会让「声明版本」与「AGP 实际校验版本」脱钩，升级 AGP 时容易漏改。
 
     defaultConfig {
         applicationId providers.gradleProperty('medianApplicationId').getOrElse('com.xinyv.median.compat')

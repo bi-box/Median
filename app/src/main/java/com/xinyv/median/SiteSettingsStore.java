@@ -6,6 +6,7 @@ package com.xinyv.median;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
+import android.util.Log;
 
 import org.json.JSONObject;
 
@@ -16,6 +17,8 @@ import java.util.Map;
 
 /** Compact per-origin preferences. A copy is returned so request threads never share mutable state. */
 final class SiteSettingsStore {
+    private static final String TAG = "SiteSettingsStore";
+
     static final int INHERIT = 0;
     static final int ALLOW = 1;
     static final int BLOCK = 2;
@@ -72,6 +75,7 @@ final class SiteSettingsStore {
     private static final int MAX_SITES = 2000;
     private static final long WRITE_DELAY_MS = 180L;
     private final SharedPreferences prefs;
+    private final Context context;
     private final HashMap<String, SiteSettings> cache = new HashMap<String, SiteSettings>();
     private Handler io;
     private boolean dirty;
@@ -82,6 +86,7 @@ final class SiteSettingsStore {
     };
 
     SiteSettingsStore(Context context) {
+        this.context = context.getApplicationContext();
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         load();
     }
@@ -121,14 +126,17 @@ final class SiteSettingsStore {
     synchronized String exportJson() { return serialize(snapshotLocked()); }
 
     void importJson(String raw) throws Exception {
-        if (raw == null || raw.length() > 1024 * 1024) throw new IllegalArgumentException("网站设置超过限制");
+        if (raw == null || raw.length() > 1024 * 1024) throw new IllegalArgumentException(
+                context.getString(R.string.settings_site_error_import_too_large));
         HashMap<String, SiteSettings> restored = parse(raw);
         synchronized (this) {
-            if (closed) throw new IllegalStateException("网站设置存储已关闭");
+            if (closed) throw new IllegalStateException(
+                    context.getString(R.string.settings_site_error_store_closed));
             if (io != null) io.removeCallbacks(writer);
             generation++;
             if (!prefs.edit().putString(KEY, serialize(restored)).commit())
-                throw new IllegalStateException("网站设置保存失败");
+                throw new IllegalStateException(
+                        context.getString(R.string.settings_site_error_save_failed));
             cache.clear();
             cache.putAll(restored);
             dirty = false;
@@ -226,7 +234,9 @@ final class SiteSettingsStore {
                 value.put("textZoom", settings.textZoom());
                 root.put(entry.getKey(), value);
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "序列化站点设置失败", ignored);
+        }
         return root.toString();
     }
 

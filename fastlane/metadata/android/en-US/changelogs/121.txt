@@ -1,0 +1,1 @@
+2.9.1 is a layout-only update: both chrome bars are 8dp shorter and the bottom icons drop from 54dp to 48dp (16dp more page height, and the glyphs no longer float inside a tall slab); the download centre's back button is now a drawn chevron, concentric with its frame, in a 40dp box with the same 48dp touch target.

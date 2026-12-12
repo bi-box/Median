@@ -6,6 +6,7 @@ package com.xinyv.median;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
+import android.util.Log;
 import android.webkit.ValueCallback;
 import android.webkit.WebView;
 
@@ -19,6 +20,8 @@ import java.util.List;
 
 /** Bounded local MHTML archive index. Page bytes never leave the device. */
 final class OfflinePageStore {
+    private static final String TAG = "OfflinePageStore";
+
     interface Callback { void onComplete(Entry entry, Exception error); }
 
     static final class Entry implements Cloneable {
@@ -39,9 +42,11 @@ final class OfflinePageStore {
     private static final String PREFS = "median_offline_v1";
     private final SharedPreferences prefs;
     private final File root;
+    private final Context context;
     private final ArrayList<Entry> entries = new ArrayList<Entry>();
 
     OfflinePageStore(Context context) {
+        this.context = context.getApplicationContext();
         prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         root = new File(context.getFilesDir(), "offline");
         if (!root.isDirectory()) root.mkdirs();
@@ -49,7 +54,11 @@ final class OfflinePageStore {
     }
 
     void save(WebView view, String title, String url, final Callback callback) {
-        if (view == null) { if (callback != null) callback.onComplete(null, new IllegalArgumentException("没有活动页面")); return; }
+        if (view == null) {
+            if (callback != null) callback.onComplete(null, new IllegalArgumentException(
+                    context.getString(R.string.menu_toast_no_active_page)));
+            return;
+        }
         final Entry entry = new Entry();
         entry.file = "page-" + System.currentTimeMillis() + '-' + Long.toHexString(System.nanoTime()) + ".mht";
         entry.title = safe(title, 180);
@@ -60,12 +69,14 @@ final class OfflinePageStore {
             @Override public void onReceiveValue(String path) {
                 if (path == null || !target.isFile() || target.length() == 0L) {
                     target.delete();
-                    if (callback != null) callback.onComplete(null, new IllegalStateException("系统 WebView 无法保存此页面"));
+                    if (callback != null) callback.onComplete(null, new IllegalStateException(
+                            context.getString(R.string.menu_offline_error_save_unsupported)));
                     return;
                 }
                 if (target.length() > MAX_BYTES) {
                     target.delete();
-                    if (callback != null) callback.onComplete(null, new IllegalStateException("单个离线页面超过 128 MB"));
+                    if (callback != null) callback.onComplete(null, new IllegalStateException(
+                            context.getString(R.string.menu_offline_error_too_large)));
                     return;
                 }
                 entry.size = target.length();
@@ -146,7 +157,9 @@ final class OfflinePageStore {
                 value.put("url", entry.url);
                 value.put("createdAt", entry.createdAt);
                 array.put(value);
-            } catch (Exception ignored) {}
+            } catch (Exception ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "序列化离线页面失败", ignored);
+            }
         }
         prefs.edit().putString("items", array.toString()).apply();
     }
