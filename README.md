@@ -10,8 +10,8 @@
 广告过滤 · 本地密码库 · 用户脚本 · 离线阅读</p>
 
 <p>
-  <a href="https://github.com/xiaquwan1001/Median/releases/tag/v2.8.8">
-    <img src="https://img.shields.io/badge/Download-APK%202.8.8-2F6FEB?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="下载 Android APK 2.8.8">
+  <a href="https://github.com/xiaquwan1001/Median/releases/tag/v2.8.9">
+    <img src="https://img.shields.io/badge/Download-APK%202.8.9-2F6FEB?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="下载 Android APK 2.8.9">
   </a>
 </p>
 
@@ -141,21 +141,21 @@ Median 用设备自带的 **Android System WebView** 渲染网页，因此应用
 ## 立即安装
 
 <p>
-  <a href="https://github.com/xiaquwan1001/Median/releases/tag/v2.8.8"><strong>⬇ 下载 Median Browser 2.8.8（单 APK）</strong></a>
+  <a href="https://github.com/xiaquwan1001/Median/releases/tag/v2.8.9"><strong>⬇ 下载 Median Browser 2.8.9（单 APK）</strong></a>
 </p>
 
-1. 下载 `MedianBrowser-2.8.8.apk`。
+1. 下载 `MedianBrowser-2.8.9.apk`。
 2. 首次侧载时，按 Android 提示允许当前应用「安装未知应用」。
 3. 打开 APK，确认安装，完成后即可启动。
 
 | 项目 | 信息 |
 |---|---|
-| 版本 | 2.8.8（versionCode 118） |
-| 安装包 | `MedianBrowser-2.8.8.apk`，SHA-256 见 Release 附件的 `SHA256SUMS.txt` |
+| 版本 | 2.8.9（versionCode 119） |
+| 安装包 | `MedianBrowser-2.8.9.apk`，SHA-256 见 Release 附件的 `SHA256SUMS.txt` |
 | 包名 | `com.xinyv.median.compat` |
 | 最低系统 | Android 8.0（API 26）；隐私窗口需 Android 9.0（API 28） |
 | 网页引擎 | 设备提供的 Android System WebView |
-| 升级 | 与 2.5.0 – 2.8.7 的发布包同签名，可覆盖安装；从官方 2.4.0 升级需先卸载（签名不同，会清应用数据） |
+| 升级 | 与 2.5.0 – 2.8.8 的发布包同签名，可覆盖安装；从官方 2.4.0 升级需先卸载（签名不同，会清应用数据） |
 
 > [!IMPORTANT]
 > 网页兼容性与安全补丁取决于设备的 System WebView，建议保持系统和 WebView 更新。从旧版升级前，先用浏览器内的备份功能导出重要数据。
@@ -298,10 +298,10 @@ bash ./gradlew lintRelease testReleaseUnitTest assembleRelease
 
 需要跑完整门禁时用 `bash tools/verify.sh`（内含静态检查 + debug/release 全量任务）。
 
-Release 附件只上传 `MedianBrowser-2.8.8.apk`，SHA-256：
+Release 附件只上传 `MedianBrowser-2.8.9.apk`，SHA-256：
 
 ```text
-df34c386f896b5fc9d6c205c552ef318a9669a49ab4de0701f02f098561705f3  MedianBrowser-2.8.8.apk
+c7b3a4b40209c411da681a719710e0a54ff358a1b164020395bfc98639a6412d  MedianBrowser-2.8.9.apk
 ```
 
 （AAB 与 R8 mapping 的 SHA-256 见 Release 附件里的 `SHA256SUMS.txt`。）
