@@ -250,17 +250,24 @@ public final class AdaptiveDownloadService extends Service {
             stopSelfResult(startId);
             return START_NOT_STICKY;
         }
+        // 同一个 id 的进度通知只能有一个主人：先占 Control，再进前台。反过来（先 startForegroundCompat
+        // 再 putIfAbsent）时，重复 start 会用同一个 72xx id 把正在下载的实时进度覆盖成「准备下载」并常驻。
+        // 命中就说明另一个 worker 活着、拥有这条记录和它的通知：一个通知都不许碰，也不能停服务
+        // （Control 在 CONTROLS 里 ⇒ 服务必须继续活着，多出来的 startId 无害，worker 收尾时自己停）。
+        final Control control = new Control(getString(R.string.downloads_status_paused_default));
+        if (CONTROLS.putIfAbsent(Long.valueOf(task.id), control) != null) return START_NOT_STICKY;
         try {
             startForegroundCompat(buildNotification(task, getString(R.string.downloads_status_preparing_download), 0, 0L,
                     task.expectedTotalBytes, true, false));
         } catch (RuntimeException error) {
+            // 先摘掉自己刚占的 Control，否则这条记录之后的 start 全被挡（Control 泄漏）。
+            // 两参 remove：只删自己那个 Control，别误删别人的。
+            CONTROLS.remove(Long.valueOf(task.id), control);
             store.updateAdaptive(task.id, DownloadStore.STATUS_FAILED,
                     getString(R.string.downloads_reason_background_blocked), 0L, 0L, 0L, null);
             stopSelfResult(startId);
             return START_NOT_STICKY;
         }
-        final Control control = new Control(getString(R.string.downloads_status_paused_default));
-        if (CONTROLS.putIfAbsent(Long.valueOf(task.id), control) != null) return START_NOT_STICKY;
         activeTasks.incrementAndGet();
         try {
             TASK_EXECUTOR.execute(new Runnable() {
