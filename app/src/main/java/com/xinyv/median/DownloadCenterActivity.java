@@ -776,18 +776,24 @@ public final class DownloadCenterActivity extends Activity {
         intent.setAction(action);
         intent.putExtra(AdaptiveDownloadService.EXTRA_ID, id);
         DownloadStore.Item previous = null;
+        boolean prewrote = false;
         if (AdaptiveDownloadService.ACTION_RESUME.equals(action)) {
             previous = store.get(id);
-            if (previous != null) store.updateAdaptiveTelemetry(id, DownloadStore.STATUS_PENDING,
-                    getString(R.string.downloads_status_resuming), previous.downloadedBytes, previous.totalBytes, 0L, null, 0L,
-                    previous.retryCount);
+            // 只给真的还能继续的记录写 PENDING：UI 的乐观状态发生在服务的 DownloadStartPolicy 与 runTask 守卫**之前**，
+            // 若把已完成/已取消的记录改写成 PENDING，守卫就看不到真实状态 —— 已完成的任务会被重新下载一遍。
+            if (previous != null && DownloadCenterPolicy.canResume(previous.status)) {
+                store.updateAdaptiveTelemetry(id, DownloadStore.STATUS_PENDING,
+                        getString(R.string.downloads_status_resuming), previous.downloadedBytes, previous.totalBytes, 0L, null, 0L,
+                        previous.retryCount);
+                prewrote = true;
+            }
         }
         try {
             if (foreground && Build.VERSION.SDK_INT >= 26) startForegroundService(intent);
             else startService(intent);
             refreshSoon();
         } catch (RuntimeException error) {
-            if (previous != null) store.updateAdaptiveTelemetry(id, previous.status, previous.reason,
+            if (prewrote) store.updateAdaptiveTelemetry(id, previous.status, previous.reason,
                     previous.downloadedBytes, previous.totalBytes, previous.bytesPerSecond,
                     previous.localUri, previous.etaSeconds, previous.retryCount);
             toast(getString(R.string.downloads_toast_operation_failed, ErrorText.message(error, 80)));
