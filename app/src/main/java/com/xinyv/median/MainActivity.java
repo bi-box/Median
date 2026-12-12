@@ -14956,20 +14956,10 @@ public final class MainActivity extends Activity implements Runnable {
         setIntent(intent);
         if (isExternalHttpIntent(intent)) loadInput(intent.getData().toString());
         else if (intent != null && Intent.ACTION_VIEW.equals(intent.getAction())) toast(getString(R.string.chrome_toast_external_url_rejected));
-        else if (intent != null && Intent.ACTION_MAIN.equals(intent.getAction()) &&
-                intent.hasCategory(Intent.CATEGORY_LAUNCHER) &&
-                !HomeOpenPolicy.KEEP_LAST.equals(homeOpenMode())) {
-            // A fresh tap on the launcher follows the selected startup destination even
-            // when Android reuses this task. Returning from another app keeps the page.
-            dismissOverlayForNavigation();
-            startupSessionPending = false;
-            if (startupReady) openConfiguredHome();
-            else {
-                startupSavedState = null;
-                startupExternalUrl = "";
-                pendingStartupInput = null;
-            }
-        }
+        // A launcher tap delivered here means this task was still alive, so the page the user left is
+        // what they expect to see. Resetting to the configured startup destination here used to make
+        // every return from the background look like a cold start even though the process survived;
+        // the startup destination now applies only to a real cold start (onCreate).
     }
 
     private static boolean isExternalHttpIntent(Intent intent) {
