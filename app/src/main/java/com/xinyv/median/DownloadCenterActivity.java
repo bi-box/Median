@@ -1222,14 +1222,11 @@ public final class DownloadCenterActivity extends Activity {
         return DownloadCenterPolicy.isProblem(status);
     }
 
+    /** 回落口径的唯一实现在 {@link DownloadCenterPolicy#effectiveStatus}（纯函数 + 自测），这里只取数据。 */
     private String effectiveStatus(DownloadStore.Item item) {
-        if (item.isAdaptive()) return value(item.status);
-        SystemState state = systemStates.get(Long.valueOf(item.id));
-        if (state != null) return state.status;
-        String stored = value(item.status);
-        if (DownloadStore.STATUS_PENDING.equals(stored) || DownloadStore.STATUS_WAITING.equals(stored) ||
-                DownloadStore.STATUS_DOWNLOADING.equals(stored)) return DownloadStore.STATUS_CANCELLED;
-        return stored;
+        SystemState state = item.isAdaptive() ? null : systemStates.get(Long.valueOf(item.id));
+        return DownloadCenterPolicy.effectiveStatus(item.isAdaptive(), value(item.status),
+                state == null ? null : state.status);
     }
 
     private long downloadedBytes(DownloadStore.Item item) {
