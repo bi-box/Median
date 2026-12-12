@@ -10,15 +10,15 @@
 广告过滤 · 本地密码库 · 用户脚本 · 离线阅读</p>
 
 <p>
-  <a href="https://github.com/xiaquwan1001/Median/releases/tag/v2.5.1">
-    <img src="https://img.shields.io/badge/Download-APK%202.5.1-2F6FEB?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="下载 Android APK 2.5.1">
+  <a href="https://github.com/xiaquwan1001/Median/releases/tag/v2.8.2">
+    <img src="https://img.shields.io/badge/Download-APK%202.8.2-2F6FEB?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="下载 Android APK 2.8.2">
   </a>
 </p>
 
 <p>
   <img src="https://img.shields.io/badge/Android-8.0%2B-3DDC84?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="Android 8.0+">
   <img src="https://img.shields.io/badge/Engine-System%20WebView-181A1F?style=for-the-badge" alt="Android System WebView">
-  <img src="https://img.shields.io/badge/APK-~300%20KB-E8A33D?style=for-the-badge" alt="APK 约 300 KB">
+  <img src="https://img.shields.io/badge/APK-~510%20KB-E8A33D?style=for-the-badge" alt="APK 约 510 KB">
   <img src="https://img.shields.io/badge/License-GPL--3.0-6E7681?style=for-the-badge" alt="GPL-3.0 开源许可">
 </p>
 
@@ -46,7 +46,7 @@ Median 用设备自带的 **Android System WebView** 渲染网页，因此应用
 <img src="assets/philosophy.svg" alt="无限进步，无限优化，无限极速">
 
 - **无限进步** —— 没有「做完了」的版本：主菜单、页面恢复、过滤引擎、脚本 API，每一版都在修上一版的粗糙处，改动全部公开在[更新记录](CHANGELOG.md)里。
-- **无限优化** —— 单 APK 约 300 KB，不打包私有内核；网络拦截、启动与数据加载在关键路径上反复打磨，能少做的事就不做。
+- **无限优化** —— 单 APK 约 510 KB（无私有内核、无第三方 UI 库），网络拦截、启动与数据加载在关键路径上反复打磨，能少做的事就不做。
 - **无限极速** —— 把等待留给网络，而不是应用本身：渲染交给系统 WebView，交互与导航尽量直接，不让外壳拖慢页面。
 
 ## 核心功能
@@ -141,21 +141,21 @@ Median 用设备自带的 **Android System WebView** 渲染网页，因此应用
 ## 立即安装
 
 <p>
-  <a href="https://github.com/xiaquwan1001/Median/releases/tag/v2.5.1"><strong>⬇ 下载 Median Browser 2.5.1（单 APK）</strong></a>
+  <a href="https://github.com/xiaquwan1001/Median/releases/tag/v2.8.2"><strong>⬇ 下载 Median Browser 2.8.2（单 APK）</strong></a>
 </p>
 
-1. 下载 `MedianBrowser-2.5.1.apk`。
+1. 下载 `MedianBrowser-2.8.2.apk`。
 2. 首次侧载时，按 Android 提示允许当前应用「安装未知应用」。
 3. 打开 APK，确认安装，完成后即可启动。
 
 | 项目 | 信息 |
 |---|---|
-| 版本 | 2.5.1（versionCode 105） |
-| 安装包 | `MedianBrowser-2.5.1.apk`，SHA-256 见 Release 附件的 `SHA256SUMS.txt` |
+| 版本 | 2.8.2（versionCode 112） |
+| 安装包 | `MedianBrowser-2.8.2.apk`，SHA-256 见 Release 附件的 `SHA256SUMS.txt` |
 | 包名 | `com.xinyv.median.compat` |
 | 最低系统 | Android 8.0（API 26）；隐私窗口需 Android 9.0（API 28） |
 | 网页引擎 | 设备提供的 Android System WebView |
-| 升级 | 与 2.5.0 发布包同签名，可覆盖安装；从官方 2.4.0 升级需先卸载（签名不同，会清应用数据） |
+| 升级 | 与 2.5.0 – 2.8.1 的发布包同签名，可覆盖安装；从官方 2.4.0 升级需先卸载（签名不同，会清应用数据） |
 
 > [!IMPORTANT]
 > 网页兼容性与安全补丁取决于设备的 System WebView，建议保持系统和 WebView 更新。从旧版升级前，先用浏览器内的备份功能导出重要数据。
@@ -298,10 +298,10 @@ bash ./gradlew lintRelease testReleaseUnitTest assembleRelease
 
 需要跑完整门禁时用 `bash tools/verify.sh`（内含静态检查 + debug/release 全量任务）。
 
-Release 附件只上传 `MedianBrowser-2.5.1.apk`，SHA-256：
+Release 附件只上传 `MedianBrowser-2.8.2.apk`，SHA-256：
 
 ```text
-024b21a1c8225fd02237969bf440a7c031fd05131b32316493d89b2541eba9a6  MedianBrowser-2.5.1.apk
+1705b02236ee072ab8f70411cde6c0d0384837c9d63f828c9a92e444fbf555c1  MedianBrowser-2.8.2.apk
 ```
 
 （AAB 与 R8 mapping 的 SHA-256 见 Release 附件里的 `SHA256SUMS.txt`。）
