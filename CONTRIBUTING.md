@@ -77,3 +77,9 @@ python3 tools/check_apk_trailing.py app/build/outputs/apk/debug/app-debug.apk
 **为什么与 AGP 版本无关**：8.10.1 与 8.13.1 的触发率统计上不可区分（18/24 vs 19/24），升级既不引入也不修复，别把 G-19 当升级回归处理。
 
 **门禁在哪**：`tools/verify.sh`、`.github/workflows/android.yml` 与 gate 的 build 步都会跑检测（残余 + 分项体积）并自动自愈一次，复检仍 FAIL 才红；检测器自身的判别力见 `bash tools/tests/apk_trailing_detect_test.sh`。release 产物（`./build.sh --release`）与 AAB 不在该门禁口径内。
+
+## 台账与报告的行号口径（P2-4）
+
+**一律用「提交后行号」**：报告/提交信息里引的 `File.java:NNN` 必须能在该改动**提交后的 HEAD** 上直接对上（不是改前、不是工作树中间态、也不是 `git diff` 的新侧行号）。行号会随后续提交偏移，重引时以当时的 HEAD 为准，并在同一改动里把**行号台账**（如 `tools/emptycatch_allowlist.txt`）用 `python3 .pi/plans/median-fe-r1/infra/resync_emptycatch.py --write` 就地重算，别手改数字。
+
+引漂移量时同样只写实测值：提交信息里若写「台账行号 +N 行」，N 必须是提交后 `git show --stat` 的净增行数，不能是中间估算。
