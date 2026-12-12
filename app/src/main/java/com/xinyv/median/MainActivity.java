@@ -1369,9 +1369,13 @@ public final class MainActivity extends Activity implements Runnable {
         return Math.min(Theme.ICON_TARGET_DP, addressPillDp());
     }
 
-    /** Bottom icons keep their 54dp unless the bar minus its 4+4dp padding leaves less. */
+    /**
+     * Bottom icons fill the bar's content box: bar minus its 4+4dp padding. That is the 48dp touch
+     * target in portrait and 44dp in the compact bar, so the glyphs sit close to the screen edge
+     * instead of floating in the middle of a 64dp slab.
+     */
     private int bottomBarButtonHeight() {
-        return dp(Math.min(54,
+        return dp(Math.min(Theme.ICON_TARGET_DP,
                 Theme.chromeBarHeightDp(screenHeightDp, Theme.CHROME_BAR_DP) - 2 * CHROME_ROW_PAD_DP));
     }
 

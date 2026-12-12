@@ -72,8 +72,12 @@ final class Theme {
     static final int SCRIM_PAGE = 0xCC000000;
 
     // ---- Chrome metrics (dp) ------------------------------------------------------------
-    /** Top/bottom browser bar height. Reserves 62dp content + 2dp so icons can reach 44dp. */
-    static final int CHROME_BAR_DP = 64;
+    /**
+     * Top/bottom browser bar height: a 48dp control plus 4dp of breathing room above and below.
+     * 64dp left ~19dp of dead space over and under the 26dp-tall bottom glyphs, which read as a bar
+     * that floats off the screen edge instead of sitting on it.
+     */
+    static final int CHROME_BAR_DP = 56;
     /**
      * A-10: bar height above and below a landscape phone / split-screen window. 52dp keeps a 44dp
      * content row (52 − 2×4dp padding), which is one step past the 44dp touch target the full bar

@@ -286,13 +286,24 @@ public final class DownloadCenterActivity extends Activity {
         bar.setBackgroundColor(CARD);
         bar.setElevation(dp(2));
 
-        Button back = button("‹", false, false);
-        back.setTextSize(TypedValue.COMPLEX_UNIT_SP, 32);
-        back.setContentDescription(getString(R.string.chrome_action_back_page));
-        back.setOnClickListener(new View.OnClickListener() {
+        // 返回键：旧实现在 48dp 方框里放 32sp 的「‹」文字，字形按字体基线居中——实测比框心低 5dp
+        // （P40 Pro / 530dpi：框心 y=251、字形中心 y=267），且框比字形大一圈，看着「框和图案不同心」。
+        // 改成画出来的 chevron：图形以 (cx,cy) 为中心绘制，同心是几何保证，不是留白调参。
+        FrameLayout backSlot = new FrameLayout(this);
+        backSlot.setContentDescription(getString(R.string.chrome_action_back_page));
+        backSlot.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { finish(); }
         });
-        bar.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        BrowserIconView backIcon = new BrowserIconView(this, BrowserIconView.CHEVRON);
+        // CHEVRON 画的是「›」；转半圈就是返回用的「‹」，而它在 RTL 下会自己镜像，转半圈后仍指向
+        // 阅读方向的起点，所以两个方向共用同一个变换。
+        backIcon.setRotation(180f);
+        backIcon.setTintColor(TEXT);
+        backIcon.setClickable(false);
+        backIcon.setFocusable(false);
+        backIcon.setBackground(rounded(CARD, dp(11), LINE, 1));
+        backSlot.addView(backIcon, new FrameLayout.LayoutParams(dp(40), dp(40), Gravity.CENTER));
+        bar.addView(backSlot, new LinearLayout.LayoutParams(dp(48), dp(48)));
 
         TextView title = text(getString(R.string.downloads_title), 21, TEXT, Gravity.CENTER_VERTICAL);
         title.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
