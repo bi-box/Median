@@ -8,4 +8,4 @@ Java/Android 浏览器，零第三方 UI 依赖（纯程序化 View）。轮次�
    - 验收：`apksigner verify --print-certs` 证书 SHA-256 = `a40fefb9…cbcdee2`（`CN=Xu Qianhui`）、`aapt2 dump badging` 版本号对、`check_apk_trailing.py` PASS、从 Release 下载回来 `sha256sum -c SHA256SUMS.txt` 全 OK。
    - 上游（`origin` = bi-box/Median）**只提 issue/PR，不直接发版**。
 2. 发版/收尾流程细节与踩过的坑：`.pi/plans/median-fe-r1/RELEASE-2.5.1.md`、`REPORT-r7.md`、`BACKLOG-r7.md`。
-3. 设备唯一 = 真机 P40 Pro `MDX5T20730009849`（模拟器退役）；跑设备门禁前读 `.pi/plans/median-fe-r1/DEVICE.md`。设备前必须拿按次租约（优先 `slots run <项目>:<任务> --dev -- <cmd>`；手写 `dev-lease take` 时它绑调用者进程、进程退出即释放），构建前 `slots run --jobs N -- <cmd>`（手写 `build-slot take` 必须收工带 id `drop`）。
+3. 设备唯一 = 真机 P40 Pro `MDX5T20730009849`（模拟器退役）；跑设备门禁前读 `.pi/plans/median-fe-r1/DEVICE.md`。设备/CPU 槽一律走 `slots`：`slots run <项目>:<任务> --dev -- <cmd>` 拿按次租约、`slots run --jobs N -- <cmd>` 抢构建槽，结束自动释放（全局规则 11/17/31，不再手记 take/drop）。
