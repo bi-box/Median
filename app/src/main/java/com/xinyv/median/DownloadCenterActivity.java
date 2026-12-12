@@ -872,7 +872,7 @@ public final class DownloadCenterActivity extends Activity {
         StringBuilder message = permanent
                 ? new StringBuilder(getString(R.string.downloads_dialog_delete_selection_message, targets.size()))
                 : new StringBuilder(getString(R.string.downloads_dialog_cleanup_count, targets.size()));
-        if (unfinished) message.append(getString(R.string.downloads_dialog_cleanup_delete_temp));
+        if (unfinished && !permanent) message.append(getString(R.string.downloads_dialog_cleanup_delete_temp));
         new AlertDialog.Builder(this, dark ? R.style.MedianAlertDialogDark : R.style.MedianAlertDialogLight)
                 .setTitle(getString(R.string.downloads_dialog_cleanup_confirm_title)).setMessage(message.toString())
                 .setPositiveButton(getString(R.string.downloads_action_delete_file), new DialogInterface.OnClickListener() {
