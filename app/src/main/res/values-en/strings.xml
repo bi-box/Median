@@ -181,6 +181,7 @@
     <string name="downloads_dialog_cleanup_keep_files">, and downloaded files will be kept</string>
     <string name="downloads_dialog_cleanup_title">Clean up download history</string>
     <string name="downloads_dialog_delete_file_message">The file "%1$s" will be permanently deleted from this device and cannot be recovered. Its download record is removed afterwards.</string>
+    <string name="downloads_dialog_delete_selection_message">%1$d download records will be removed; files of completed ones are deleted from this device and cannot be recovered.</string>
     <string name="downloads_dialog_delete_file_title">Delete "%1$s"?</string>
     <string name="downloads_dialog_install_message">Android requires you to allow Median to install apps from unknown sources first. Tap Open again after granting permission.</string>
     <string name="downloads_dialog_install_title">Allow APK install</string>

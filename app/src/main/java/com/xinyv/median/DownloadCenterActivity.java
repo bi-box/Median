@@ -51,8 +51,10 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 
 /** Compact, state-driven download center. No task action is shown unless it is valid for that state. */
 public final class DownloadCenterActivity extends Activity {
@@ -102,6 +104,15 @@ public final class DownloadCenterActivity extends Activity {
     private TextView summaryDetail;
     private int filter = FILTER_ALL;
     private boolean resumed;
+
+    // 多选态：长按任意一行进入，行点击切换选中，顶部操作条替换普通头部。选中集合只装屏幕上
+    // 可见且被勾中的行 id（refreshData 会剪掉消失的行），确认后逐条走单条删除的同一条路径。
+    private boolean selecting;
+    private final Set<Long> selectedIds = new HashSet<Long>();
+    private View normalHeader;
+    private View selectionHeader;
+    private TextView selectionTitle;
+    private Button selectionDelete;
 
     private static final class SystemState {
         String status = DownloadStore.STATUS_PENDING;
@@ -184,6 +195,12 @@ public final class DownloadCenterActivity extends Activity {
         super.onPause();
     }
 
+    /** 多选态下返回键先退出多选（与顶部「取消」同一出口），再退一次才关页面。 */
+    @Override public void onBackPressed() {
+        if (selecting) { exitSelection(); return; }
+        super.onBackPressed();
+    }
+
     private View buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -251,6 +268,17 @@ public final class DownloadCenterActivity extends Activity {
     }
 
     private View buildHeader() {
+        // 普通头部与多选操作条叠在同一个 60dp 槽位里，按 selecting 切换可见性，页面其余部分不重排。
+        FrameLayout holder = new FrameLayout(this);
+        normalHeader = buildNormalHeader();
+        selectionHeader = buildSelectionHeader();
+        selectionHeader.setVisibility(View.GONE);
+        holder.addView(normalHeader, new FrameLayout.LayoutParams(-1, -1));
+        holder.addView(selectionHeader, new FrameLayout.LayoutParams(-1, -1));
+        return holder;
+    }
+
+    private View buildNormalHeader() {
         LinearLayout bar = new LinearLayout(this);
         bar.setGravity(Gravity.CENTER_VERTICAL);
         // 头部左右内边距不对称，用 setPaddingRelative 保证 RTL 下正确镜像（E-15）。
@@ -285,6 +313,38 @@ public final class DownloadCenterActivity extends Activity {
             @Override public void onClick(View view) { showCleanupMenu(); }
         });
         bar.addView(clean, new LinearLayout.LayoutParams(dp(64), dp(38)));
+        return bar;
+    }
+
+    /** 多选操作条：已选条数（复用清理对话框的「将移除 %1$d 条记录」）＋删除＋取消。 */
+    private View buildSelectionHeader() {
+        LinearLayout bar = new LinearLayout(this);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPaddingRelative(dp(16), 0, dp(10), 0);
+        bar.setBackgroundColor(CARD);
+        bar.setElevation(dp(2));
+
+        selectionTitle = text("", 14, TEXT, Gravity.CENTER_VERTICAL);
+        selectionTitle.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        selectionTitle.setSingleLine(true);
+        selectionTitle.setEllipsize(TextUtils.TruncateAt.END);
+        bar.addView(selectionTitle, new LinearLayout.LayoutParams(0, -1, 1f));
+
+        selectionDelete = button(getString(R.string.downloads_action_delete_file), false, false);
+        styleDanger(selectionDelete);
+        selectionDelete.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { confirmDeleteSelection(); }
+        });
+        bar.addView(selectionDelete, new LinearLayout.LayoutParams(dp(72), dp(38)));
+
+        Button cancel = button(getString(R.string.chrome_action_cancel), false, false);
+        cancel.setContentDescription(getString(R.string.chrome_action_cancel));
+        cancel.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View view) { exitSelection(); }
+        });
+        LinearLayout.LayoutParams cancelParams = new LinearLayout.LayoutParams(dp(64), dp(38));
+        cancelParams.setMarginStart(dp(7));
+        bar.addView(cancel, cancelParams);
         return bar;
     }
 
@@ -378,8 +438,63 @@ public final class DownloadCenterActivity extends Activity {
             filterButtons[i].setText(filterName(i) + (counts[i] > 0 ? " " + counts[i] : ""));
             styleToggle(filterButtons[i], i == filter);
         }
+        pruneSelection(visible);
         adapter.replace(visible);
         if (active > 0) handler.postDelayed(refresher, 1000L);
+    }
+
+    /**
+     * 选中集合始终等于「屏幕上可见且被勾中」的行：切过滤、任务状态迁移或记录被删后不再可见的 id
+     * 一律剪掉，否则确认框里的条数会包含用户已经看不到的记录。剪空则自动退出多选。
+     */
+    private void pruneSelection(List<DownloadStore.Item> visible) {
+        if (!selecting || selectedIds.isEmpty()) return;
+        HashSet<Long> present = new HashSet<Long>();
+        for (DownloadStore.Item item : visible) present.add(Long.valueOf(item.id));
+        if (!selectedIds.retainAll(present)) return;
+        if (selectedIds.isEmpty()) { exitSelection(); return; }
+        updateSelectionChrome();
+    }
+
+    private void enterSelection(long id) {
+        selecting = true;
+        selectedIds.clear();
+        selectedIds.add(Long.valueOf(id));
+        applySelectionChrome();
+        adapter.notifyDataSetChanged();
+    }
+
+    private void exitSelection() {
+        if (!selecting && selectedIds.isEmpty()) return;
+        selecting = false;
+        selectedIds.clear();
+        applySelectionChrome();
+        adapter.notifyDataSetChanged();
+    }
+
+    private void toggleSelection(long id) {
+        if (!selecting) return;
+        Long key = Long.valueOf(id);
+        if (!selectedIds.remove(key)) selectedIds.add(key);
+        updateSelectionChrome();
+        adapter.notifyDataSetChanged();
+    }
+
+    private void applySelectionChrome() {
+        if (normalHeader != null) normalHeader.setVisibility(selecting ? View.GONE : View.VISIBLE);
+        if (selectionHeader != null) selectionHeader.setVisibility(selecting ? View.VISIBLE : View.GONE);
+        updateSelectionChrome();
+    }
+
+    private void updateSelectionChrome() {
+        if (selectionTitle == null) return;
+        int count = selectedIds.size();
+        selectionTitle.setText(getString(R.string.downloads_dialog_cleanup_count, count));
+        if (selectionDelete == null) return;
+        boolean live = DownloadSelectionPolicy.canDelete(selecting, count);
+        selectionDelete.setEnabled(live);
+        selectionDelete.setAlpha(live ? 1f : 0.45f);
+        selectionDelete.setContentDescription(getString(R.string.downloads_dialog_cleanup_count, count));
     }
 
     private void recoverInterruptedTasks(List<DownloadStore.Item> items) {
@@ -534,7 +649,7 @@ public final class DownloadCenterActivity extends Activity {
         void bind(final DownloadStore.Item item) {
             String status = effectiveStatus(item);
             int color = statusColor(status);
-            title.setText(item.filename.length() == 0 ? getString(R.string.downloads_item_untitled) : item.filename);
+            title.setText(displayName(item));
             badge.setText(statusLabel(status));
             badge.setTextColor(color);
             badge.setBackground(rounded(withAlpha(color, 20), dp(13), withAlpha(color, 52), 1));
@@ -559,11 +674,37 @@ public final class DownloadCenterActivity extends Activity {
             reason.setText(why);
             reason.setTextColor(color);
             reason.setVisibility(why.length() == 0 ? View.GONE : View.VISIBLE);
-            configureTaskActions(this, item, status);
+            // 多选态：行内单条控制（暂停/取消/删除）全部收起，避免与「批量删除」抢同一次点击；
+            // 行背景在这里按选中状态重设，ListView 复用 view 时高亮不会漏到相邻行。
+            final boolean picked = selecting && selectedIds.contains(Long.valueOf(item.id));
+            root.setSelected(picked);
+            root.setBackground(picked ? rounded(withAlpha(PRIMARY, 26), dp(14), PRIMARY, 2) : rounded(CARD, dp(14), LINE, 1));
+            if (selecting) hideTaskActions(this);
+            else configureTaskActions(this, item, status);
             root.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View view) { showDetails(item); }
+                @Override public void onClick(View view) {
+                    if (selecting) { toggleSelection(item.id); return; }
+                    showDetails(item);
+                }
             });
-            root.setContentDescription(getString(R.string.downloads_a11y_row, item.filename.length() == 0 ? getString(R.string.downloads_item_untitled) : item.filename, statusLabel(status)));
+            // 长按是进入多选最自然的入口；已在多选态时长按与点击同义（取消/重新勾选）。
+            root.setOnLongClickListener(new View.OnLongClickListener() {
+                @Override public boolean onLongClick(View view) {
+                    if (selecting) { toggleSelection(item.id); return true; }
+                    if (!DownloadSelectionPolicy.canSelect(status)) return false;
+                    enterSelection(item.id);
+                    return true;
+                }
+            });
+            root.setContentDescription(getString(R.string.downloads_a11y_row, displayName(item), statusLabel(status)));
+        }
+    }
+
+    /** 多选态下行内按钮全部收起：它们占着行的点击区域，留着会和多选点击打架。 */
+    private void hideTaskActions(TaskRow row) {
+        for (Button action : row.actionButtons) {
+            action.setVisibility(View.GONE);
+            action.setOnClickListener(null);
         }
     }
 
@@ -699,13 +840,13 @@ public final class DownloadCenterActivity extends Activity {
     private void confirmDeleteFile(final DownloadStore.Item original) {
         DownloadStore.Item fresh = store.get(original.id);
         final DownloadStore.Item item = fresh == null ? original : fresh;
-        final String name = item.filename.length() == 0 ? getString(R.string.downloads_item_untitled) : item.filename;
+        final String name = displayName(item);
         new AlertDialog.Builder(this, dark ? R.style.MedianAlertDialogDark : R.style.MedianAlertDialogLight)
                 .setTitle(getString(R.string.downloads_dialog_delete_file_title, name))
                 .setMessage(getString(R.string.downloads_dialog_delete_file_message, name))
                 .setPositiveButton(getString(R.string.downloads_action_delete_file), new DialogInterface.OnClickListener() {
                     @Override public void onClick(DialogInterface dialog, int which) {
-                        String outcome = deleteDownloadedFile(item);
+                        String outcome = deleteDownloadedFile(item, true);
                         if (outcome == null) return;
                         store.remove(item.id);
                         refreshData();
@@ -714,11 +855,79 @@ public final class DownloadCenterActivity extends Activity {
                 }).setNegativeButton(getString(R.string.chrome_action_cancel), null).show();
     }
 
+    /** 多选删除同样先给一次确认（复用清理对话框的条数文案），再逐条执行。 */
+    private void confirmDeleteSelection() {
+        final ArrayList<DownloadStore.Item> targets = selectedItems();
+        if (targets.isEmpty()) { toast(getString(R.string.downloads_toast_nothing_to_clean)); return; }
+        boolean unfinished = false;
+        boolean permanent = false;
+        for (DownloadStore.Item item : targets)
+            if (DownloadSelectionPolicy.actionFor(effectiveStatus(item)) != DownloadSelectionPolicy.Action.DELETE_BYTES) {
+                unfinished = true;
+            } else {
+                permanent = true;
+            }
+        // Deleting completed rows wipes their bytes off the disk, so the confirm must say so;
+        // the cleanup wording (records only) is reserved for the no-files case.
+        StringBuilder message = permanent
+                ? new StringBuilder(getString(R.string.downloads_dialog_delete_selection_message, targets.size()))
+                : new StringBuilder(getString(R.string.downloads_dialog_cleanup_count, targets.size()));
+        if (unfinished) message.append(getString(R.string.downloads_dialog_cleanup_delete_temp));
+        new AlertDialog.Builder(this, dark ? R.style.MedianAlertDialogDark : R.style.MedianAlertDialogLight)
+                .setTitle(getString(R.string.downloads_dialog_cleanup_confirm_title)).setMessage(message.toString())
+                .setPositiveButton(getString(R.string.downloads_action_delete_file), new DialogInterface.OnClickListener() {
+                    @Override public void onClick(DialogInterface dialog, int which) { deleteSelected(targets); }
+                }).setNegativeButton(getString(R.string.chrome_action_cancel), null).show();
+    }
+
+    /**
+     * 逐条执行：完成态走 {@link #deleteDownloadedFile}（与单条「删除」完全同一条路径，字节由
+     * {@link DownloadDeletePolicy} 定怎么删），未完成态先按既有取消语义停掉任务再删记录。
+     * 单条失败不中断整批：跳过它、保留它的记录，最后报一个失败提示。
+     */
+    private void deleteSelected(ArrayList<DownloadStore.Item> targets) {
+        int removed = 0;
+        String failedName = "";
+        for (DownloadStore.Item item : targets) {
+            String status = effectiveStatus(item);
+            if (!DownloadSelectionPolicy.canSelect(status)) {
+                if (failedName.length() == 0) failedName = displayName(item);
+                continue;
+            }
+            if (DownloadSelectionPolicy.actionFor(status) == DownloadSelectionPolicy.Action.DELETE_BYTES) {
+                if (deleteDownloadedFile(item, false) == null) {
+                    if (failedName.length() == 0) failedName = displayName(item);
+                    continue;
+                }
+            } else if (item.isAdaptive()) {
+                // 与单条「删除/移除」一致：先让服务停掉任务，再删记录（legacy 记录不碰系统任务）。
+                cancelSilently(item.id);
+            }
+            store.remove(item.id);
+            removed++;
+        }
+        exitSelection();
+        refreshData();
+        if (failedName.length() > 0) toast(getString(R.string.downloads_toast_delete_failed, failedName));
+        if (removed > 0) toast(getString(R.string.downloads_toast_cleaned, removed));
+        else if (failedName.length() == 0) toast(getString(R.string.downloads_toast_nothing_to_clean));
+    }
+
+    private ArrayList<DownloadStore.Item> selectedItems() {
+        ArrayList<DownloadStore.Item> targets = new ArrayList<DownloadStore.Item>();
+        for (DownloadStore.Item item : store.getAll())
+            if (selectedIds.contains(Long.valueOf(item.id))) targets.add(item);
+        return targets;
+    }
+
     /**
      * Deletes the bytes behind a finished record. Returns the toast text when the record may be
      * dropped, or null when the delete failed (the record stays so the user can try again).
+     *
+     * @param announceFailure false in a batch: the loop reports one summary toast for the whole
+     *                        selection instead of one toast per failed row.
      */
-    private String deleteDownloadedFile(DownloadStore.Item item) {
+    private String deleteDownloadedFile(DownloadStore.Item item, boolean announceFailure) {
         DownloadDeletePolicy.Action action = DownloadDeletePolicy.decide(item.isAdaptive(),
                 effectiveStatus(item), item.localUri, appDownloadsRoot());
         try {
@@ -729,7 +938,8 @@ public final class DownloadCenterActivity extends Activity {
             // 没有可删的位置（完成态但 URI 不可用）：字节已不可达，只清记录。
             return getString(R.string.downloads_toast_file_missing_removed);
         } catch (Exception error) {
-            toast(getString(R.string.downloads_toast_delete_failed, ErrorText.message(error, 80)));
+            if (announceFailure) toast(getString(R.string.downloads_toast_delete_failed, ErrorText.message(error, 80)));
+            else if (BuildConfig.DEBUG) Log.w(TAG, "批量删除失败", error);
             return null;
         }
     }
@@ -1148,5 +1358,10 @@ public final class DownloadCenterActivity extends Activity {
     }
 
     private static String value(String text) { return text == null ? "" : text; }
+
+    /** 显示名：空文件名回落到「未命名下载」，行标题、无障碍文案和确认框共用一处。 */
+    private String displayName(DownloadStore.Item item) {
+        return item.filename.length() == 0 ? getString(R.string.downloads_item_untitled) : item.filename;
+    }
     private void toast(String message) { Toast.makeText(this, message, Toast.LENGTH_SHORT).show(); }
 }

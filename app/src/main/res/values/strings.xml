@@ -180,6 +180,7 @@
     <string name="downloads_dialog_cleanup_keep_files">，不会删除已经下载的文件</string>
     <string name="downloads_dialog_cleanup_title">清理下载记录</string>
     <string name="downloads_dialog_delete_file_message">将从磁盘永久删除「%1$s」，不可恢复。删除成功后这条下载记录也会被移除。</string>
+    <string name="downloads_dialog_delete_selection_message">将删除 %1$d 条记录；其中已完成项的文件会从磁盘永久删除，不可恢复。</string>
     <string name="downloads_dialog_delete_file_title">删除「%1$s」？</string>
     <string name="downloads_dialog_install_message">Android 要求先允许 Median 安装未知来源应用。授权后再次点击打开。</string>
     <string name="downloads_dialog_install_title">允许安装 APK</string>
