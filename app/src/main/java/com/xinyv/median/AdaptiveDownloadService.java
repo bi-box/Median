@@ -119,6 +119,8 @@ public final class AdaptiveDownloadService extends Service {
     private static final Object CLEANUP_LOCK = new Object();
 
     private final AtomicInteger activeTasks = new AtomicInteger();
+    /** 本实例是否已经进过前台（实例级，不是进程级：CONTROLS 是 static，会跨实例残留）。 */
+    private boolean foregroundPosted;
     private NotificationManager notificationManager;
     private DownloadStore store;
 
@@ -324,13 +326,23 @@ public final class AdaptiveDownloadService extends Service {
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(FOREGROUND_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
         } else startForeground(FOREGROUND_ID, notification);
+        foregroundPosted = true;
     }
 
-    /** 只有当没有 worker 还持有记录时才离开前台并停服务：别的任务可能还在下载，它们的进度通知属于它们。 */
+    /** 只有本实例进过前台、且没有 worker 还持有记录时才离开前台并停服务：别的任务可能还在下载，它们的进度通知属于它们。 */
     private void stopServiceIfIdle(int startId) {
-        if (!CONTROLS.isEmpty()) return;   // 还有 worker 活着 ⇒ 服务与它拥有的 FGS 通知都必须继续
-        if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
-        else stopForeground(true);
+        // 只有「本实例已经进过前台 + 还有 worker 持有记录」时才留下来：别的任务的进度通知属于这个实例。
+        // 反过来，本实例没进过前台（例如上一实例被 onTimeout 收走后新建），就没有通知可守，
+        // 必须立刻停，否则 startForegroundService 的 5 s 计时没人兑现。
+        // 为什么不能只看 CONTROLS：它是 static（进程级），onTimeout 用 stopForeground + stopSelf(startId)
+        // 销毁的是本实例，而 worker 线程按设计仍在跑、CONTROLS 里仍有条目 —— 新实例若拿这残留条目
+        // 当「服务必须活着」，就会既不 startForeground 也不 stopSelfResult，5 s 后系统判
+        // ForegroundServiceDidNotStartInTime 崩进程。能否为别人留下，是实例级事实。
+        if (foregroundPosted && !CONTROLS.isEmpty()) return;
+        if (foregroundPosted) {
+            if (Build.VERSION.SDK_INT >= 24) stopForeground(STOP_FOREGROUND_REMOVE);
+            else stopForeground(true);
+        }
         stopSelfResult(startId);
     }
 
