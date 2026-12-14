@@ -129,9 +129,10 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.security.MessageDigest;
 import java.util.Iterator;
 
+import com.xinyv.median.filedialog.FileChooserController;
+
 public final class MainActivity extends Activity implements Runnable {
     private static final String TAG = "MainActivity";
-    private static final int FILE_CHOOSER_REQUEST = 401;
     private static final int BACKUP_EXPORT_REQUEST = 402;
     private static final int BACKUP_IMPORT_REQUEST = 403;
     private static final int WEB_PERMISSION_REQUEST = 404;
@@ -267,9 +268,7 @@ public final class MainActivity extends Activity implements Runnable {
     private BrowserIconView refreshButton;
     private View startupSurface;
     private TextView startupStatus;
-    private ValueCallback<Uri[]> fileChooserCallback;
-    private WebView fileChooserView;
-    private String fileChooserDocumentUrl = "";
+    private FileChooserController fileChooser;
     private String homeToken;
     private String adPickToken;
     private String qrToken;
@@ -2877,7 +2876,7 @@ public final class MainActivity extends Activity implements Runnable {
                 // A chooser belongs to the document that opened it. If that document
                 // navigates before Android returns a result, never deliver the selected
                 // URI to the replacement page.
-                if (fileChooserCallback != null && fileChooserView == view) finishFileChooser(null);
+                if (fileChooser != null) fileChooser.onPageStarted(view);
                 String startedHost = hostOf(url);
                 cacheFavicon(startedHost, favicon);
                 startedPageUrls.put(view, navigationDocumentUrl(url));
@@ -3332,30 +3331,7 @@ public final class MainActivity extends Activity implements Runnable {
 
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-                if (view != webView) {
-                    try { if (callback != null) callback.onReceiveValue(null); } catch (RuntimeException ignored) {}
-                    return true;
-                }
-                finishFileChooser(null);
-                fileChooserCallback = callback;
-                fileChooserView = view;
-                fileChooserDocumentUrl = navigationDocumentUrl(view.getUrl());
-                Intent intent;
-                try {
-                    intent = params.createIntent();
-                } catch (Exception e) {
-                    intent = new Intent(Intent.ACTION_GET_CONTENT);
-                    intent.addCategory(Intent.CATEGORY_OPENABLE);
-                    intent.setType("*/*");
-                }
-                try {
-                    startActivityForResult(intent, FILE_CHOOSER_REQUEST);
-                    return true;
-                } catch (Exception e) {
-                    finishFileChooser(null);
-                    toast(getString(R.string.chrome_toast_no_file_picker));
-                    return true;
-                }
+                return fileChooser().onShowFileChooser(webView, view, callback, params);
             }
         });
 
@@ -14436,14 +14412,27 @@ public final class MainActivity extends Activity implements Runnable {
         if (manager != null) manager.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT);
     }
 
-    private void finishFileChooser(Uri[] result) {
-        ValueCallback<Uri[]> callback = fileChooserCallback;
-        fileChooserCallback = null;
-        fileChooserView = null;
-        fileChooserDocumentUrl = "";
-        if (callback != null) try { callback.onReceiveValue(result); } catch (RuntimeException e) {
-            if (BuildConfig.DEBUG) Log.w(TAG, "回传文件选择结果失败", e);
+    private FileChooserController fileChooser() {
+        if (fileChooser == null) {
+            fileChooser = new FileChooserController(new FileChooserController.Host() {
+                @Override public void startFileChooser(Intent intent, int requestCode) {
+                    startActivityForResult(intent, requestCode);
+                }
+
+                @Override public String navigationDocumentUrl(String url) {
+                    return MainActivity.navigationDocumentUrl(url);
+                }
+
+                @Override public void showNoFilePicker() {
+                    toast(getString(R.string.chrome_toast_no_file_picker));
+                }
+
+                @Override public boolean isActivityDestroyed() {
+                    return activityDestroyed;
+                }
+            });
         }
+        return fileChooser;
     }
 
     /** System font scale as a WebView text-zoom percentage (100 = default). */
@@ -15021,17 +15010,8 @@ public final class MainActivity extends Activity implements Runnable {
                 if (webView != null && isQrScannerUrl(webView.getUrl())) showQrScannerPage();
             } else if (value.length() > 0) showQrResult(value);
             else if (webView != null && isQrScannerUrl(webView.getUrl())) showQrScannerPage();
-        } else if (requestCode == FILE_CHOOSER_REQUEST && fileChooserCallback != null) {
-            Uri[] result = null;
-            try { result = WebChromeClient.FileChooserParams.parseResult(resultCode, data); }
-            catch (RuntimeException e) {
-                if (BuildConfig.DEBUG) Log.w(TAG, "解析文件选择结果失败", e);
-            }
-            WebView chooserView = fileChooserView;
-            String current = chooserView == null ? null : chooserView.getUrl();
-            if (chooserView == null || chooserView != webView || activityDestroyed ||
-                    !fileChooserDocumentUrl.equals(navigationDocumentUrl(current))) result = null;
-            finishFileChooser(result);
+        } else if (fileChooser != null && fileChooser.handleResult(requestCode, resultCode, data, webView)) {
+            // Handled by FileChooserController.
         } else if (requestCode == BACKUP_EXPORT_REQUEST && resultCode == RESULT_OK && data != null) {
             writeBackup(data.getData());
         } else if (requestCode == BACKUP_IMPORT_REQUEST && resultCode == RESULT_OK && data != null) {
@@ -15277,7 +15257,7 @@ public final class MainActivity extends Activity implements Runnable {
         pendingGeolocationCallback = null;
         pendingGeolocationOrigin = null;
         pendingGeolocationView = null;
-        finishFileChooser(null);
+        if (fileChooser != null) fileChooser.finish(null);
         dismissOverlay();
         uiHandler.removeCallbacksAndMessages(null);
         if (startupExecutor != null) startupExecutor.shutdownNow();
