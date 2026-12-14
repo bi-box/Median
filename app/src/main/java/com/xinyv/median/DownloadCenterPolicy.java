@@ -23,6 +23,18 @@ final class DownloadCenterPolicy {
 
     static boolean canOpen(String status) { return DownloadStore.STATUS_COMPLETED.equals(status); }
 
+    /**
+     * 下载中心展示用的状态：adaptive（自研引擎）记录只信自己存的状态；legacy（系统 DownloadManager）
+     * 记录优先用系统上报的状态，系统那边已经没有这条任务时（{@code systemStatus == null}），
+     * 存着的「还在跑」状态（pending/waiting/downloading）回落成「已取消」——否则一条系统任务早已消失的
+     * 记录会永远显示为进行中，还继续占着「进行中」计数。终态与 paused 原样保留。
+     */
+    static String effectiveStatus(boolean adaptive, String storedStatus, String systemStatus) {
+        if (adaptive) return storedStatus;
+        if (systemStatus != null) return systemStatus;
+        return isActive(storedStatus) ? DownloadStore.STATUS_CANCELLED : storedStatus;
+    }
+
     /** Keeps a previously discovered size when a later telemetry tick has no size information. */
     static long resolvedTotal(long knownTotal, long reportedTotal) {
         return reportedTotal > 0L ? reportedTotal : Math.max(0L, knownTotal);

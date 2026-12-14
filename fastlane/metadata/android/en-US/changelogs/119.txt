@@ -1,0 +1,1 @@
+2.8.9 has no user-visible changes: the download centre's "a record whose system task is gone falls back to cancelled" rule is now a pure function with 11 offline scenarios, behaving exactly as in 2.8.8. The rest is internal gate hardening.

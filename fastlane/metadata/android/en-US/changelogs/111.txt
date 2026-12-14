@@ -1,0 +1,1 @@
+2.8.1 is a gate-only release with no user-visible change (a single comment): behaviour is identical to 2.8.0, no need to upgrade. It closes six holes in the gates themselves: comment-aware Java region extraction, terminal-status declaration vs. branch consistency, D1b real mutation, sub-gate SKIP reasons surfaced, a single device-lease parser, and ratcheted gate ID snapshots.

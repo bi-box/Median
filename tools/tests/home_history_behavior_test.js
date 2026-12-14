@@ -35,6 +35,7 @@ assert.ok(focusStart >= 0 && focusEnd > focusStart, 'Missing address focus liste
 const methods = [
   '    private void showHome(boolean resetHistory)',
   '    private void verifyTrustedHome(final WebView view)',
+  '    private void logStaleHomeProbe(long probeGen, long currentGen)',
   '    private void scheduleRestoredHomeRepair(final WebView target)',
   '    private boolean isHomeUrl(String url)',
   '    private static String navigationDocumentUrl(String url)',
@@ -43,6 +44,38 @@ const methods = [
 ].map(extract).join('\n');
 fs.mkdirSync(out, { recursive: true });
 const harness = path.join(out, 'HomeHistoryRegression.java');
+
+// E-19b：被逐字切片的 MainActivity 现在用 getString(R.string.…) 取文案。stub 必须按**真实**
+// res/values/strings.xml 解析，否则「资源文案被改错」这种回归会被一份手写常量表掩盖
+// （口径与 tools/tests/home_customization_behavior_test.js 一致）。
+const stringsXml = fs.readFileSync(path.join(repo, 'app/src/main/res/values/strings.xml'), 'utf8');
+const stringEntries = [...stringsXml.matchAll(/<string name="([^"]+)">([\s\S]*?)<\/string>/g)]
+  .map(([, name, body]) => [name, body]);
+if (stringEntries.length < 10) throw new Error('strings.xml 解析结果异常: ' + stringEntries.length);
+const decodeXml = value => value.replace(/&#37;/g, '%').replace(/&#39;/g, "'")
+  .replace(/&apos;/g, "'").replace(/&quot;/g, '"').replace(/&lt;/g, '<')
+  .replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+const androidText = value => decodeXml(value)
+  .replace(/\\n/g, '\n').replace(/\\t/g, '\t').replace(/\\'/g, "'").replace(/\\"/g, '"');
+const javaLiteral = text => '"' + text.replace(/\\/g, '\\\\').replace(/"/g, '\\"')
+  .replace(/\n/g, '\\n').replace(/\r/g, '\\r') + '"';
+fs.writeFileSync(path.join(out, 'R.java'), `package com.xinyv.median;
+public final class R {
+ public static final class string {
+` + stringEntries.map(([name], index) => `  public static final int ${name} = ${index + 1};`).join('\n')
+  + `
+ }
+}
+`);
+fs.writeFileSync(path.join(out, 'StringTable.java'), `package com.xinyv.median;
+public final class StringTable {
+ private static final String[] TEXT = new String[] { null,
+` + stringEntries.map(([, body]) => '  ' + javaLiteral(androidText(body))).join(',\n')
+  + `
+ };
+ public static String get(int id) { return TEXT[id]; }
+}
+`);
 fs.writeFileSync(harness, `package com.xinyv.median;
 import java.util.*;
 import java.net.URI;
@@ -50,9 +83,15 @@ import java.net.URI;
 public final class HomeHistoryRegression extends CallbackBase {
     static final String HOME_URL="https://median.invalid/", NETWORK="https://search.example/?q=first";
     static final String TOKEN="home-token-\\"quoted\\\\value";
+    static final String TAG="MainActivity";  // G-17：切片里的 Log.w 需要 MainActivity 的 TAG
     WebView webView=new WebView();
     final Set<WebView> owned=new HashSet<>(),trustedHomeViews=new HashSet<>(),customHomeViews=new HashSet<>();
     final Map<WebView,String> startedPageUrls=new HashMap<>(),renderedHomeKeys=new HashMap<>(),pageHosts=new HashMap<>();
+    // 主页文档代次（与 MainActivity 同形）：showHome 每次推进，探针只对它发起时那一代有发言权。
+    // 这里预置 1，表示「视图当前文档是有代次的」（生产里 showHome 渲染的文档正是这种）；
+    // 真正的「恢复文档还没代次」（0）由 HOME_TRUST_NULL_GENERATION_* 场景显式构造。
+    long homeDocGeneration;
+    final Map<WebView,Long> homeDocGens=new HashMap<>();
     final Map<WebView,Boolean> adBlockActiveByView=new HashMap<>();
     final Map<WebView,Object> cosmeticInjected=new HashMap<>();
     final Map<WebView,NavigationGestureGuard> navigationGestureGuards=new HashMap<>();
@@ -65,14 +104,18 @@ public final class HomeHistoryRegression extends CallbackBase {
     BrowserDataStore dataStore;
     Button refreshButton;
     boolean activityDestroyed,homeThemeRepairPending,startupReady,nightMode,pageFinished,pageCommitted;
+    // Mirrors the omnibox dirty flag / programmatic-write guard (A-05): the focus listener calls
+    // setAddressBarText so pre-filling the URL is not mistaken for a user edit.
+    boolean addressBarEdited,addressBarSyncing;
     long startupNavigationAt,navigationSequence;
     String currentPageUrl=HOME_URL,currentPageHost="",cachedHomeKey,cachedHomeHtml,searchEngine="google";
-    HomeHistoryRegression(){owned.add(webView);renderedHomeKeys.put(webView,"render-current");}
+    HomeHistoryRegression(){owned.add(webView);renderedHomeKeys.put(webView,"render-current");homeDocGeneration=1;homeDocGens.put(webView,1L);}
     Object tabForView(WebView view){return owned.contains(view)?view:null;}
     String homeToken(){return TOKEN;}
     HomePageConfig homePageConfig(){return config;}
     List<HomePage.Shortcut> homeShortcuts(List<BrowserDataStore.Bookmark> value){return Collections.emptyList();}
     String homeRenderKey(HomePageConfig value,List<HomePage.Shortcut> shortcuts){return "render-current";}
+    Map<String,Long> faviconVersions(List<HomePage.Shortcut> shortcuts){return Collections.emptyMap();}
     boolean isHomeRenderCurrent(WebView view){return "render-current".equals(renderedHomeKeys.get(view));}
     void prepareHomeDestination(WebView view){}
     void scheduleHomeFaviconPrefetch(WebView view,List<HomePage.Shortcut> shortcuts,String key){}
@@ -96,6 +139,8 @@ public final class HomeHistoryRegression extends CallbackBase {
     void showBrowserChrome(boolean animate){}
     boolean reduceMotion(){return false;}
     void updateAddressBar(){}
+    void setAddressBarText(String value){addressBarSyncing=true;try{addressBar.setText(value);}finally{addressBarSyncing=false;}}
+    void applyAddressPillFocus(boolean focused){}
     void showHome(){showHome(false);}
     void installAddressListener(){
 ${source.slice(focusStart, focusEnd)}
@@ -186,6 +231,57 @@ ${methods}
             view.answerAll("true");
             check(!host.trustedHomeViews.contains(view)&&!host.customHomeViews.contains(view),"late renderer result resurrected homepage capabilities");
         });
+        // T3 HOME_TRUST_STALE_PROBE_NO_REVOKE：旧代次探针不得撤销新文档的信任。
+        // 复刻 r9 现场但不靠等待：restoreState 的旧文档探针先发出（probeGen=1），showHome 随即渲染
+        // 新文档（代次推进到 2），旧探针的 false 后到 —— 直接把 map 代次推进一代再回答案即可 100% 命中。
+        scenario("HOME_TRUST_STALE_PROBE_NO_REVOKE stale probe cannot revoke the newer home document",()->{
+            HomeHistoryRegression host=restored();
+            host.trustedHomeViews.add(host.webView);
+            host.verifyTrustedHome(host.webView);
+            host.homeDocGeneration++;
+            host.homeDocGens.put(host.webView,host.homeDocGeneration);
+            host.webView.answerAll("false");
+            check(host.trustedHomeViews.contains(host.webView),"旧代次探针撤销了新文档的信任（median:// 命令会被吞）");
+            check(host.customHomeViews.isEmpty(),"旧探针回调改写了自定义主页分类");
+        });
+        // showHome 无论 alreadyRendered 与否都必须推进代次：否则同 renderKey 的恢复路径上
+        // 旧文档的探针仍拿到同代撤销权（RESEARCH-trust-race §风险 4）。
+        scenario("HOME_TRUST_GEN_ADVANCES_ON_ALREADY_RENDERED showHome always issues a new generation",()->{
+            HomeHistoryRegression host=new HomeHistoryRegression();host.renderedHomeKeys.clear();
+            host.showHome(false);
+            Long first=host.homeDocGens.get(host.webView);
+            host.showHome(false);
+            check(host.webView.loads==1,"identical visible homepage rendered twice");
+            check(first!=null&&host.homeDocGens.get(host.webView)>first.longValue(),
+                  "alreadyRendered 分支没有推进代次（旧文档探针获得同代撤销权）");
+        });
+        // T3 HOME_TRUST_SAME_GEN_REVOKE：同代探针仍能撤销（安全性不降）。
+        scenario("HOME_TRUST_SAME_GEN_REVOKE same-generation token mismatch still revokes",()->{
+            HomeHistoryRegression host=restored();
+            host.trustedHomeViews.add(host.webView);
+            host.verifyTrustedHome(host.webView);
+            host.webView.answerAll("false");
+            check(!host.trustedHomeViews.contains(host.webView),"同代探针撤不掉信任（安全性下降）");
+        });
+        // null 代次（restoreState 恢复文档）没有发言权：不能撤销新文档刚建立的信任。
+        scenario("HOME_TRUST_NULL_GENERATION_NO_REVOKE restored document has no authority to revoke",()->{
+            HomeHistoryRegression host=restored();
+            host.homeDocGens.clear();
+            host.trustedHomeViews.add(host.webView);
+            host.verifyTrustedHome(host.webView);
+            host.homeDocGeneration=1;host.homeDocGens.put(host.webView,1L);
+            host.webView.answerAll("false");
+            check(host.trustedHomeViews.contains(host.webView),"无代次的恢复文档探针撤销了新文档的信任");
+        });
+        // null 代次也不能把信任复活（防「恢复路径复活陈旧能力」）。
+        scenario("HOME_TRUST_NULL_GENERATION_NO_GRANT restored document cannot resurrect trust",()->{
+            HomeHistoryRegression host=restored();
+            host.verifyTrustedHome(host.webView);
+            host.homeDocGens.clear();
+            host.trustedHomeViews.clear();
+            host.webView.answerAll("true");
+            check(!host.trustedHomeViews.contains(host.webView),"无代次探针把信任复活到了已清空信任的视图上");
+        });
         scenario("detached view cannot begin probe",()->{
             HomeHistoryRegression host=restored();host.owned.clear();host.verifyTrustedHome(host.webView);
             check(host.webView.probes.isEmpty(),"detached renderer was queried");
@@ -210,10 +306,12 @@ ${methods}
         });
         for(String failure:failures)System.err.println("FAIL "+failure);
         if(!failures.isEmpty())throw new AssertionError(failures.size()+" of "+cases+" homepage/history scenarios failed");
-        System.out.println("Home history Java behavior passed: "+cases+" production callback/history/focus/lifecycle cases");
+        System.out.println("Home history Java behavior passed: "+cases+" cases (production callback/history/focus/lifecycle scenarios)");
     }
 }
-class CallbackBase{public void onPageFinished(WebView view,String url){}public void doUpdateVisitedHistory(WebView view,String url,boolean reload){}}
+class CallbackBase{public void onPageFinished(WebView view,String url){}public void doUpdateVisitedHistory(WebView view,String url,boolean reload){}
+ String getString(int id){return StringTable.get(id);}
+ String getString(int id,Object... args){return String.format(java.util.Locale.ROOT,StringTable.get(id),args);}}
 interface ValueCallback<T>{void onReceiveValue(T value);}
 class WebView{
     String url=HomeHistoryRegression.HOME_URL,title="Home",historyUrl,lastScript;
@@ -229,7 +327,7 @@ class WebView{
     void loadDataWithBaseURL(String base,String html,String mime,String encoding,String history){loads++;url=base;historyUrl=history==null?"about:blank":history;}
 }
 class HomePageConfig{boolean customHtmlEnabled;}
-class HomePage{static class Shortcut{}static String html(String engine,List<BrowserDataStore.Bookmark> bookmarks,boolean night,String token,HomePageConfig config,Object engines,List<Shortcut> shortcuts){return "generated homepage";}}
+class HomePage{static class Shortcut{}static String html(String engine,List<BrowserDataStore.Bookmark> bookmarks,boolean night,String token,HomePageConfig config,Object engines,List<Shortcut> shortcuts){return html(engine,bookmarks,night,token,config,engines,shortcuts,Collections.<String,Long>emptyMap());}static String html(String engine,List<BrowserDataStore.Bookmark> bookmarks,boolean night,String token,HomePageConfig config,Object engines,List<Shortcut> shortcuts,Map<String,Long> faviconVersions){return "generated homepage";}}
 class BrowserDataStore{static class Bookmark{}List<Bookmark> bookmarks(){return Collections.emptyList();}void recordVisit(String title,String url){}}
 class SearchEngines{Object customEngines(){return null;}}
 class AdBlock{boolean requiresEarlyCosmetic(String host){return false;}}
@@ -240,6 +338,10 @@ class View{interface OnFocusChangeListener{void onFocusChange(View view,boolean 
 class EditText{String text="";int selections;View.OnFocusChangeListener listener;void setOnFocusChangeListener(View.OnFocusChangeListener value){listener=value;}void setText(String value){text=value;}String getText(){return text;}void selectAll(){selections++;}}
 class Motion{static void focusPill(Object pill,boolean focused,boolean reduced){}}
 class JSONObject{static String quote(String value){return "\\\""+value.replace("\\\\","\\\\\\\\").replace("\\\"","\\\\\\\"")+"\\\"";}}
+// G-17：被逐字切片的 MainActivity 现在带 BuildConfig.DEBUG 守卫的 Log.w，最小同名存根即可，
+// 不改切片逻辑与断言（DEBUG=true 让日志分支真的执行）。
+class BuildConfig{static final boolean DEBUG=true;}
+class Log{static int w(String tag,String message){return 0;}static int w(String tag,String message,Throwable error){return 0;}static int e(String tag,String message){return 0;}static int e(String tag,String message,Throwable error){return 0;}static int d(String tag,String message){return 0;}static int i(String tag,String message){return 0;}}
 class UrlCleaner{static boolean isInternalPage(String value,String host){try{URI uri=URI.create(value);return "https".equalsIgnoreCase(uri.getScheme())&&host.equalsIgnoreCase(uri.getHost())&&(uri.getPort()==-1||uri.getPort()==443)&&uri.getUserInfo()==null&&(uri.getPath().isEmpty()||uri.getPath().equals("/"))&&uri.getQuery()==null;}catch(Exception e){return false;}}}
 `);
 function run(name, arguments_) {
@@ -249,7 +351,10 @@ function run(name, arguments_) {
 }
 try {
   run('javac', ['-encoding', 'UTF-8', '--release', '17', '-d', out, harness,
-    path.join(repo, 'app/src/main/java/com/xinyv/median/InternalNavigationPolicy.java')]);
+    path.join(out, 'R.java'), path.join(out, 'StringTable.java'),
+    path.join(repo, 'app/src/main/java/com/xinyv/median/HomeTrustPolicy.java'),
+    path.join(repo, 'app/src/main/java/com/xinyv/median/InternalNavigationPolicy.java'),
+    path.join(repo, 'app/src/main/java/com/xinyv/median/AddressBarSync.java')]);
   const probe = run('java', ['-cp', out, 'com.xinyv.median.HomeHistoryRegression', 'probe']);
   const token = 'home-token-"quoted\\value';
   const document = content => ({ querySelector(selector) {

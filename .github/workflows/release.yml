@@ -39,10 +39,13 @@ jobs:
       - name: Package release files
         run: |
           mkdir -p release
-          cp app/build/outputs/apk/release/app-release.apk release/MedianBrowser-${GITHUB_REF_NAME}.apk
-          cp app/build/outputs/bundle/release/app-release.aab release/MedianBrowser-${GITHUB_REF_NAME}.aab
+          # G-12：tag 保留 v 前缀（gh release create 用 $GITHUB_REF_NAME），附件名去 v，
+          # 与 README/CHANGELOG/RELEASE_CHECKLIST 里的 MedianBrowser-2.4.0.apk 对齐。
+          VERSION="${GITHUB_REF_NAME#v}"
+          cp app/build/outputs/apk/release/app-release.apk "release/MedianBrowser-${VERSION}.apk"
+          cp app/build/outputs/bundle/release/app-release.aab "release/MedianBrowser-${VERSION}.aab"
           if [ -f app/build/outputs/mapping/release/mapping.txt ]; then
-            cp app/build/outputs/mapping/release/mapping.txt release/MedianBrowser-${GITHUB_REF_NAME}-mapping.txt
+            cp app/build/outputs/mapping/release/mapping.txt "release/MedianBrowser-${VERSION}-mapping.txt"
           fi
           sha256sum release/* | tee release/SHA256SUMS.txt
       - name: Publish GitHub release

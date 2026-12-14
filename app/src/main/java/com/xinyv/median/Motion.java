@@ -23,8 +23,16 @@ final class Motion {
 
     static void focusPill(View view, boolean focused, boolean reduceMotion) {
         if (view == null) return;
-        long duration = reduceMotion ? 90L : 180L;
         cancelAnimation(view);
+        if (reduceMotion) {
+            // "Remove animations" means zero motion, not a shorter animation.
+            view.setScaleX(focused ? 1.012f : 1f);
+            view.setScaleY(focused ? 1.045f : 1f);
+            view.setTranslationY(focused ? -1f : 0f);
+            view.setElevation(focused ? 8f : 0f);
+            return;
+        }
+        long duration = 180L;
         view.animate()
                 .scaleX(focused ? 1.012f : 1f)
                 .scaleY(focused ? 1.045f : 1f)
@@ -38,9 +46,15 @@ final class Motion {
 
     static void showSheet(final View overlay, final View panel, boolean reduceMotion) {
         if (overlay == null || panel == null) return;
-        long duration = reduceMotion ? 90L : 160L;
         cancelAnimation(overlay);
         cancelAnimation(panel);
+        if (reduceMotion) {
+            overlay.setAlpha(1f);
+            panel.setAlpha(1f);
+            panel.setTranslationY(0f);
+            return;
+        }
+        long duration = 160L;
         overlay.setAlpha(0f);
         panel.setAlpha(1f);
         panel.setTranslationY(56f);
@@ -59,9 +73,15 @@ final class Motion {
 
     static void showPage(final View overlay, final View page, boolean reduceMotion) {
         if (overlay == null || page == null) return;
-        long duration = reduceMotion ? 80L : 140L;
         cancelAnimation(overlay);
         cancelAnimation(page);
+        if (reduceMotion) {
+            overlay.setAlpha(1f);
+            page.setAlpha(1f);
+            page.setTranslationY(0f);
+            return;
+        }
+        long duration = 140L;
         overlay.setAlpha(0f);
         page.setAlpha(.6f);
         page.setTranslationY(12f);
@@ -84,7 +104,17 @@ final class Motion {
             if (end != null) end.run();
             return;
         }
-        long duration = reduceMotion ? 70L : 120L;
+        if (reduceMotion) {
+            if (panel != null) {
+                cancelAnimation(panel);
+                panel.setAlpha(1f);
+                panel.setTranslationY(0f);
+            }
+            overlay.setAlpha(0f);
+            if (end != null) end.run();
+            return;
+        }
+        long duration = 120L;
         cancelAnimation(overlay);
         if (panel != null) {
             cancelAnimation(panel);
@@ -126,8 +156,13 @@ final class Motion {
 
     static void fadeInStartup(final View view, boolean reduceMotion, final Runnable end) {
         if (view == null) return;
-        long duration = reduceMotion ? 120L : STARTUP_FADE_IN;
         cancelAnimation(view);
+        if (reduceMotion) {
+            view.setAlpha(1f);
+            if (end != null) end.run();
+            return;
+        }
+        long duration = STARTUP_FADE_IN;
         view.setAlpha(0f);
         view.animate()
                 .alpha(1f)
@@ -142,8 +177,13 @@ final class Motion {
             if (end != null) end.run();
             return;
         }
-        long duration = reduceMotion ? 100L : STARTUP_FADE_OUT;
         cancelAnimation(view);
+        if (reduceMotion) {
+            view.setAlpha(0f);
+            if (end != null) end.run();
+            return;
+        }
+        long duration = STARTUP_FADE_OUT;
         view.animate()
                 .alpha(0f)
                 .setDuration(duration)

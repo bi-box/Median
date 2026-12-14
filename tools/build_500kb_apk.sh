@@ -31,8 +31,11 @@ ANDROID_JAR="$SDK_ROOT/platforms/android-36/android.jar"
 R8_JAR="${R8_JAR:-$SDK_ROOT/cmdline-tools/latest/lib/r8.jar}"
 OUT="${OUT_DIR:-$ROOT/out/500kb}"
 APPLICATION_ID="${APPLICATION_ID:-com.xinyv.median.compat}"
-VERSION_CODE="${VERSION_CODE:-103}"
-VERSION_NAME="${VERSION_NAME:-2.4.0}"
+# 版本号单一真源（G-11）：默认值从 app/build.gradle 读，脚本里不再重复写死数字。
+# 仍可用环境变量覆盖（例如预发布试打包），但不再有第二份“隐含版本号”。
+VERSION_CODE="${VERSION_CODE:-$(sed -n "s/.*medianVersionCode = \([0-9]*\).*/\1/p" "$ROOT/app/build.gradle" | head -1)}"
+VERSION_NAME="${VERSION_NAME:-$(sed -n "s/.*medianVersionName = '\([^']*\)'.*/\1/p" "$ROOT/app/build.gradle" | head -1)}"
+[ -n "$VERSION_CODE" ] && [ -n "$VERSION_NAME" ] || { echo "Cannot read version from $ROOT/app/build.gradle" >&2; exit 1; }
 MAX_APK_BYTES="${MAX_APK_BYTES:-350000}"
 export LD_LIBRARY_PATH="$BUILD_TOOLS/lib64${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 

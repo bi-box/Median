@@ -24,11 +24,30 @@ const declarations = fields.map(name => {
   return line;
 }).join('\n');
 fs.mkdirSync(out, { recursive: true });
+// Stub surface for the diagnostics added in MainActivity: the sliced methods call
+// android.util.Log behind BuildConfig.DEBUG. No assertion depends on these classes.
+const logStub = path.join(out, 'android/util/Log.java');
+fs.mkdirSync(path.dirname(logStub), { recursive: true });
+fs.writeFileSync(logStub, 'package android.util;\npublic final class Log {\n' +
+  ' public static int w(String tag, String message) { return 0; }\n' +
+  ' public static int w(String tag, String message, Throwable error) { return 0; }\n' +
+  ' public static int e(String tag, String message) { return 0; }\n' +
+  ' public static int e(String tag, String message, Throwable error) { return 0; }\n' +
+  ' public static int d(String tag, String message) { return 0; }\n' +
+  ' public static int d(String tag, String message, Throwable error) { return 0; }\n' +
+  ' public static int i(String tag, String message) { return 0; }\n' +
+  ' public static int i(String tag, String message, Throwable error) { return 0; }\n}\n');
+const buildConfigStub = path.join(out, 'com/xinyv/median/BuildConfig.java');
+fs.mkdirSync(path.dirname(buildConfigStub), { recursive: true });
+fs.writeFileSync(buildConfigStub, 'package com.xinyv.median;\npublic final class BuildConfig { public static final boolean DEBUG = true; }\n');
 const harness = path.join(out, 'StartupScriptRegistrationHarness.java');
 fs.writeFileSync(harness, `package com.xinyv.median;
+import android.util.Log;
 import java.util.*;
 import java.util.concurrent.*;
 final class StartupScriptRegistrationHarness {
+// Mirrors the production TAG constant the sliced methods log with.
+ private static final String TAG = "MainActivity";
 ${declarations}
  private final Map<WebView, String> scriptBridgeTokens = new HashMap<WebView, String>();
  private final Map<WebView, List<ScriptHandler>> scriptHandlers = new HashMap<WebView, List<ScriptHandler>>();
@@ -102,5 +121,5 @@ function run(command, arguments_) {
   if (result.stdout) process.stdout.write(result.stdout);
 }
 run(executable('javac'), ['-encoding', 'UTF-8', '--release', '17', '-d', out,
-  harness, path.join(__dirname, 'StartupScriptRegistrationSelfTest.java')]);
+  harness, logStub, buildConfigStub, path.join(__dirname, 'StartupScriptRegistrationSelfTest.java')]);
 run(executable('java'), ['-cp', out, 'com.xinyv.median.StartupScriptRegistrationSelfTest']);

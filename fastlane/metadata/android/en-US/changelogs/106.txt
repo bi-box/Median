@@ -1,0 +1,5 @@
+- Settings search: find any setting by pinyin or English name
+- Compact chrome in landscape/split screen (64dp -> 52dp below 600dp height)
+- Download center and private-mode dialogs now follow dark mode
+- Fixed the dead "back to previous page" button on error pages
+- Form sheet fields and buttons follow theme changes

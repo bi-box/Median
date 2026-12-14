@@ -1,0 +1,1 @@
+2.9.0 has no user-visible changes: the README gained a "What this fork changes" section (relation to upstream, the command to list the diff, a summary across six areas); the rest is gate hardening — inline assertions must carry a failing branch, so three "always green" shapes now fail.

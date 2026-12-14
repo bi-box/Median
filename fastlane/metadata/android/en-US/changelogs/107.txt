@@ -1,0 +1,1 @@
+2.6.1: download notifications open the right file; stale cancels no longer re-notify; dark "directory" dialog; multi-word settings search; gate false-greens fixed.

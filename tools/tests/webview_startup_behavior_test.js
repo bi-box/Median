@@ -76,6 +76,26 @@ ${beginMethod}
 
 ${finishMethod}
 
+    // r7/E-19：beginWebViewStartup 的启动文案已外置成 getString(R.string.…)；本 harness 裸 javac
+    // 编译（无 Android SDK、无 R 类）。WebViewStartupBehaviorSelfTest 断言的是启动诊断原文，
+    // 所以桩按真实中文返回，断言语义不变。
+    static final class R {
+        static final class string {
+            static final int settings_compat_startup_async = 0;
+            static final int settings_compat_startup_compatible = 1;
+            static final int settings_compat_startup_max_task = 2;
+            static final int settings_compat_startup_failed = 3;
+        }
+    }
+    String getString(int id) {
+        if (id == R.string.settings_compat_startup_async) return "异步初始化";
+        if (id == R.string.settings_compat_startup_compatible) return "兼容初始化";
+        return "网页引擎启动失败，请关闭后重新打开 Median";
+    }
+    String getString(int id, Object... args) {
+        return " · 最长任务 " + args[0] + " ms";
+    }
+
     void start() {
         beginWebViewStartup();
         ownedExecutor = (RecordingExecutor) webViewStartupExecutor;

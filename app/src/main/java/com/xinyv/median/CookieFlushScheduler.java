@@ -4,10 +4,13 @@
 package com.xinyv.median;
 
 import android.os.Handler;
+import android.util.Log;
 import android.webkit.CookieManager;
 
 /** Coalesces blocking cookie persistence on the shared local I/O queue. */
 final class CookieFlushScheduler {
+    private static final String TAG = "CookieFlushScheduler";
+
     private static final long DELAY_MS = 1000L;
     private final Runnable flush;
     private Handler io;
@@ -47,7 +50,9 @@ final class CookieFlushScheduler {
             running = true;
         }
         try { flush.run(); }
-        catch (RuntimeException ignored) {}
+        catch (RuntimeException ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "刷新 Cookie 失败", ignored);
+        }
         finally {
             synchronized (this) {
                 running = false;

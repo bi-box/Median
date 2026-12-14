@@ -39,14 +39,8 @@ final class StoragePolicy {
         return mb * 1024L * 1024L;
     }
 
-    static String format(long bytes) {
-        if (bytes < 1024L) return bytes + " B";
-        double kb = bytes / 1024d;
-        if (kb < 1024d) return String.format(Locale.US, "%.1f KB", kb);
-        double mb = kb / 1024d;
-        if (mb < 1024d) return String.format(Locale.US, "%.1f MB", mb);
-        return String.format(Locale.US, "%.2f GB", mb / 1024d);
-    }
+    /** 与下载面同一口径：真正的大小文案只在 {@link ByteFormat#humanBytes(long)} 里实现。 */
+    static String format(long bytes) { return ByteFormat.humanBytes(bytes); }
 
     private static long sizeOfNamedCaches(File file) {
         if (file == null || !file.exists() || file.isFile()) return 0L;

@@ -27,6 +27,22 @@ public class Context {
 source('android/content/SharedPreferences.java', `package android.content;
 public interface SharedPreferences { String getString(String key, String fallback); }
 `);
+// G-17：真实类现在在 catch 里打 BuildConfig.DEBUG 守卫的 Log.w，这两个符号必须能编过
+// （DEBUG=true 让日志分支真的执行，等于顺带验证「记录失败日志本身不会再抛」）。
+source('android/util/Log.java', `package android.util;
+public final class Log {
+ public static int w(String tag, String message) { return 0; }
+ public static int w(String tag, String message, Throwable error) { return 0; }
+ public static int e(String tag, String message) { return 0; }
+ public static int e(String tag, String message, Throwable error) { return 0; }
+ public static int d(String tag, String message) { return 0; }
+ public static int d(String tag, String message, Throwable error) { return 0; }
+ public static int i(String tag, String message) { return 0; }
+ public static int i(String tag, String message, Throwable error) { return 0; }
+}`);
+source('com/xinyv/median/BuildConfig.java', `package com.xinyv.median;
+public final class BuildConfig { public static final boolean DEBUG = true; }
+`);
 source('android/os/Handler.java', `package android.os;
 import java.util.ArrayDeque;
 public final class Handler {

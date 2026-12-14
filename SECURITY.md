@@ -9,6 +9,14 @@ Median Browser 使用 Android System WebView 显示网页。网页隔离、证�
 - 浏览器无法保证任意恶意脚本与设备本地网络服务之间完全隔离。不要向来历不明的脚本授予高权限。
 - 密码库使用设备 Android Keystore 与 AES-GCM 保护。设备解锁方式、系统安全状态和本地备份保管仍由用户负责。
 
+## 明文流量取舍
+
+Median 是浏览器，用户主动导航到 http:// 站点必须能打开，因此应用的整体明文策略保持允许（`res/xml/network_security_config.xml` 的 `base-config`）。这两者不矛盾，但需要说清楚边界：
+
+- 用户可以自己输入任意 http 地址，这是浏览器语义；我们不拦截这种降级，也不保证这类页面上的数据不被窃听。
+- 应用自己的网络请求不应被降级：内置过滤器订阅源（EasyList / EasyPrivacy / EasyList China，域名 `easylist.to`、`adblockplus.org`）已在同一配置里声明 `cleartextTrafficPermitted="false"`，即使 DNS/网络被劫持也无法回落到明文。
+- 用户自定义订阅、用户脚本更新和下载使用用户填写的 URL，无法在编译期枚举，仍受整体明文允许的约束。如果你在公司网络或不可信 Wi-Fi 下工作，请优先使用 https 订阅源。
+
 ## 报告安全问题
 
 请优先使用[项目 Security 页面](https://github.com/bi-box/Median/security)中的私密漏洞报告入口。若该入口尚未启用，请在 Issues 中仅请求私密联系方式，避免公开漏洞细节。

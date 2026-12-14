@@ -11,6 +11,7 @@ import android.graphics.Matrix;
 import android.media.ExifInterface;
 import android.net.Uri;
 import android.util.AtomicFile;
+import android.util.Log;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -20,6 +21,8 @@ import java.io.InputStream;
 
 /** Bounded, app-private storage for optional home wallpaper and logo images. */
 final class HomeImageStore {
+    private static final String TAG = "HomeImageStore";
+
     enum Kind { WALLPAPER, LOGO }
 
     private static final int WALLPAPER_MAX_DIMENSION = 2048;
@@ -63,7 +66,7 @@ final class HomeImageStore {
     }
 
     void save(Uri uri, Kind kind) throws IOException {
-        if (uri == null) throw new IOException("没有选择图片");
+        if (uri == null) throw new IOException(context.getString(R.string.home_image_error_no_pick));
         rejectOversizedSource(uri, kind);
         int rotation = readRotation(uri);
         Bitmap decoded = null;
@@ -74,7 +77,7 @@ final class HomeImageStore {
             decode(uri, bounds);
             if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth > 32768 || bounds.outHeight > 32768 ||
                     (long) bounds.outWidth * (long) bounds.outHeight > 300_000_000L)
-                throw new IOException("无法识别图片或图片尺寸过大");
+                throw new IOException(context.getString(R.string.home_image_error_unreadable));
 
             int limit = kind == Kind.WALLPAPER ? WALLPAPER_MAX_DIMENSION : LOGO_MAX_DIMENSION;
             int sample = 1;
@@ -84,13 +87,13 @@ final class HomeImageStore {
             options.inSampleSize = sample;
             options.inPreferredConfig = kind == Kind.WALLPAPER ? Bitmap.Config.RGB_565 : Bitmap.Config.ARGB_8888;
             decoded = decode(uri, options);
-            if (decoded == null) throw new IOException("图片解码失败");
+            if (decoded == null) throw new IOException(context.getString(R.string.home_image_error_decode_failed));
             transformed = rotate(decoded, rotation);
             if (transformed != decoded) { decoded.recycle(); decoded = null; }
             transformed = scaleDown(transformed, limit);
             writeAtomic(transformed, kind);
         } catch (OutOfMemoryError exhausted) {
-            throw new IOException("图片过大，设备内存不足");
+            throw new IOException(context.getString(R.string.home_image_error_out_of_memory));
         } finally {
             if (decoded != null && decoded != transformed && !decoded.isRecycled()) decoded.recycle();
             if (transformed != null && !transformed.isRecycled()) transformed.recycle();
@@ -101,7 +104,7 @@ final class HomeImageStore {
         InputStream input = null;
         try {
             input = context.getContentResolver().openInputStream(uri);
-            if (input == null) throw new IOException("无法读取所选图片");
+            if (input == null) throw new IOException(context.getString(R.string.home_image_error_read_failed));
             return BitmapFactory.decodeStream(input, null, options);
         } finally {
             if (input != null) try { input.close(); } catch (IOException ignored) {}
@@ -115,7 +118,7 @@ final class HomeImageStore {
             catch (IOException unavailableLength) { return; }
             long length = descriptor == null ? -1L : descriptor.getLength();
             long limit = kind == Kind.WALLPAPER ? WALLPAPER_MAX_SOURCE : LOGO_MAX_SOURCE;
-            if (length > limit) throw new IOException(kind == Kind.WALLPAPER ? "壁纸原图不能超过 40 MB" : "Logo 原图不能超过 16 MB");
+            if (length > limit) throw new IOException(kind == Kind.WALLPAPER ? context.getString(R.string.home_image_error_wallpaper_source_limit) : context.getString(R.string.home_image_error_logo_source_limit));
         } finally {
             if (descriptor != null) try { descriptor.close(); } catch (IOException ignored) {}
         }
@@ -131,6 +134,7 @@ final class HomeImageStore {
             if (value == ExifInterface.ORIENTATION_ROTATE_180) return 180;
             if (value == ExifInterface.ORIENTATION_ROTATE_270) return 270;
         } catch (Exception ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "读取图片方向失败", ignored);
         } finally {
             if (input != null) try { input.close(); } catch (IOException ignored) {}
         }
@@ -163,10 +167,10 @@ final class HomeImageStore {
             output = atomic.startWrite();
             Bitmap.CompressFormat format = kind == Kind.WALLPAPER ? Bitmap.CompressFormat.JPEG : Bitmap.CompressFormat.PNG;
             int quality = kind == Kind.WALLPAPER ? 84 : 100;
-            if (!image.compress(format, quality, output)) throw new IOException("图片压缩失败");
+            if (!image.compress(format, quality, output)) throw new IOException(context.getString(R.string.home_image_error_compress_failed));
             output.flush();
             long limit = kind == Kind.WALLPAPER ? WALLPAPER_MAX_FILE : LOGO_MAX_FILE;
-            if (output.getChannel().size() > limit) throw new IOException("处理后的图片仍然过大");
+            if (output.getChannel().size() > limit) throw new IOException(context.getString(R.string.home_image_error_processed_too_large));
             atomic.finishWrite(output);
             output = null;
         } catch (IOException error) {
@@ -174,7 +178,7 @@ final class HomeImageStore {
             throw error;
         } catch (RuntimeException error) {
             if (output != null) atomic.failWrite(output);
-            throw new IOException("无法保存图片", error);
+            throw new IOException(context.getString(R.string.home_image_error_save_failed), error);
         }
     }
 

@@ -1,0 +1,73 @@
+# cjk_allowlist.txt — E-19 中文文案外置的例外台账（W2 建骨架，W1/M3 追加；返修 r1 收敛）。
+# 口径：Java 字符串字面量里原则上不得出现裸 CJK；确有理由保留的，在此登记，
+#       每行必须带 # 理由（gate-r6 S1/S3 会校验）。
+# 三种形式（优先级：行号 > 正则 > 整文件）：
+#   path/to/X.java:123      # 理由   行号（冒号后全是数字才当行号）
+#   path/to/X.java:/正则/   # 理由   正则（/…/ 或 ~…~ 包裹均可，也可裸写不带分隔符）
+#   path/to/X.java          # 理由   整文件登记（无冒号，等价于正则 .*；只用于「整文件皆保留」的静态类）
+# 收敛口径（返修 r1）：W1 原 78 条逐行号 → 6 条整文件；这 6 个静态类的全部字面量都是
+# HTML/JS/SVG/报告常量（无 Context），新增字面量默认同理由保留，且行号漂移不再假红。
+# 提交前必跑：bash tools/check_cjk_literals.py --check --allowlist tools/cjk_allowlist.txt --files <改动文件>
+app/src/main/java/com/xinyv/median/HomePage.java  # 主页 HTML/JS 由静态方法生成（无 Context）；文案进 JS 会变 #，按 PLAN-r6 §三.2 ③ 保留常量
+app/src/main/java/com/xinyv/median/ErrorPage.java  # 本地错误页 HTML（静态生成、无 Context），文案与页面一起渲染给用户
+app/src/main/java/com/xinyv/median/LogoMarkup.java  # Logo 标记解析/渲染文案（静态解析器，无 Context）；LogoMarkupSelfTest 用裸 javac 编译该类，R.string 会编译失败
+app/src/main/java/com/xinyv/median/MediaResourceSniffer.java  # 媒体类型判定值 kind 同时是 MainActivity 列表显示文本；静态类无 Context，改资源需动 MainActivity
+app/src/main/java/com/xinyv/median/QrScannerPage.java  # 扫码页 HTML/JS（静态生成、无 Context），失败提示在 WebView 内渲染
+app/src/main/java/com/xinyv/median/TlsInspector.java  # TLS 诊断报告格式化器（静态、无 Context），文本由 MainActivity 的 sheet 展示
+# r6 批 2 / G-17（W3）：空 catch 里新增的 `if (BuildConfig.DEBUG) Log.w(TAG, "<动作>失败", e)` 文案。
+# 理由统一：这些字面量只进 logcat（开发者诊断），不进用户界面，因此不属于 E-19「用户可见文案外置」的范围；
+# 用「以失败结尾」的定点正则登记，避免行号漂移，也避免放过同文件里其他形态的中文字面量。
+app/src/main/java/com/xinyv/median/BookmarkFolderStore.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
+app/src/main/java/com/xinyv/median/DownloadCenterActivity.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
+app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
+app/src/main/java/com/xinyv/median/PrivateActivity.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
+app/src/main/java/com/xinyv/median/FilterSubscriptionStore.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
+app/src/main/java/com/xinyv/median/HomeImageStore.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
+app/src/main/java/com/xinyv/median/DownloadDirectory.java:/失败$/  # G-17 诊断日志文案（仅 logcat），非用户可见
+# r7 D-批（L0，2026-12-10）：MainActivity 里只进 logcat 的 `Log.w(TAG, "…失败", e)` 文案。
+# 理由同 r6 批 2（W3）口径：只进 logcat、不进用户界面，不属于 E-19「用户可见文案外置」范围；
+# 用「以 失败 结尾」的定点正则登记，避免行号漂移，也不会放过同文件里其他形态的中文字面量。
+app/src/main/java/com/xinyv/median/MainActivity.java:/失败$/  # G-17/r7 诊断日志文案（仅 logcat），非用户可见
+# ---------------------------------------------------------------------------
+# r7 W7（E-19 批 3 收尾）：MainActivity 之外的 127 条。判据仍是「用户能不能看见」：
+# 看不见（只进 logcat / JS 语义常量 / vendored 上游）→ 登记；看得见且有 Context → 外置到
+# res/values{,-en}/strings.xml（本批外置 33 条 / 用 22 个新 key，登记 94 条，见
+# findings/IMPL-r7-i18n-rest.md 的「文件 | 未登记数 | 处置 | 理由」表）。
+# 以下每条都写具体理由，并说明「为什么本批不外置」。
+# ---------------------------------------------------------------------------
+# 只进 logcat 的诊断日志（BuildConfig.DEBUG 才打，不进任何界面）。沿用 r6 批 2 的「以 失败 结尾」定点正则。
+app/src/main/java/com/xinyv/median/DownloadStore.java:/失败$/  # 仅 logcat：persistLocked 逐项写 JSON 的 catch 里 Log.w(TAG, "序列化下载记录失败")
+app/src/main/java/com/xinyv/median/OfflinePageStore.java:/失败$/  # 仅 logcat：persist() 的 catch 里 Log.w(TAG, "序列化离线页面失败")
+app/src/main/java/com/xinyv/median/NavigationConnectionHints.java:/失败$/  # 仅 logcat：连接提示 JSON 解析 catch 里 Log.w(TAG, "解析连接提示失败")
+app/src/main/java/com/xinyv/median/SiteSettingsStore.java:/失败$/  # 仅 logcat：serialize() 的 catch 里 Log.w(TAG, "序列化站点设置失败")
+app/src/main/java/com/xinyv/median/DownloadFileTypes.java:/失败$/  # 仅 logcat：mimeForOpen 里 ContentResolver.getType 的 catch Log.w(TAG, "查询 MIME 类型失败")
+app/src/main/java/com/xinyv/median/CookieFlushScheduler.java:/失败$/  # 仅 logcat：writePending 里 flush.run() 的 catch Log.w(TAG, "刷新 Cookie 失败")
+app/src/main/java/com/xinyv/median/BrowserDataStore.java:/失败$/  # 仅 logcat：snapshotJson()/serialize() 的 catch Log.w("序列化书签数据失败"/"序列化浏览数据失败")
+app/src/main/java/com/xinyv/median/UserScriptStore.java:/失败$/  # 仅 logcat：hostMatches()/serializeResources() 的 catch Log.w("解析脚本授权域名失败"/"序列化脚本资源失败")
+app/src/main/java/com/xinyv/median/UserScriptNetwork.java:/失败$/  # 仅 logcat：errorPayload/dispatchScriptEvent/decodeResponseText 的 catch Log.w("序列化错误信息失败"/"注入脚本回调失败"/"解析响应字符集失败")
+app/src/main/java/com/xinyv/median/StartupDataLoader.java:/失败$/  # 仅 logcat：三段启动装载 catch 的 Log.w("加载书签文件夹失败"/"恢复连接提示失败"/"加载用户脚本失败")
+app/src/main/java/com/xinyv/median/SearchEngineStore.java:/失败$/  # 仅 logcat：exportJson() 的 catch Log.w(TAG, "序列化搜索引擎失败")
+# vendored 上游源码（本批唯一新增的整文件登记，按工单 §0 表）：AndroidX WebKit glue 的 Chromium 边界壳，
+# 中文只出现在 diagnosticReport() 的诊断串里；它随上游发布、不由本项目本地化，改动会与上游版本失同步。
+app/src/main/java/androidx/webkit/internal/WebViewGlueCommunicator.java  # 上游 vendored 源码（AndroidX WebKit glue），不随本项目本地化
+# 静态类 / 无 Context：外置需改调用方，而调用方是 MainActivity（M8 在改）、裸 javac 夹具或持久化数据。
+app/src/main/java/com/xinyv/median/ErrorText.java:/^未知错误$/  # 静态消息工具（无 Context）；兜底串由 MainActivity/PageAssistant 等 6 处直接展示，外置要改调用点，转 r8
+app/src/main/java/com/xinyv/median/ThemeMode.java:/^(浅色|深色|跟随系统)$/  # 纯 JVM 三态主题类：tools/tests/ThemeModeSelfTest 裸 javac 断言这三个中文 label()；MainActivity 侧 getString(R.string.menu_item_theme, ThemeMode.label(..)) 被 static_checks MAINACTIVITY-23 pin 住
+app/src/main/java/com/xinyv/median/DeviceProfile.java:/优化路径|堆上限|低内存设备/  # detect(Context) 之后的 summary() 是诊断文案，但实例方法只留了 sdk/memoryClassMb/lowRam 三个值（无 Context）；加 Context 字段要改 detect() 之外的调用方
+app/src/main/java/com/xinyv/median/PerformanceMonitor.java:/当前档位|S：约|堆：|统计帧数|指标回调丢帧|最慢帧/  # snapshot(modeLabel) 是纯格式化器（无 Context），由 MainActivity 的 sheet 展示；连档位名都由调用方传入
+app/src/main/java/com/xinyv/median/PortableBackupCodec.java:/^(备份|不是受支持的|解密数据超过)/  # 静态加密编解码器（无 Context，只用 android.util.Base64）；这些异常文案由 MainActivity 的备份/恢复对话框展示，外置要改 MainActivity 调用方
+app/src/main/java/com/xinyv/median/DownloadRetryPolicy.java:/^(服务器|文件不存在|请求过于频繁|下载请求失败)/  # 静态重试策略（纯函数）；tools/tests/DownloadRetryPolicySelfTest 裸 javac 断言 messageForHttp(403) 含「拒绝访问」，外置需同改夹具与 MainActivity 调用方
+app/src/main/java/com/xinyv/median/MediaManifestParser.java:/无法识别媒体清单格式|不是有效的|轨道|自适应码流/  # 静态清单解析器（无 Context，被 MediaManifestParserSelfTest 裸 javac 编译）；解析错误与变体标签同出一处，标签还要与解析结果同源
+app/src/main/java/com/xinyv/median/UserScriptNetwork.java:/^(脚本读取已取消|脚本网络服务繁忙)$/  # GM_xmlhttpRequest 桥接错误串：进 onerror payload 给用户脚本解析，不是浏览器 UI 文案；Host 接口未暴露 Context
+app/src/main/java/com/xinyv/median/EdgeNavigationController.java:/^(已开启|已关闭)$/  # 设置页副标题的开关词，必须与 EDGE_DP 同源（A-14）；静态类无 Context，两个调用方是 MainActivity 与 PrivateActivity。锚定到整串：未锚定的「已开启」会吞掉同文件日后任何含该词的用户可见新文案（V3a P2-1）
+app/src/main/java/com/xinyv/median/EdgeNavigationController.java:/^(\s·\s屏幕左右\s|dp\s内滑动，其余区域归系统返回手势)$/  # 同上副标题的另两段拼接串（与 EDGE_DP 同源）；同样锚定整串，避免宽松匹配吞新文案
+app/src/main/java/com/xinyv/median/AdPickerScript.java:/选择要隐藏的元素|已选中|隐藏此元素/  # 注入第三方页面的 JS 工具条文案：静态类（UiScriptSelfTest 裸 javac 编译），且 static_checks ADPICKERSCRIPT-05 钉住其中「手动输入」；外置需把译文注入 JS
+app/src/main/java/com/xinyv/median/AdBlockEngine.java:/aria-label='广告'/  # 内置广告选择器（CSS 属性选择器值）用于匹配页面元素，不是文案；译文会让选择器失配
+app/src/main/java/com/xinyv/median/CredentialAutofill.java:/验证码|用户名|邮箱/  # 页面字段识别的语义正则（密码框/用户名框判定），不是 UI 文案；外置会让自动填充匹配失效
+app/src/main/java/com/xinyv/median/PageAssistant.java:/㐀-鿿/  # pageInfo() 字数统计 JS 里的 CJK 字符类（/[㐀-鿿]/ 的明文写法），不是文案；本文件外置后已无 [一-龥] 区间字符（gate 的 rg 预筛不再选中它），这行是给 --files 直扫与日后新增中文留的定点登记
+app/src/main/java/com/xinyv/median/SearchEngineStore.java:/^百度$/  # 内置引擎品牌名（label("baidu")）；构造器只拿 SharedPreferences（无 Context），外置要动 MainActivity/HomeCustomizationController 调用方
+app/src/main/java/com/xinyv/median/SearchEngineStore.java:/^自定义$/  # 自定义引擎缺省名，会写进 JSON 持久化（replaceFromJson/load/migrateLegacy/cleanName 五处）；资源化会把写入时的语言固化进用户数据
+app/src/main/java/com/xinyv/median/UserScriptStore.java:/^脚本内容|^脚本备份|^不是有效|^用户脚本元数据/  # 入库/导入校验的 6 条异常文案（脚本内容无效/为空、脚本备份为空/损坏、不是有效的 UserScript、元数据过长）：tools/tests/userscript_js_syntax_test.sh 用最小 android 存根（无 R、Context 无 getApplicationContext）直接编译本类生成真实 JS 载荷，外置会让该夹具编不过，而 tools/tests/** 不在本批面；需 L0 先给夹具补 R/getString 桩（同 M4 的 AdBlockStartupBehaviorHarness 先例），转 r8
+app/src/main/java/com/xinyv/median/UserScriptStore.java:/^未命名脚本$/  # 脚本 @name 缺省名，写进持久化 JSON（parseUserScript/decodeCache 两处默认值）且是静态嵌套类 Script 的字段初值（无 Context）；同「自定义」理由
+app/src/main/java/com/xinyv/median/OfflinePageStore.java:/^离线页面$/  # 离线条目缺省标题（load() 的 optString 默认值），随条目写入 prefs；资源化会把语言固化进已存条目
+app/src/main/java/com/xinyv/median/FaviconStore.java:/^(修剪|删除)\sfavicon\s缓存/  # 仅 logcat：put() 修剪缓存与 clear() 删目录两处 catch 里的 Log.w(TAG, …)，BuildConfig.DEBUG 才写；不是 UI 文案（FaviconStore 只有 Context.getFilesDir，没有 getString）

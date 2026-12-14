@@ -2,10 +2,10 @@ package com.xinyv.median;
 
 public final class BookmarkFolderStoreSelfTest {
     public static void main(String[] args) {
-        BookmarkFolderStore store = new BookmarkFolderStore();
+        BookmarkFolderStore store = new BookmarkFolderStore("{}", "全部书签");
         BookmarkFolderStore.Folder work = store.create("工作", BookmarkFolderStore.ROOT, true);
         BookmarkFolderStore.Folder docs = store.create("文档", work.id, false);
-        require(store.path(docs.id).equals("全部收藏 / 工作 / 文档"), "nested path failed");
+        require(store.path(docs.id).equals("全部书签 / 工作 / 文档"), "nested path failed");
         store.setParentForUrl("https://example.com/", docs.id);
         require(store.parentForUrl("https://example.com").equals(docs.id), "bookmark move failed");
         require(!store.update(work.id, "工作", docs.id, true), "folder cycle allowed");

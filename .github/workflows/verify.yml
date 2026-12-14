@@ -26,12 +26,38 @@ jobs:
           gradle-version: '8.13'
       - name: Install static check dependency
         run: sudo apt-get update && sudo apt-get install -y ripgrep
-      - uses: android-actions/setup-android@v3
-      - name: Install SDK
-        run: sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+      - name: Locate Android SDK
+        # android-actions/setup-android@v3 内部会跑 `sdkmanager tools`，而新版 cmdline-tools
+        # 已不再提供 tools 包（`Warning: Failed to find package 'tools'` ⇒ exit 1），
+        # 因此不再依赖该 action：只把 runner 预装的 cmdline-tools 放进 PATH，
+        # 具体包由下一步显式安装（build-tools 版本见「Install Android SDK」步的注释）。
+        run: |
+          SDK_ROOT="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
+          test -d "$SDK_ROOT" || { echo "runner 未预装 SDK: $SDK_ROOT"; exit 1; }
+          SDK_BIN="$(ls -d "$SDK_ROOT"/cmdline-tools/*/bin 2>/dev/null | head -n1)"
+          test -n "$SDK_BIN" || { echo "找不到 cmdline-tools: $SDK_ROOT"; exit 1; }
+          {
+            echo "ANDROID_SDK_ROOT=$SDK_ROOT"
+            echo "ANDROID_HOME=$SDK_ROOT"
+          } >> "$GITHUB_ENV"
+          {
+            echo "$SDK_BIN"
+            echo "$SDK_ROOT/platform-tools"
+            echo "$SDK_ROOT/emulator"
+          } >> "$GITHUB_PATH"
+          echo "sdkmanager: $SDK_BIN/sdkmanager"
+
+      - name: Install Android SDK
+        run: |
+          # 与 android.yml/android-instrumentation.yml 保持同一段：不依赖 runner 预装；build-tools 版本必须等于 AGP 的默认值
+          # （AGP 8.10.1 → 35.0.0。app/build.gradle 不再声明 buildToolsVersion，升 AGP 时改这一行）
+          yes | sdkmanager --licenses >/dev/null || true
+          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
       - name: Enable shell entry points
         run: chmod +x gradlew tools/*.sh tools/tests/*.sh
       - name: Static, lint, unit and packaging checks
+        # build/lint/test 与 G-19 的 APK 残余硬门禁（check_apk_trailing.py + 自愈重建）都在
+        # tools/verify.sh 里，本 workflow 不重复实现——此处只做单一入口。
         run: bash tools/verify.sh
       - uses: actions/upload-artifact@v4
         if: always()

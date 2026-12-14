@@ -7,6 +7,7 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.os.Handler;
 import android.util.AtomicFile;
+import android.util.Log;
 
 import org.json.JSONArray;
 import org.json.JSONException;
@@ -24,6 +25,8 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 final class UserScriptStore {
+    private static final String TAG = "UserScriptStore";
+
     /**
      * A document-start registration plus the origins where WebView should inject it. Keeping
      * origin-scoped scripts out of unrelated pages avoids parsing an entire script library on
@@ -644,7 +647,9 @@ final class UserScriptStore {
                     return !localTarget || value.equals(pageHost) || NetworkSecurity.isObviouslyLocalHost(value);
                 }
             }
-        } catch (Exception ignored) {}
+        } catch (Exception ignored) {
+            if (BuildConfig.DEBUG) Log.w(TAG, "解析脚本授权域名失败", ignored);
+        }
         return false;
     }
 
@@ -804,6 +809,7 @@ final class UserScriptStore {
                 object.put("resources", resources);
                 array.put(object);
             } catch (JSONException ignored) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "序列化脚本资源失败", ignored);
             }
         }
         return array.toString();

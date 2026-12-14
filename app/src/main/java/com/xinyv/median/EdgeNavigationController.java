@@ -21,7 +21,24 @@ import java.util.List;
  * diagonal component is tolerated; clear vertical scrolling, multi-touch and reversals cancel.</p>
  */
 final class EdgeNavigationController {
-    private static final float EDGE_DP = 40f;
+    /**
+     * 侧滑起点区宽度（dp），也是排除给系统返回手势的那条带子的宽度。
+     *
+     * <p>40dp 时页面左右各 40dp 的全高条带都被 {@link #updateSystemGestureExclusion} 从系统
+     * 手势区里挖走，而侧滑默认开启：用户在这条带子里做系统返回手势毫无反应，会直接判定
+     * 「手势坏了」。24dp 是两者共存的边界——仍在拇指自然够到的位置，又只占屏幕宽度的一小条，
+     * 带子以外的系统返回手势完全不受影响。做成用户可调宽度属于 r5，这里保持单一来源。</p>
+     */
+    static final float EDGE_DP = 24f;
+
+    /**
+     * 设置页副标题。宽度与文案必须同源，否则改了 {@link #EDGE_DP} 设置页还在说 40dp（A-14）。
+     * 普通窗口与隐私窗口共用本方法，不各写一份。
+     */
+    static String settingsSubtitle(boolean enabled) {
+        return (enabled ? "已开启" : "已关闭") + " · 屏幕左右 " + Math.round(EDGE_DP) + "dp 内滑动，其余区域归系统返回手势";
+    }
+
     interface Callback {
         boolean isEnabled();
         boolean canGoBack();

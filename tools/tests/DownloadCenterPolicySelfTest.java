@@ -25,7 +25,44 @@ public final class DownloadCenterPolicySelfTest {
         DownloadStore.Item copy = item.copy();
         copy.filename = "two.bin";
         assertTrue("one.bin".equals(item.filename) && copy.downloadedBytes == 7L, "download snapshot clone");
+        effectiveStatusMatrix();
         System.out.println("DownloadCenterPolicySelfTest passed");
+    }
+
+    /**
+     * EFFECTIVE_STATUS_*: 下载中心展示状态的回落口径。设备面（r22 B1）只验过一种，这里把矩阵钉住：
+     * legacy 记录的系统任务消失后只有「还在跑」的三个状态回落成 cancelled，其余原样；
+     * 系统上报仍存在时永远以系统为准；adaptive 记录根本不看系统侧。
+     */
+    private static void effectiveStatusMatrix() {
+        String[] legacyActive = new String[] { DownloadStore.STATUS_PENDING, DownloadStore.STATUS_WAITING,
+                DownloadStore.STATUS_DOWNLOADING };
+        for (String stored : legacyActive) {
+            assertEquals(DownloadStore.STATUS_CANCELLED,
+                    DownloadCenterPolicy.effectiveStatus(false, stored, null),
+                    "EFFECTIVE_STATUS_LEGACY_TASK_GONE_ACTIVE_FALLS_BACK: " + stored);
+            assertEquals(stored, DownloadCenterPolicy.effectiveStatus(true, stored, null),
+                    "EFFECTIVE_STATUS_ADAPTIVE_IGNORES_SYSTEM_SIDE: " + stored);
+        }
+        String[] keeps = new String[] { DownloadStore.STATUS_PAUSED, DownloadStore.STATUS_COMPLETED,
+                DownloadStore.STATUS_FAILED, DownloadStore.STATUS_CANCELLED };
+        for (String stored : keeps) {
+            assertEquals(stored, DownloadCenterPolicy.effectiveStatus(false, stored, null),
+                    "EFFECTIVE_STATUS_LEGACY_TASK_GONE_TERMINAL_KEPT: " + stored);
+        }
+        // 系统上报存在就以系统为准，连「存的是终态、系统说在跑」这种迷路也交给系统。
+        assertEquals(DownloadStore.STATUS_DOWNLOADING,
+                DownloadCenterPolicy.effectiveStatus(false, DownloadStore.STATUS_COMPLETED,
+                        DownloadStore.STATUS_DOWNLOADING),
+                "EFFECTIVE_STATUS_SYSTEM_WINS_WHEN_PRESENT");
+        assertEquals(DownloadStore.STATUS_COMPLETED,
+                DownloadCenterPolicy.effectiveStatus(false, DownloadStore.STATUS_PENDING,
+                        DownloadStore.STATUS_COMPLETED),
+                "EFFECTIVE_STATUS_SYSTEM_COMPLETED_WINS");
+        // 空串（value(null) 的产物）不是活跃态，原样返回，不会被误判成 cancelled。
+        assertEquals("", DownloadCenterPolicy.effectiveStatus(false, "", null),
+                "EFFECTIVE_STATUS_UNKNOWN_STORED_KEPT");
+        System.out.println("EFFECTIVE_STATUS: 3 活跃态回落 cancelled / 4 个非活跃态原样 / 系统上报优先 / adaptive 不看系统侧");
     }
 
     private static void assertTrue(boolean value, String message) {
@@ -33,6 +70,12 @@ public final class DownloadCenterPolicySelfTest {
     }
 
     private static void assertFalse(boolean value, String message) { assertTrue(!value, message); }
+
+    private static void assertEquals(String expected, String actual, String message) {
+        if (expected == null ? actual != null : !expected.equals(actual)) {
+            throw new AssertionError(message + ": expected " + expected + ", got " + actual);
+        }
+    }
 
     private static void assertEquals(long expected, long actual, String message) {
         if (expected != actual) throw new AssertionError(message + ": expected " + expected + ", got " + actual);

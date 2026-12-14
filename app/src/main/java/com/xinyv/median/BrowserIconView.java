@@ -5,7 +5,6 @@ package com.xinyv.median;
 
 import android.content.Context;
 import android.graphics.Canvas;
-import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.Path;
 import android.graphics.RectF;
@@ -20,18 +19,26 @@ final class BrowserIconView extends View {
             DOWNLOAD = 18, SETTINGS = 19, BOOKMARK = 20, HISTORY = 21,
             APPEARANCE = 22, COOKIE = 23, STARTUP = 24, DELETE = 25, CLEAN = 26,
             QR = 27;
+    // Appended so the indices above (referenced as literals nowhere, but fixed by
+    // MainActivity's icon mapping and by DATA) never shift.
+    static final int LOCK = 28, WARN = 29, PRIVATE = 30, PAGE_TOOLS = 31, CHEVRON = 32;
 
     private static final String ALPHABET =
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    /* M/L: one point, C: three points, Z: close. Coordinates use a signed 1/100 grid. */
+    /* M/L: one point, C: three points, Z: close. Coordinates use a signed 1/100 grid.
+       Index == icon constant, so entries must never be reordered and gaps stay as null.
+       HOME/RELOAD were redrawn: below 54dp the old strings lost the house's bottom edge (reading
+       as "back to top") and drew the reload arrow as an open ring with an inward hook (reading as
+       a stopwatch). LOCK/WARN/PRIVATE/PAGE_TOOLS/CHEVRON are appended after QR so no index
+       shifts. CHEVRON replaces the hard-coded "›" glyph so sheet rows mirror under RTL (E-15). */
     private static final String[] DATA = {
         null,
         "MMgL0gMMgLeOMMgLey",
         "MMgL0gM0gLiOM0gLiy",
-        "MHeLgIL5eMOaLO2Ly2Lya",
+        "MHiLgKL5iMOiLO3Ly3LyiMa3LapLmpLm3",
         null,
         "MLRL1RMLgL1gMLvL1v",
-        "M0SCoFPKKeCFxb7txL0qM0SL0jLkd",
+        "MgNCpNwTybC1jxspwCi1Z0TtCMnLeQXMeILsNLeSZ",
         "MgFCsM1M3NL0lCx1k8g_Cc8P1MlLJNCUMYJgF",
         "McMCnMwVwgCwrn0c0CR0IrIgCIVRMcMMosL37",
         "MPPLxxMxPLPx",
@@ -52,7 +59,12 @@ final class BrowserIconView extends View {
         "M0SCoFPKKeCFxb7txC2r5g0SMgELgi",
         "MQTLwTLw5LQ5ZMKLL2LMZELnEMabLawMmbLmw",
         "MO0LtMMJrLY4MNkLf0M0LL1MM4YL5Z",
-        null
+        null,
+        "MXZCXUbQgQClQpUpYMPYLxYLxyLPyZMgiLgo",
+        "MgKL50LH0ZMgZLglMgsLgu",
+        "MHhL5hMTgCUSaLgLCmLsStgMciLkiMWnCZnbpbsCbwZyWyCSyQwQsCQpSnVnZMqnCunwpwsCwwuyqyCnylwlsClpnnqnZ",
+        "MPJLlJLxVLx3LP3ZMlJMlVLxVMWfLqfMgbLgjMWtLqtMlpLlx",
+        "MOBLygLO_"
     };
     private static final Path[] PATHS = new Path[DATA.length];
     private static final Typeface BOLD = Typeface.create("sans", Typeface.BOLD);
@@ -65,7 +77,18 @@ final class BrowserIconView extends View {
     private int count = 1;
     private String countText = "1";
     private boolean active;
-    private int tintColor = Color.rgb(60, 64, 67);
+    /** Caller-supplied label; {@link #composeDescription()} adds the live tab count to it. */
+    private String label;
+    /** Chrome foreground fallback; applyChromeTheme overrides it through {@link #setTintColor}. */
+    private static final int DEFAULT_TINT = 0xFF3C4043;
+    /** Selected/active accent; {@link #setActiveColor} lets applyChromeTheme follow the palette. */
+    private static final int DEFAULT_ACTIVE_TINT = Theme.ACCENT_LIGHT;
+    /** Pressed-halo alpha (12%). Derived per tint so a dark-theme foreground gets a light halo. */
+    private static final int PRESSED_ALPHA = 0x1F;
+    private int tintColor = DEFAULT_TINT;
+    private int activeColor = DEFAULT_ACTIVE_TINT;
+    private int pressedColor = pressedHalo(DEFAULT_TINT);
+    private int pressedActiveColor = pressedHalo(DEFAULT_ACTIVE_TINT);
 
     BrowserIconView(Context context, int icon) {
         super(context);
@@ -76,18 +99,73 @@ final class BrowserIconView extends View {
         setFocusable(true);
         paint.setStrokeCap(Paint.Cap.ROUND);
         paint.setStrokeJoin(Paint.Join.ROUND);
-        setMinimumWidth(dp(40));
-        setMinimumHeight(dp(40));
+        // WCAG 2.5.8 / the project's own ICON_TARGET_DP: a 40dp icon is below the 48dp target.
+        setMinimumWidth(dp(48));
+        setMinimumHeight(dp(48));
     }
 
-    void setIcon(int value) { if (icon != value) { icon = value; invalidate(); } }
-    void setActive(boolean value) { if (active != value) { active = value; invalidate(); } }
-    void setTintColor(int value) { if (tintColor != value) { tintColor = value; invalidate(); } }
+    void setIcon(int value) {
+        if (icon != value) {
+            icon = value;
+            updateAccessibilityDescription();
+            invalidate();
+        }
+    }
+
+    void setActive(boolean value) {
+        if (active != value) {
+            active = value;
+            // Expose the selected state so TalkBack can say which surface the count belongs to
+            // (E-12); the drawn accent alone is invisible to assistive tech.
+            setSelected(value);
+            invalidate();
+        }
+    }
+
+    /**
+     * The tab button carries a live count drawn into the canvas, which assistive tech cannot see.
+     * The caller's label is remembered and re-composed with the count (E-12).
+     */
+    @Override public void setContentDescription(CharSequence description) {
+        label = description == null ? null : description.toString();
+        super.setContentDescription(composeDescription());
+    }
+
+    private CharSequence composeDescription() {
+        if (label == null) return null;
+        if (icon != TABS || count <= 1) return label;
+        return getContext().getString(R.string.chrome_a11y_tabs_badge, label, countText);
+    }
+
+    private void updateAccessibilityDescription() {
+        if (label == null) return;
+        super.setContentDescription(composeDescription());
+    }
+    void setTintColor(int value) {
+        if (tintColor == value) return;
+        tintColor = value;
+        // The halo must follow the tint: a fixed #5F6368 halo is invisible over the dark chrome
+        // (#0A0D12) while a near-white foreground needs a light one.
+        pressedColor = pressedHalo(value);
+        invalidate();
+    }
+
+    /**
+     * Selected/active accent. The chrome palette switches between light and dark at runtime, and
+     * the old hard-coded #1A73E8 was neither of them (A-11).
+     */
+    void setActiveColor(int value) {
+        if (activeColor == value) return;
+        activeColor = value;
+        pressedActiveColor = pressedHalo(value);
+        invalidate();
+    }
 
     void setCount(int value) {
         if (count == value) return;
         count = value;
         countText = value > 99 ? "99" : String.valueOf(Math.max(1, value));
+        updateAccessibilityDescription();
         invalidate();
     }
 
@@ -96,10 +174,20 @@ final class BrowserIconView extends View {
         float cx = width * .5f, cy = height * .5f;
         if (isPressed()) {
             paint.setStyle(Paint.Style.FILL);
-            paint.setColor(active ? 0x263b7bd5 : 0x1f5f6368);
+            paint.setColor(active ? pressedActiveColor : pressedColor);
             canvas.drawCircle(cx, cy, size * .38f, paint);
         }
-        paint.setColor(active ? Color.rgb(26, 115, 232) : tintColor);
+        if (isFocused()) {
+            // Keyboard/TV/Switch Access users had no focus indicator in the chrome at all
+            // (WCAG 2.4.7, E-06): draw a 2dp accent ring inside the touch target.
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeWidth(Math.max(2f * density, 2f));
+            paint.setColor(active ? activeColor : tintColor);
+            float inset = Math.max(2f * density, 1f);
+            rect.set(inset, inset, width - inset, height - inset);
+            canvas.drawRoundRect(rect, size * .18f, size * .18f, paint);
+        }
+        paint.setColor(active ? activeColor : tintColor);
         paint.setStyle(Paint.Style.STROKE);
         paint.setStrokeWidth(Math.max(minimumStrokeWidth, size * .044f));
         if (icon == TABS) {
@@ -145,6 +233,8 @@ final class BrowserIconView extends View {
         canvas.save();
         canvas.translate(cx, cy);
         canvas.scale(size, size);
+        // A direction glyph must point where reading ends: mirror the chevron under RTL (E-15).
+        if (icon == CHEVRON && getLayoutDirection() == LAYOUT_DIRECTION_RTL) canvas.scale(-1f, 1f);
         paint.setStrokeWidth(Math.max(.044f, minimumStrokeWidth / size));
         canvas.drawPath(path, paint);
         if (icon == SHIELD && active) {
@@ -178,5 +268,8 @@ final class BrowserIconView extends View {
     }
 
     private static float value(char encoded) { return (ALPHABET.indexOf(encoded) - 32) * .01f; }
+
+    private static int pressedHalo(int color) { return (color & 0x00FFFFFF) | (PRESSED_ALPHA << 24); }
+
     private int dp(float value) { return Math.round(value * density); }
 }

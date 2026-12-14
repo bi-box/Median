@@ -2,10 +2,6 @@
 <resources>
     <!-- Fresh, bright color scheme -->
 
-    <!-- Splash screen backgrounds -->
-    <color name="splash_background_light">#FFFFFF</color>
-    <color name="splash_background_dark">#1C1C1E</color>
-
     <!-- Modern accent colors - vibrant and eye-friendly -->
     <color name="accent_primary">#0A84FF</color>
     <color name="accent_secondary">#30D158</color>

@@ -1,3 +1,9 @@
 plugins {
-    id 'com.android.application' version '8.1.0' apply false
+    // AGP 8.10.1：compileSdk 36 需要 AGP ≥ 8.9.1，8.1.0 属「不受支持但能跑」的组合（G-06）。
+    // 选 8.10.1 而不是更高版本的三个理由：
+    //   1) 满足 compileSdk 36 的最低支持线，且本机 ~/.gradle/caches 已有该版本（8.9.x 未缓存，需联网）；
+    //   2) 它的最低 Gradle 是 8.11.1，本仓 wrapper 已是 8.13，无需动 wrapper；
+    //   3) 默认 build-tools 仍是 35.0.0（与 8.1.0 时代相同），CI 的 sdkmanager 安装清单不用变；
+    //      而 AGP 9.x 默认改为 36.0.0 并带 breaking change，故不跨大版本。
+    id 'com.android.application' version '8.10.1' apply false
 }
