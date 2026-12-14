@@ -989,7 +989,7 @@ require_text 'MANIFEST-05' 'android:taskAffinity="${applicationId}.private"' app
 require_text 'USERSCRIPTNETWORK-01' 'NetworkSecurity.isCredentialHeader(name)' app/src/main/java/com/xinyv/median/UserScriptNetwork.java
 require_text 'ADAPTIVEDOWNLOADSERVICE-01' 'NetworkSecurity.isCredentialHeader(name)' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
 require_text 'ADAPTIVEDOWNLOADSERVICE-02' 'parseContentRange(connection.getHeaderField("Content-Range"))' app/src/main/java/com/xinyv/median/AdaptiveDownloadService.java
-require_text 'MAINACTIVITY-11' 'sameSecureOrigin(pendingPermissionOrigin, webView.getUrl())' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'MAINACTIVITY-11' 'sameSecureOrigin(pendingPermissionOrigin, webView.getUrl())' app/src/main/java/com/xinyv/median/WebPermissionController.java
 require_text 'USERSCRIPTSTORE-01' "String(location.hostname||'').toLowerCase()==='median.invalid'" app/src/main/java/com/xinyv/median/UserScriptStore.java
 require_text 'MAINACTIVITY-12' 'coldTabStateLimit(performanceMode)' app/src/main/java/com/xinyv/median/MainActivity.java
 require_text 'MAINACTIVITY-13' 'WebViewPolicy.applySecureDefaults(settings, WebSettings.LOAD_DEFAULT)' app/src/main/java/com/xinyv/median/MainActivity.java

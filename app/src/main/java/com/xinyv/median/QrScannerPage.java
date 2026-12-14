@@ -10,6 +10,8 @@ final class QrScannerPage {
      * die without ever settling the promise, so the page has to give up on its own.
      */
     static final int INIT_TIMEOUT_MS = 4000;
+    /** A non-operational BarcodeDetector can leave detect() pending forever; retry bounded frames. */
+    static final int DECODE_TIMEOUT_MS = 1500;
 
     private QrScannerPage() {}
 
@@ -24,12 +26,12 @@ final class QrScannerPage {
                 + muted + ";margin-bottom:18px}.camera{position:relative;overflow:hidden;aspect-ratio:1/1;border-radius:24px;background:#090a0b;box-shadow:0 10px 36px rgba(0,0,0,.24)}video{width:100%;height:100%;object-fit:cover}.frame{position:absolute;inset:19%;border:3px solid #8ab4f8;border-radius:22px;box-shadow:0 0 0 999px rgba(0,0,0,.22)}#status{min-height:48px;margin:16px 2px 8px;color:"
                 + muted + "}.actions{display:grid;gap:10px}button{width:100%;border:0;border-radius:16px;padding:13px 16px;background:#1a73e8;color:#fff;font:600 15px system-ui,sans-serif}button.secondary{background:"
                 + card + ";color:" + text + ";box-shadow:0 1px 4px rgba(0,0,0,.14)}[hidden]{display:none}</style></head><body><main><h1>扫描二维码</h1><div class=sub>对准二维码，识别后由你决定打开或复制</div><div class=camera id=cam><video id=v playsinline muted></video><div class=frame></div></div><div id=status>正在准备摄像头…</div><div class=actions><button id=grant class=secondary hidden>去系统设置授权</button><button id=system class=secondary>使用系统扫码应用</button><button id=cancel class=secondary>返回浏览器</button></div></main><script>"
-                + "'use strict';var T=" + quote(token) + ",INIT_TIMEOUT=" + INIT_TIMEOUT_MS + ",videoEl=document.getElementById('v'),camEl=document.getElementById('cam'),statusEl=document.getElementById('status'),grantBtn=document.getElementById('grant'),stream=null,stopped=false,starting=false,restart=false,last=0,initTimer=0;"
+                + "'use strict';var T=" + quote(token) + ",INIT_TIMEOUT=" + INIT_TIMEOUT_MS + ",DECODE_TIMEOUT=" + DECODE_TIMEOUT_MS + ",videoEl=document.getElementById('v'),camEl=document.getElementById('cam'),statusEl=document.getElementById('status'),grantBtn=document.getElementById('grant'),stream=null,stopped=false,starting=false,restart=false,last=0,initTimer=0;"
                 + "function clearInit(){if(initTimer){clearTimeout(initTimer);initTimer=0;}}"
                 // Every bootstrap await (device list, getUserMedia, video.play) goes through this:
                 // a renderer that dies mid-capture never settles its promise, and the page must not
                 // stay on "正在准备摄像头…" forever (upstream issue #53).
-                + "function withTimeout(work){return new Promise(function(resolve,reject){initTimer=setTimeout(function(){initTimer=0;var e=new Error('scanner-timeout');e.scannerTimeout=true;reject(e);},INIT_TIMEOUT);work.then(function(v){clearInit();resolve(v);},function(e){clearInit();reject(e);});});}"
+                + "function withTimeout(work,limit){return new Promise(function(resolve,reject){initTimer=setTimeout(function(){initTimer=0;var e=new Error('scanner-timeout');e.scannerTimeout=true;reject(e);},limit||INIT_TIMEOUT);work.then(function(v){clearInit();resolve(v);},function(e){clearInit();reject(e);});});}"
                 // Page teardown (pagehide, tab switch, activity destroy) must drop the pending timer
                 // as well as the capture tracks, otherwise the timeout fires into a dead document.
                 + "function stop(){stopped=true;clearInit();if(stream)stream.getTracks().forEach(function(t){t.stop();});stream=null;videoEl.srcObject=null;}window.__medianStopScanner=stop;"
@@ -54,7 +56,7 @@ final class QrScannerPage {
                 + "try{var detector=new BarcodeDetector({formats:['qr_code']}),next=await withTimeout(navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:1280}}}));if(stopped){next.getTracks().forEach(function(t){t.stop();});return;}stream=next;videoEl.srcObject=stream;await withTimeout(videoEl.play());camEl.hidden=false;statusEl.textContent='将二维码放入取景框';"
                 // A decoder that keeps throwing must end the page in its failure state instead of
                 // looping until the renderer is killed; five consecutive errors is well past a blip.
-                + "var decodeErrors=0;async function scan(now){if(stopped)return;if(now-last<120){requestAnimationFrame(scan);return;}last=now;try{var codes=await detector.detect(videoEl);if(stopped)return;decodeErrors=0;if(codes&&codes.length&&codes[0].rawValue){send({value:String(codes[0].rawValue)});return;}}catch(_){if(stopped)return;decodeErrors++;if(decodeErrors>=5){fail('二维码识别失败。请改用系统扫码应用。');return;}}if(!stopped)requestAnimationFrame(scan);}requestAnimationFrame(scan);"
+                + "var decodeErrors=0;async function scan(now){if(stopped)return;if(now-last<120){requestAnimationFrame(scan);return;}last=now;try{var codes=await withTimeout(detector.detect(videoEl),DECODE_TIMEOUT);if(stopped)return;decodeErrors=0;if(codes&&codes.length&&codes[0].rawValue){send({value:String(codes[0].rawValue)});return;}}catch(_){if(stopped)return;decodeErrors++;if(decodeErrors>=5){fail('二维码识别失败。请改用系统扫码应用。');return;}}if(!stopped)requestAnimationFrame(scan);}requestAnimationFrame(scan);"
                 + "}catch(e){fail(e&&e.scannerTimeout?'摄像头初始化超时。请改用系统扫码应用，或到系统设置里检查摄像头权限。':'无法使用摄像头。请检查系统权限，或改用系统扫码应用。');}finally{starting=false;if(restart&&!document.hidden){restart=false;start();}}}window.__medianRestartScanner=start;start();</script></body></html>";
     }
 
