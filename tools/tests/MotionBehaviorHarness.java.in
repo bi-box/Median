@@ -25,6 +25,8 @@ public final class MotionBehaviorSelfTest {
     private boolean reduceMotion() { return reduced; }
     private boolean isInPictureInPictureMode() { return pictureInPicture; }
     private int progressStep() { return step; }
+    private void installSheetDrag(View target, View panel) { installSheetDrag(target, panel, null, null); }
+    private void syncRefreshButton() {}
 
     /** Minimal stand-in for the production controller's drag-time state queries. */
     private static final class OverlayController {
@@ -68,6 +70,10 @@ public final class MotionBehaviorSelfTest {
     private static final class ViewConfiguration {
         static ViewConfiguration get(Object ignored) { return new ViewConfiguration(); }
         int getScaledTouchSlop() { return 8; }
+    }
+
+    private static final class ScrollView {
+        boolean canScrollVertically(int direction) { return false; }
     }
 
     private static class View {

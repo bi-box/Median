@@ -1045,6 +1045,7 @@ if rg -n 'int riskScore|String riskSummary|analyzeRisk|boolean quarantined|Strin
 fi
 pin_impl 'OVERLAYCONTROLLER-01' 'void navigateBack()' app/src/main/java/com/xinyv/median/OverlayController.java  # impl: 方法名
 pin_impl 'OVERLAYCONTROLLER-02' 'void dismissForNavigation()' app/src/main/java/com/xinyv/median/OverlayController.java  # impl: 方法名
+pin_impl 'OVERLAYCONTROLLER-03' 'if (dismissingView != removing) return;' app/src/main/java/com/xinyv/median/OverlayController.java  # impl: C-06 迟到的关闭动画不得移除新 overlay
 if rg -n 'activeOverlay|overlayDismissInProgress|overlayDismissingView|overlayDismissingPanel|overlayDismissCompletion|activeOverlayPanel|activeOverlaySheet|overlayDismissForNavigation|navigateOverlayBack' app/src/main/java/com/xinyv/median/MainActivity.java; then
   fail "GUARD-38" 'Overlay state and lifecycle must stay in OverlayController.'
 fi

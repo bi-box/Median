@@ -29,6 +29,8 @@ public final class ImmersiveBehaviorSelfTest {
 
     private int dp(int value) { return value; }
     private boolean reduceMotion() { return reduced; }
+    private int chromeBarHeight() { return 62; }
+    private void syncRefreshButton() {}
     private boolean isInPictureInPictureMode() { return pictureInPicture; }
     private boolean isNetworkPage(String value) { return value != null && value.startsWith("https://"); }
     private int progressStep() { return 8; }
@@ -304,8 +306,11 @@ public final class ImmersiveBehaviorSelfTest {
         host.scheduleProgressUpdate(60); host.rootFrame.frame();
         check(host.renderedProgress == 60 && host.progressBar.progress == 60,
                 "a load update during a gesture renders its new value");
-        near(host.progressBar.translationY, top, "load update preserves the toolbar's drag translation");
-        near(host.progressBar.alpha, alpha, "load update preserves the toolbar's drag alpha");
+        // The progress bar is a child of the top bar now (A-13), so it rides the toolbar's drag;
+        // the bar itself must stay untransformed while the gesture owns the load update.
+        near(host.topBar.translationY, top, "load update preserves the toolbar's drag translation");
+        near(host.topBar.alpha, alpha, "load update preserves the toolbar's drag alpha");
+        near(host.progressBar.translationY, 0f, "progress bar does not add a second translation");
         check(host.progressBar.visibility == View.VISIBLE, "partially visible chrome retains active progress");
         host.event(MotionEvent.ACTION_CANCEL, 100, 376); host.idleFrames();
         activeProgress(host, "cancel after a load update");
