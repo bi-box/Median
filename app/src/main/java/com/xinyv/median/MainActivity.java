@@ -481,6 +481,11 @@ public final class MainActivity extends Activity implements Runnable {
     private boolean qrRendererFailureCrashed;
     // A crash failure page must not auto-retry capture on every resume; a fresh menu entry clears it.
     private boolean qrScannerCrashFailureShown;
+    // Scanner history is loaded via loadDataWithBaseURL, whose history entries are data: URLs.
+    // Track the return position instead of classifying entries by URL.
+    private WebView qrReturnView;
+    private int qrReturnHistoryIndex = -1;
+    private String qrReturnUrl = "";
     // WebView request callbacks run off the UI thread. Never call WebView methods there.
     private volatile String currentPageUrl = HOME_URL;
     private volatile String currentPageHost = "";
@@ -4218,20 +4223,6 @@ public final class MainActivity extends Activity implements Runnable {
         }
         return ErrorPageUrlSync.backStepsToPreviousDocument(historyUrls, list.getCurrentIndex(),
                 errorSlotUrls.get(target));
-    }
-
-    /** Steps past every scanner document so exiting the scanner never lands on a stale failure page. */
-    private int scannerBackSteps(WebView target) {
-        android.webkit.WebBackForwardList list = target == null ? null : target.copyBackForwardList();
-        if (list == null) return 0;
-        int current = list.getCurrentIndex();
-        for (int i = current - 1; i >= 0; i--) {
-            android.webkit.WebHistoryItem item = list.getItemAtIndex(i);
-            String url = item == null ? null : item.getUrl();
-            if (url == null || url.length() == 0 || isQrScannerUrl(url)) continue;
-            return current - i;
-        }
-        return 0;
     }
 
     private void goForwardWebView(WebView target) {
@@ -8452,7 +8443,22 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showQrScannerPage() {
         qrScannerCrashFailureShown = false;
+        rememberQrReturnPoint();
         showQrScannerView(qrScannerBlockedReason());
+    }
+
+    /** Captures the history position to restore when the user leaves the scanner. */
+    private void rememberQrReturnPoint() {
+        if (webView == null) return;
+        String current = webView.getUrl();
+        if (isQrScannerUrl(current)) return;
+        if (qrReturnView != webView) {
+            qrReturnView = webView;
+            qrReturnHistoryIndex = -1;
+        }
+        android.webkit.WebBackForwardList history = webView.copyBackForwardList();
+        if (history != null) qrReturnHistoryIndex = history.getCurrentIndex();
+        qrReturnUrl = current == null ? "" : current;
     }
 
     /** Renders the scanner page, or its static failure page when failureDetail is non-null. */
@@ -8659,8 +8665,20 @@ public final class MainActivity extends Activity implements Runnable {
         qrScannerViews.remove(webView);
         qrScannerCrashFailureShown = false;
         if (!isQrScannerUrl(webView.getUrl())) return;
-        int steps = scannerBackSteps(webView);
-        if (steps > 0) goBackHistorySteps(webView, steps);
+        android.webkit.WebBackForwardList history = webView.copyBackForwardList();
+        int currentIndex = history == null ? -1 : history.getCurrentIndex();
+        int steps = qrReturnView == webView && qrReturnHistoryIndex >= 0 && currentIndex > qrReturnHistoryIndex
+                ? currentIndex - qrReturnHistoryIndex : 0;
+        String returnUrl = qrReturnUrl;
+        qrReturnView = null;
+        qrReturnHistoryIndex = -1;
+        qrReturnUrl = "";
+        if (steps > 0 && webView.canGoBackOrForward(-steps)) {
+            goBackHistorySteps(webView, steps);
+            return;
+        }
+        if (isHomeUrl(returnUrl)) showHome();
+        else if (isNetworkPage(returnUrl)) loadInput(returnUrl);
         else showHome();
     }
 
@@ -11886,6 +11904,8 @@ public final class MainActivity extends Activity implements Runnable {
         adBlockActiveByView.put(webView, Boolean.valueOf(isAdBlockActiveForHost(currentPageHost)));
         rendererRecoveryPending = false;
         if (scannerFailure && isQrScannerUrl(reloadUrl)) {
+            qrReturnView = null;
+            qrReturnHistoryIndex = -1;
             showQrScannerView(scannerCrashed
                     ? getString(R.string.menu_qr_blocked_scanner_crashed)
                     : getString(R.string.menu_qr_blocked_scanner_recycled));
