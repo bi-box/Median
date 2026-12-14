@@ -42,7 +42,11 @@ public final class UiScriptSelfTest {
         }
         String html = QrScannerPage.html(token, false);
         if (!html.contains(token) || !html.contains("BarcodeDetector") ||
-                !html.contains("getUserMedia")) throw new AssertionError("QR scanner payload incomplete");
+                !html.contains("getUserMedia") || !html.contains("qrProbeCanvas") ||
+                !html.contains("MEDIAN-PROBE")) throw new AssertionError("QR scanner payload incomplete");
+        if (QrScannerPage.PROBE_MATRIX.length() != 29 * 29 || QrScannerPage.PROBE_VALUE.length() == 0) {
+            throw new AssertionError("QR decoder probe matrix incomplete");
+        }
         int start = html.indexOf("<script>");
         int end = html.lastIndexOf("</script>");
         if (start < 0 || end <= start) throw new AssertionError("QR scanner script missing");

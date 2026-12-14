@@ -9,7 +9,6 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ActivityNotFoundException;
-import android.app.DownloadManager;
 import android.app.PictureInPictureParams;
 import android.print.PrintManager;
 import android.content.Context;
@@ -22,7 +21,6 @@ import android.content.res.ColorStateList;
 import android.content.pm.ActivityInfo;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
-import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Bitmap;
 import android.graphics.drawable.GradientDrawable;
@@ -31,7 +29,6 @@ import android.net.Uri;
 import android.net.http.SslError;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.Environment;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
@@ -74,7 +71,6 @@ import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.webkit.WebViewDatabase;
 import android.widget.Button;
-import android.widget.AdapterView;
 import android.widget.BaseAdapter;
 import android.widget.CheckBox;
 import android.widget.EditText;
@@ -126,16 +122,14 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.ThreadPoolExecutor;
-import java.security.MessageDigest;
 import java.util.Iterator;
+
+import com.xinyv.median.filedialog.FileChooserController;
 
 public final class MainActivity extends Activity implements Runnable {
     private static final String TAG = "MainActivity";
-    private static final int FILE_CHOOSER_REQUEST = 401;
     private static final int BACKUP_EXPORT_REQUEST = 402;
     private static final int BACKUP_IMPORT_REQUEST = 403;
-    private static final int WEB_PERMISSION_REQUEST = 404;
-    private static final int GEOLOCATION_PERMISSION_REQUEST = 405;
     private static final int VAULT_UNLOCK_REQUEST = 406;
     private static final long VAULT_UNLOCK_WINDOW_MS = 105_000L;
     private static final int FULL_BACKUP_EXPORT_REQUEST = 407;
@@ -234,8 +228,6 @@ public final class MainActivity extends Activity implements Runnable {
     private static final int BLUE = Theme.ACCENT_LIGHT;
     private static final int DARK_WEB = Theme.WEB_DARK;
     private static final int DARK_SHEET = Theme.SHEET_DARK;
-    private static final int DARK_OVERLAY = Theme.SCRIM_PAGE;
-    private static final int LIGHT_OVERLAY = 0x4D000000;
     private static final int DARK_BACKGROUND = Theme.BACKGROUND_DARK;
     private static final int DARK_CARD = Theme.CARD_DARK;
     private static final int DARK_SURFACE = Theme.SURFACE_DARK;
@@ -267,9 +259,7 @@ public final class MainActivity extends Activity implements Runnable {
     private BrowserIconView refreshButton;
     private View startupSurface;
     private TextView startupStatus;
-    private ValueCallback<Uri[]> fileChooserCallback;
-    private WebView fileChooserView;
-    private String fileChooserDocumentUrl = "";
+    private FileChooserController fileChooser;
     private String homeToken;
     private String adPickToken;
     private String qrToken;
@@ -342,6 +332,7 @@ public final class MainActivity extends Activity implements Runnable {
     private Runnable activeOverlayDismissAction;
     private Object predictiveBackCallback;
     private HomeCustomizationController homeCustomizationController;
+    private WebPermissionController webPermissions;
     private Runnable bookmarkFolderRootBackAction;
     /**
      * Bookmark list page (D-03) state that has to survive the page being pushed off screen by a
@@ -490,6 +481,11 @@ public final class MainActivity extends Activity implements Runnable {
     private boolean qrRendererFailureCrashed;
     // A crash failure page must not auto-retry capture on every resume; a fresh menu entry clears it.
     private boolean qrScannerCrashFailureShown;
+    // Scanner history is loaded via loadDataWithBaseURL, whose history entries are data: URLs.
+    // Track the return position instead of classifying entries by URL.
+    private WebView qrReturnView;
+    private int qrReturnHistoryIndex = -1;
+    private String qrReturnUrl = "";
     // WebView request callbacks run off the UI thread. Never call WebView methods there.
     private volatile String currentPageUrl = HOME_URL;
     private volatile String currentPageHost = "";
@@ -577,20 +573,11 @@ public final class MainActivity extends Activity implements Runnable {
     private Boolean renderedForwardEnabled;
     private Integer renderedTabCount;
     private Boolean renderedShieldActive;
-    private PermissionRequest pendingPermissionRequest;
-    private String[] pendingWebPermissionResources;
-    private WebView pendingPermissionView;
-    private String pendingPermissionOrigin;
-    private GeolocationPermissions.Callback pendingGeolocationCallback;
-    private String pendingGeolocationOrigin;
-    private WebView pendingGeolocationView;
     private Runnable pendingVaultAction;
     private Runnable pendingVaultCancelAction;
     private long vaultUnlockedUntil;
     private PasswordVault.Credential stagedCredential;
     private long stagedCredentialAt;
-    private String lastCredentialOfferKey = "";
-    private long lastCredentialOfferAt;
     private final Runnable vaultLock = new Runnable() {
         @Override public void run() {
             vaultUnlockedUntil = 0L;
@@ -2113,20 +2100,6 @@ public final class MainActivity extends Activity implements Runnable {
         });
     }
 
-    /** Shared denial path for auth, Web permission and geolocation dialogs. */
-    private static final class DenyDialog implements DialogInterface.OnClickListener, DialogInterface.OnCancelListener {
-        private final Object request;
-        private final String origin;
-        DenyDialog(Object request, String origin) { this.request = request; this.origin = origin; }
-        @Override public void onClick(DialogInterface dialog, int which) { deny(); }
-        @Override public void onCancel(DialogInterface dialog) { deny(); }
-        private void deny() {
-            if (request instanceof HttpAuthHandler) ((HttpAuthHandler) request).cancel();
-            else if (request instanceof PermissionRequest) ((PermissionRequest) request).deny();
-            else ((GeolocationPermissions.Callback) request).invoke(origin, false, false);
-        }
-    }
-
     private void showActionSheet(String title, String subtitle, String[] items, int[] icons, final SheetHandler handler) {
         showActionSheet(title, subtitle, items, icons, null, null, null, null, handler);
     }
@@ -2877,7 +2850,7 @@ public final class MainActivity extends Activity implements Runnable {
                 // A chooser belongs to the document that opened it. If that document
                 // navigates before Android returns a result, never deliver the selected
                 // URI to the replacement page.
-                if (fileChooserCallback != null && fileChooserView == view) finishFileChooser(null);
+                if (fileChooser != null) fileChooser.onPageStarted(view);
                 String startedHost = hostOf(url);
                 cacheFavicon(startedHost, favicon);
                 startedPageUrls.put(view, navigationDocumentUrl(url));
@@ -3162,7 +3135,7 @@ public final class MainActivity extends Activity implements Runnable {
                 fields.setPadding(dp(18), 0, dp(18), 0);
                 fields.addView(username);
                 fields.addView(password);
-                DenyDialog deny = new DenyDialog(handler, null);
+                RequestDenyDialog deny = new RequestDenyDialog(handler, null);
                 AlertDialog dialog = new AlertDialog.Builder(MainActivity.this).setTitle(getString(R.string.chrome_auth_dialog_title))
                         .setMessage(host + (realm == null || realm.length() == 0 ? "" : " · " + realm)).setView(fields)
                         .setPositiveButton(getString(R.string.chrome_auth_login), new DialogInterface.OnClickListener() {
@@ -3263,22 +3236,17 @@ public final class MainActivity extends Activity implements Runnable {
 
             @Override
             public void onPermissionRequest(PermissionRequest request) {
-                handleWebPermissionRequest(target, request);
+                webPermissions().handlePermissionRequest(target, request);
             }
 
             @Override
             public void onPermissionRequestCanceled(PermissionRequest request) {
-                if (request != null && request == pendingPermissionRequest) {
-                    pendingPermissionRequest = null;
-                    pendingWebPermissionResources = null;
-                    pendingPermissionView = null;
-                    pendingPermissionOrigin = null;
-                }
+                webPermissions().onPermissionRequestCanceled(request);
             }
 
             @Override
             public void onGeolocationPermissionsShowPrompt(String origin, GeolocationPermissions.Callback callback) {
-                handleGeolocationRequest(target, origin, callback);
+                webPermissions().handleGeolocationRequest(target, origin, callback);
             }
 
             @Override
@@ -3332,30 +3300,7 @@ public final class MainActivity extends Activity implements Runnable {
 
             @Override
             public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-                if (view != webView) {
-                    try { if (callback != null) callback.onReceiveValue(null); } catch (RuntimeException ignored) {}
-                    return true;
-                }
-                finishFileChooser(null);
-                fileChooserCallback = callback;
-                fileChooserView = view;
-                fileChooserDocumentUrl = navigationDocumentUrl(view.getUrl());
-                Intent intent;
-                try {
-                    intent = params.createIntent();
-                } catch (Exception e) {
-                    intent = new Intent(Intent.ACTION_GET_CONTENT);
-                    intent.addCategory(Intent.CATEGORY_OPENABLE);
-                    intent.setType("*/*");
-                }
-                try {
-                    startActivityForResult(intent, FILE_CHOOSER_REQUEST);
-                    return true;
-                } catch (Exception e) {
-                    finishFileChooser(null);
-                    toast(getString(R.string.chrome_toast_no_file_picker));
-                    return true;
-                }
+                return fileChooser().onShowFileChooser(webView, view, callback, params);
             }
         });
 
@@ -4242,10 +4187,16 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void goBackWebView(WebView target) {
+        goBackHistorySteps(target, 1);
+    }
+
+    /** Steps back by {@code steps} history entries while resetting the same navigation state as a tap. */
+    private void goBackHistorySteps(WebView target, int steps) {
+        if (target == null || steps <= 0) return;
         if (target == webView) resetAddressEditing();
         clearMainFrameNavigation(target);
-        prepareHistoryConnectionHints(target, -1);
-        target.goBack();
+        prepareHistoryConnectionHints(target, -steps);
+        target.goBackOrForward(-steps);
     }
 
     /**
@@ -4258,10 +4209,7 @@ public final class MainActivity extends Activity implements Runnable {
     private boolean goBackToPreviousDocument(WebView target) {
         int steps = errorPageBackSteps(target);
         if (steps <= 0) return false;
-        if (target == webView) resetAddressEditing();
-        clearMainFrameNavigation(target);
-        prepareHistoryConnectionHints(target, -steps);
-        target.goBackOrForward(-steps);
+        goBackHistorySteps(target, steps);
         return true;
     }
 
@@ -5174,10 +5122,6 @@ public final class MainActivity extends Activity implements Runnable {
         } catch (RuntimeException e) {
             if (BuildConfig.DEBUG) Log.w(TAG, "注入用户脚本失败", e);
         }
-    }
-
-    private boolean isAdBlockActive(String url) {
-        return isAdBlockActiveForHost(hostOf(url));
     }
 
     private boolean isAdBlockActiveForHost(String host) {
@@ -6350,8 +6294,6 @@ public final class MainActivity extends Activity implements Runnable {
             }
         });
     }
-
-    private void showBookmarkList(boolean ignored) { openBookmarkManager(null); }
 
     private void openBookmarkManager(Runnable rootBackAction) {
         bookmarkFolderRootBackAction = rootBackAction;
@@ -8501,7 +8443,22 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showQrScannerPage() {
         qrScannerCrashFailureShown = false;
+        rememberQrReturnPoint();
         showQrScannerView(qrScannerBlockedReason());
+    }
+
+    /** Captures the history position to restore when the user leaves the scanner. */
+    private void rememberQrReturnPoint() {
+        if (webView == null) return;
+        String current = webView.getUrl();
+        if (isQrScannerUrl(current)) return;
+        if (qrReturnView != webView) {
+            qrReturnView = webView;
+            qrReturnHistoryIndex = -1;
+        }
+        android.webkit.WebBackForwardList history = webView.copyBackForwardList();
+        if (history != null) qrReturnHistoryIndex = history.getCurrentIndex();
+        qrReturnUrl = current == null ? "" : current;
     }
 
     /** Renders the scanner page, or its static failure page when failureDetail is non-null. */
@@ -8706,8 +8663,23 @@ public final class MainActivity extends Activity implements Runnable {
     private void returnFromQrScanner() {
         if (webView == null) return;
         qrScannerViews.remove(webView);
-        if (isQrScannerUrl(webView.getUrl()) && webView.canGoBack()) goBackWebView(webView);
-        else if (isQrScannerUrl(webView.getUrl())) showHome();
+        qrScannerCrashFailureShown = false;
+        if (!isQrScannerUrl(webView.getUrl())) return;
+        android.webkit.WebBackForwardList history = webView.copyBackForwardList();
+        int currentIndex = history == null ? -1 : history.getCurrentIndex();
+        int steps = qrReturnView == webView && qrReturnHistoryIndex >= 0 && currentIndex > qrReturnHistoryIndex
+                ? currentIndex - qrReturnHistoryIndex : 0;
+        String returnUrl = qrReturnUrl;
+        qrReturnView = null;
+        qrReturnHistoryIndex = -1;
+        qrReturnUrl = "";
+        if (steps > 0 && webView.canGoBackOrForward(-steps)) {
+            goBackHistorySteps(webView, steps);
+            return;
+        }
+        if (isHomeUrl(returnUrl)) showHome();
+        else if (isNetworkPage(returnUrl)) loadInput(returnUrl);
+        else showHome();
     }
 
     private void resumeQrScannerIfNeeded() {
@@ -9824,14 +9796,6 @@ public final class MainActivity extends Activity implements Runnable {
         dialog.show();
     }
 
-    private void copyText(String label, String text, String confirmation) {
-        android.content.ClipboardManager manager = (android.content.ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
-        if (manager == null) { toast(getString(R.string.chrome_toast_clipboard_unavailable)); return; }
-        manager.setPrimaryClip(android.content.ClipData.newPlainText(label == null ? "Median" : label, text == null ? "" : text));
-        toast(confirmation == null || confirmation.length() == 0
-                ? getString(R.string.chrome_toast_copied) : confirmation);
-    }
-
     private void copyPageUrl() {
         String url = webView == null ? null : webView.getUrl();
         if (!isNetworkPage(url)) return;
@@ -9919,278 +9883,6 @@ public final class MainActivity extends Activity implements Runnable {
                         // restart the open animation and lose the scroll position.
                     }
                 });
-    }
-
-    private String downloadStatusSummary(long id) {
-        DownloadStore.Item item = services.downloads().get(id);
-        if (item != null && item.isAdaptive()) return adaptiveDownloadStatus(item);
-        DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-        if (manager == null) return getString(R.string.downloads_status_unknown);
-        Cursor cursor = null;
-        try {
-            cursor = manager.query(new DownloadManager.Query().setFilterById(id));
-            if (cursor == null || !cursor.moveToFirst())
-                return getString(R.string.downloads_status_record_stale);
-            return downloadStatusFromCursor(cursor);
-        } catch (Exception e) {
-            return getString(R.string.downloads_status_unknown);
-        } finally {
-            if (cursor != null) cursor.close();
-        }
-    }
-
-    private String adaptiveDownloadStatus(DownloadStore.Item item) {
-        if (DownloadStore.STATUS_COMPLETED.equals(item.status)) {
-            return item.totalBytes > 0L
-                    ? getString(R.string.downloads_status_completed_size, humanBytes(item.totalBytes))
-                    : getString(R.string.downloads_status_completed_long);
-        }
-        if (DownloadStore.STATUS_FAILED.equals(item.status)) return getString(R.string.downloads_status_failed_reason,
-                    item.reason.length() == 0 ? getString(R.string.downloads_reason_unknown) : item.reason);
-        if (DownloadStore.STATUS_CANCELLED.equals(item.status)) return getString(R.string.downloads_status_cancelled);
-        if (DownloadStore.STATUS_PAUSED.equals(item.status)) return item.reason.length() == 0 ? getString(R.string.downloads_status_paused_default)
-                    : getString(R.string.downloads_status_paused_reason, item.reason);
-        if (DownloadStore.STATUS_WAITING.equals(item.status)) return item.reason.length() == 0 ? getString(R.string.downloads_status_waiting_long)
-                    : item.reason;
-        if (DownloadStore.STATUS_PENDING.equals(item.status)) return getString(R.string.downloads_status_preparing_long);
-        long percent = DownloadCenterPolicy.progressPermille(item.downloadedBytes, item.totalBytes) / 10L;
-        StringBuilder out = new StringBuilder(getString(R.string.downloads_status_downloading));
-        if (item.totalBytes > 0L) out.append(" · ").append(percent).append('%');
-        if (item.bytesPerSecond > 0L) out.append(" · ").append(humanBytes(item.bytesPerSecond)).append("/s");
-        return out.toString();
-    }
-
-    private Map<Long, String> downloadStatusSummaries(List<DownloadStore.Item> downloads, int limit) {
-        HashMap<Long, String> result = new HashMap<Long, String>();
-        int count = Math.min(limit, downloads == null ? 0 : downloads.size());
-        if (count == 0) return result;
-        ArrayList<Long> systemIds = new ArrayList<Long>();
-        for (int i = 0; i < count; i++) {
-            DownloadStore.Item item = downloads.get(i);
-            if (item.isAdaptive()) result.put(Long.valueOf(item.id), adaptiveDownloadStatus(item));
-            else systemIds.add(Long.valueOf(item.id));
-        }
-        if (systemIds.size() == 0) return result;
-        long[] ids = new long[systemIds.size()];
-        for (int i = 0; i < systemIds.size(); i++) ids[i] = systemIds.get(i).longValue();
-        DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-        if (manager == null) return result;
-        Cursor cursor = null;
-        try {
-            cursor = manager.query(new DownloadManager.Query().setFilterById(ids));
-            if (cursor == null) return result;
-            int idColumn = cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_ID);
-            while (cursor.moveToNext()) result.put(Long.valueOf(cursor.getLong(idColumn)), downloadStatusFromCursor(cursor));
-        } catch (Exception e) {
-            if (BuildConfig.DEBUG) Log.w(TAG, "查询下载状态失败", e);
-        } finally { if (cursor != null) cursor.close(); }
-        return result;
-    }
-
-    private String downloadStatusFromCursor(Cursor cursor) {
-        int status = cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_STATUS));
-        long current = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_BYTES_DOWNLOADED_SO_FAR));
-        long total = cursor.getLong(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_TOTAL_SIZE_BYTES));
-        if (status == DownloadManager.STATUS_SUCCESSFUL)
-            return total > 0
-                    ? getString(R.string.downloads_status_completed_size, humanBytes(total))
-                    : getString(R.string.downloads_status_completed_long);
-        if (status == DownloadManager.STATUS_FAILED)
-            return getString(R.string.downloads_status_failed_reason, downloadReason(
-                    cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))));
-        if (status == DownloadManager.STATUS_PAUSED)
-            return getString(R.string.downloads_status_paused_reason, downloadReason(
-                    cursor.getInt(cursor.getColumnIndexOrThrow(DownloadManager.COLUMN_REASON))));
-        if (status == DownloadManager.STATUS_PENDING) return getString(R.string.downloads_status_waiting_long);
-        return total > 0
-            ? getString(R.string.downloads_status_downloading_percent,
-                    DownloadCenterPolicy.progressPermille(current, total) / 10)
-            : getString(R.string.downloads_status_downloading);
-    }
-
-    private void showDownloadActions(final DownloadStore.Item original) {
-        final DownloadStore.Item latest = services.downloads().get(original.id);
-        final DownloadStore.Item item = latest == null ? original : latest;
-        String cancelLabel = item.isAdaptive()
-                ? getString(R.string.downloads_action_cancel_adaptive)
-                : getString(R.string.downloads_action_remove_legacy);
-        String[] actions = new String[] { getString(R.string.downloads_action_open_file),
-                getString(R.string.downloads_action_share_file),
-                getString(R.string.downloads_action_redownload),
-                getString(R.string.downloads_action_copy_address),
-                getString(R.string.downloads_action_sha256),
-                getString(R.string.downloads_action_details), cancelLabel,
-                getString(R.string.downloads_action_forget_record) };
-        int[] icons = new int[] { BrowserIconView.PLUS, BrowserIconView.SHARE, BrowserIconView.RELOAD, BrowserIconView.PLUS,
-                BrowserIconView.SHIELD, BrowserIconView.STORAGE, BrowserIconView.CLOSE, BrowserIconView.CLOSE };
-        showActionSheet(item.filename, downloadStatusSummary(item.id), actions, icons, new SheetHandler() {
-            @Override public void onItem(int which) {
-                if (which == 0) openDownloadedFile(item, false);
-                else if (which == 1) openDownloadedFile(item, true);
-                else if (which == 2) enqueueDownloadAdvanced(item.url,
-                        webView == null ? null : webView.getSettings().getUserAgentString(), null,
-                        item.mime, item.filename, downloadContextHeaders(webView, item.url));
-                else if (which == 3) copyText(getString(R.string.downloads_clipboard_url), item.url,
-                        getString(R.string.downloads_toast_url_copied));
-                else if (which == 4) calculateDownloadSha256(item);
-                else if (which == 5) showDownloadDetails(item);
-                else if (which == 6) {
-                    if (item.isAdaptive()) {
-                        Intent cancel = new Intent(MainActivity.this, AdaptiveDownloadService.class);
-                        cancel.setAction(AdaptiveDownloadService.ACTION_CANCEL);
-                        cancel.putExtra(AdaptiveDownloadService.EXTRA_ID, item.id);
-                        try { startService(cancel); } catch (RuntimeException e) {
-                            if (BuildConfig.DEBUG) Log.w(TAG, "请求取消下载失败", e);
-                        }
-                        toast(getString(R.string.downloads_toast_cancel_requested));
-                    } else {
-                        DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-                        if (manager != null) manager.remove(item.id);
-                        services.downloads().remove(item.id);
-                        toast(getString(R.string.downloads_toast_task_removed));
-                    }
-                } else {
-                    services.downloads().remove(item.id);
-                    toast(getString(R.string.downloads_toast_record_removed));
-                }
-            }
-        });
-    }
-
-    private void showDownloadDetails(DownloadStore.Item source) {
-        final DownloadStore.Item refreshed = services.downloads().get(source.id);
-        final DownloadStore.Item item = refreshed == null ? source : refreshed;
-        String time = item.createdAt <= 0 ? getString(R.string.chrome_value_unknown) : new java.text.SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.getDefault()).format(new java.util.Date(item.createdAt));
-        String engine = item.isAdaptive()
-                ? getString(R.string.downloads_engine_adaptive)
-                : getString(R.string.downloads_engine_legacy);
-        String progress = item.isAdaptive() ? (item.totalBytes > 0L ?
-                getString(R.string.downloads_details_progress,
-                humanBytes(item.downloadedBytes), humanBytes(item.totalBytes)) :
-                getString(R.string.downloads_details_progress_unknown_total,
-                humanBytes(item.downloadedBytes))) : "";
-        String message = getString(R.string.downloads_sheet_details_message,
-                downloadStatusSummary(item.id), engine, progress, item.filename,
-                item.mime.length() == 0 ? getString(R.string.chrome_value_unknown) : item.mime,
-                time, item.id, item.url);
-        AlertDialog dialog = new AlertDialog.Builder(this).setTitle(getString(R.string.downloads_sheet_details_title)).setMessage(message)
-                .setPositiveButton(getString(R.string.downloads_action_copy_url),
-                        new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) { copyText(getString(R.string.downloads_clipboard_url), item.url,
-                        getString(R.string.downloads_toast_url_copied)); }
-                }).setNegativeButton(getString(R.string.chrome_action_close), null).create();
-        secureDialog(dialog);
-        dialog.show();
-    }
-
-    private void calculateDownloadSha256(final DownloadStore.Item source) {
-        final DownloadStore.Item refreshed = services.downloads().get(source.id);
-        final DownloadStore.Item item = refreshed == null ? source : refreshed;
-        final Uri uri = downloadedUri(item);
-        if (uri == null) { toast(getString(R.string.downloads_toast_file_not_ready)); return; }
-        if (scriptNetworkExecutor == null || scriptNetworkExecutor.isShutdown()) return;
-        toast(getString(R.string.downloads_toast_hashing));
-        executeTask(scriptNetworkExecutor, new Runnable() {
-            @Override public void run() {
-                InputStream input = null;
-                try {
-                    MessageDigest digest = MessageDigest.getInstance("SHA-256");
-                    input = getContentResolver().openInputStream(uri);
-                    if (input == null) throw new IllegalStateException(getString(R.string.downloads_error_read_file));
-                    byte[] buffer = new byte[65536];
-                    int read;
-                    while ((read = input.read(buffer)) != -1) digest.update(buffer, 0, read);
-                    byte[] bytes = digest.digest();
-                    final String hex = HexCodec.encode(bytes, bytes.length, false, false);
-                    uiHandler.post(new Runnable() {
-                        @Override public void run() {
-                            if (activityDestroyed) return;
-                            copyText("SHA-256", hex, getString(R.string.downloads_toast_sha256_copied));
-                            AlertDialog dialog = new AlertDialog.Builder(MainActivity.this).setTitle("SHA-256")
-                                    .setMessage(item.filename + "\n\n" + hex).setPositiveButton(getString(R.string.chrome_action_confirm), null).create();
-                            secureDialog(dialog); dialog.show();
-                        }
-                    });
-                } catch (final Exception e) {
-                    uiHandler.post(new Runnable() {
-                        @Override public void run() {
-                            if (!activityDestroyed) toast(getString(R.string.downloads_toast_checksum_failed, safeMessage(e)));
-                        }
-                    });
-                } finally { NetworkSecurity.closeQuietly(input); }
-            }
-        });
-    }
-
-    private Uri downloadedUri(DownloadStore.Item item) {
-        if (item == null) return null;
-        if (item.isAdaptive()) {
-            if (!DownloadStore.STATUS_COMPLETED.equals(item.status) || item.localUri.length() == 0) return null;
-            try { return Uri.parse(item.localUri); } catch (RuntimeException ignored) { return null; }
-        }
-        DownloadManager manager = (DownloadManager) getSystemService(DOWNLOAD_SERVICE);
-        return manager == null ? null : manager.getUriForDownloadedFile(item.id);
-    }
-
-    private String downloadReason(int reason) {
-        if (reason == DownloadManager.PAUSED_WAITING_TO_RETRY)
-            return getString(R.string.downloads_sheet_reason_retry);
-        if (reason == DownloadManager.PAUSED_WAITING_FOR_NETWORK)
-            return getString(R.string.downloads_reason_waiting_network);
-        if (reason == DownloadManager.PAUSED_QUEUED_FOR_WIFI)
-            return getString(R.string.downloads_reason_waiting_unmetered);
-        if (reason == DownloadManager.PAUSED_UNKNOWN)
-            return getString(R.string.downloads_reason_unknown);
-        if (reason == DownloadManager.ERROR_CANNOT_RESUME)
-            return getString(R.string.downloads_sheet_reason_cannot_resume);
-        if (reason == DownloadManager.ERROR_DEVICE_NOT_FOUND)
-            return getString(R.string.downloads_reason_storage_unavailable);
-        if (reason == DownloadManager.ERROR_FILE_ALREADY_EXISTS)
-            return getString(R.string.downloads_reason_file_exists);
-        if (reason == DownloadManager.ERROR_FILE_ERROR)
-            return getString(R.string.downloads_sheet_reason_file_error);
-        if (reason == DownloadManager.ERROR_HTTP_DATA_ERROR)
-            return getString(R.string.downloads_sheet_reason_http_data);
-        if (reason == DownloadManager.ERROR_INSUFFICIENT_SPACE)
-            return getString(R.string.downloads_sheet_reason_insufficient_space);
-        if (reason == DownloadManager.ERROR_TOO_MANY_REDIRECTS)
-            return getString(R.string.downloads_sheet_reason_too_many_redirects);
-        if (reason >= 400 && reason <= 599)
-            return getString(R.string.downloads_sheet_reason_http_code, reason);
-        return getString(R.string.downloads_sheet_reason_code, reason);
-    }
-
-    private void openDownloadedFile(DownloadStore.Item source, boolean share) {
-        DownloadStore.Item refreshed = services.downloads().get(source.id);
-        DownloadStore.Item item = refreshed == null ? source : refreshed;
-        try {
-            Uri uri = downloadedUri(item);
-            if (uri == null) { toast(getString(R.string.downloads_toast_file_missing_or_removed)); return; }
-            String mime = DownloadFileTypes.mimeForOpen(getContentResolver(), uri, item.filename, item.mime);
-            if (!share && DownloadFileTypes.isApk(item.filename, mime) && Build.VERSION.SDK_INT >= 26 &&
-                    !getPackageManager().canRequestPackageInstalls()) {
-                toast(getString(R.string.downloads_toast_allow_apk_install));
-                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
-                        Uri.parse("package:" + getPackageName())));
-                return;
-            }
-            Intent intent;
-            if (share) {
-                intent = new Intent(Intent.ACTION_SEND);
-                intent.setType(mime);
-                intent.putExtra(Intent.EXTRA_STREAM, uri);
-            } else {
-                intent = new Intent(Intent.ACTION_VIEW);
-                intent.setDataAndType(uri, mime);
-            }
-            intent.setClipData(ClipData.newRawUri(item.filename, uri));
-            intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            toast(share ? getString(R.string.downloads_toast_opening_share)
-                    : getString(R.string.downloads_toast_opening_file, item.filename));
-            startActivity(share
-                    ? Intent.createChooser(intent, getString(R.string.downloads_chooser_share))
-                    : intent);
-        } catch (Exception e) { toast(getString(R.string.downloads_toast_open_failed)); }
     }
 
     private void probeAndShowMediaCenter() {
@@ -12212,6 +11904,8 @@ public final class MainActivity extends Activity implements Runnable {
         adBlockActiveByView.put(webView, Boolean.valueOf(isAdBlockActiveForHost(currentPageHost)));
         rendererRecoveryPending = false;
         if (scannerFailure && isQrScannerUrl(reloadUrl)) {
+            qrReturnView = null;
+            qrReturnHistoryIndex = -1;
             showQrScannerView(scannerCrashed
                     ? getString(R.string.menu_qr_blocked_scanner_crashed)
                     : getString(R.string.menu_qr_blocked_scanner_recycled));
@@ -13746,14 +13440,6 @@ public final class MainActivity extends Activity implements Runnable {
         return SearchEngineStore.validTemplate(value);
     }
 
-    private static boolean sameSecureOrigin(String origin, String pageUrl) {
-        try {
-            URL expected = NetworkSecurity.parseHttpsUrl(origin);
-            URL current = NetworkSecurity.parseHttpsUrl(pageUrl);
-            return NetworkSecurity.sameOrigin(expected, current);
-        } catch (Exception ignored) { return false; }
-    }
-
     private boolean shouldUpgradeHttp(String url) {
         if (!httpsOnly || url == null || !url.regionMatches(true, 0, "http://", 0, 7)) return false;
         String host = hostOf(url);
@@ -13792,159 +13478,33 @@ public final class MainActivity extends Activity implements Runnable {
         } catch (Exception e) { toast(getString(R.string.chrome_toast_open_link_failed)); }
     }
 
-    private void handleWebPermissionRequest(final WebView source, final PermissionRequest request) {
-        if (pendingPermissionRequest != null && pendingPermissionRequest != request) clearPendingWebPermission(true);
-        if (request == null || source == null || source != webView || request.getOrigin() == null ||
-                !sameSecureOrigin(request.getOrigin().toString(), source.getUrl())) {
-            if (request != null) request.deny();
-            return;
-        }
-        if (isQrScannerUrl(source.getUrl()) && qrScannerViews.contains(source)) {
-            boolean wantsCamera = false;
-            for (String resource : request.getResources()) {
-                if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)) wantsCamera = true;
-            }
-            if (!wantsCamera) { request.deny(); return; }
-            ArrayList<String> webResources = new ArrayList<String>();
-            webResources.add(PermissionRequest.RESOURCE_VIDEO_CAPTURE);
-            ArrayList<String> androidPermissions = new ArrayList<String>();
-            androidPermissions.add(Manifest.permission.CAMERA);
-            grantWebPermission(source, request.getOrigin().toString(), request,
-                    webResources, androidPermissions);
-            return;
-        }
-        final ArrayList<String> webResources = new ArrayList<String>();
-        final ArrayList<String> androidPermissions = new ArrayList<String>();
-        StringBuilder names = new StringBuilder();
-        boolean autoGrant = true;
-        String originHost = request.getOrigin().getHost();
-        if (originHost == null || originHost.length() == 0) { request.deny(); return; }
-        final SiteSettingsStore.SiteSettings site = siteSettingsStore == null
-                ? new SiteSettingsStore.SiteSettings() : siteSettingsStore.forHost(originHost);
-        for (String resource : request.getResources()) {
-            if (PermissionRequest.RESOURCE_VIDEO_CAPTURE.equals(resource)) {
-                int camera = site.get(SiteSettingsStore.CAMERA);
-                if (camera == SiteSettingsStore.BLOCK) continue;
-                if (camera != SiteSettingsStore.ALLOW) autoGrant = false;
-                webResources.add(resource);
-                if (!androidPermissions.contains(Manifest.permission.CAMERA)) androidPermissions.add(Manifest.permission.CAMERA);
-                if (names.length() > 0) names.append("、");
-                names.append(getString(R.string.settings_permission_camera));
-            } else if (PermissionRequest.RESOURCE_AUDIO_CAPTURE.equals(resource)) {
-                int microphone = site.get(SiteSettingsStore.MICROPHONE);
-                if (microphone == SiteSettingsStore.BLOCK) continue;
-                if (microphone != SiteSettingsStore.ALLOW) autoGrant = false;
-                webResources.add(resource);
-                if (!androidPermissions.contains(Manifest.permission.RECORD_AUDIO)) androidPermissions.add(Manifest.permission.RECORD_AUDIO);
-                if (names.length() > 0) names.append("、");
-                names.append(getString(R.string.settings_permission_microphone));
-            }
-        }
-        if (webResources.size() == 0) { request.deny(); return; }
-        final String expectedOrigin = request.getOrigin().toString();
-        if (autoGrant) {
-            grantWebPermission(source, expectedOrigin, request, webResources, androidPermissions);
-            return;
-        }
-        DenyDialog deny = new DenyDialog(request, null);
-        new AlertDialog.Builder(this).setTitle(getString(R.string.chrome_permission_title, names))
-                .setMessage(getString(R.string.chrome_permission_message, originHost == null ? getString(R.string.chrome_value_current_site) : originHost))
-                .setPositiveButton(getString(R.string.chrome_action_allow_once), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        grantWebPermission(source, expectedOrigin, request, webResources, androidPermissions);
-                    }
-                }).setNegativeButton(getString(R.string.chrome_action_block), deny).setOnCancelListener(deny).show();
-    }
+    private WebPermissionController webPermissions() {
+        if (webPermissions == null) {
+            webPermissions = new WebPermissionController(this, new WebPermissionController.Host() {
+                @Override public WebView activeWebView() {
+                    return webView;
+                }
 
-    private void grantWebPermission(WebView source, String origin, PermissionRequest request,
-                                    List<String> webResources, List<String> androidPermissions) {
-        if (origin == null || source != webView || !sameSecureOrigin(origin, source.getUrl())) { request.deny(); return; }
-        ArrayList<String> missing = new ArrayList<String>();
-        for (String permission : androidPermissions) if (checkSelfPermission(permission) != PackageManager.PERMISSION_GRANTED) missing.add(permission);
-        if (missing.size() == 0) request.grant(webResources.toArray(new String[webResources.size()]));
-        else {
-            if (pendingPermissionRequest != null && pendingPermissionRequest != request) clearPendingWebPermission(true);
-            pendingPermissionRequest = request;
-            pendingPermissionView = source;
-            pendingPermissionOrigin = origin;
-            pendingWebPermissionResources = webResources.toArray(new String[webResources.size()]);
-            requestPermissions(missing.toArray(new String[missing.size()]), WEB_PERMISSION_REQUEST);
-        }
-    }
+                @Override public String hostOf(String url) {
+                    return MainActivity.this.hostOf(url);
+                }
 
-    private void clearPendingWebPermission(boolean deny) {
-        PermissionRequest pending = pendingPermissionRequest;
-        pendingPermissionRequest = null;
-        pendingWebPermissionResources = null;
-        pendingPermissionView = null;
-        pendingPermissionOrigin = null;
-        if (deny && pending != null) pending.deny();
-    }
+                @Override public SiteSettingsStore siteSettingsStore() {
+                    return siteSettingsStore;
+                }
 
-    private void handleGeolocationRequest(final WebView source, final String origin, final GeolocationPermissions.Callback callback) {
-        if (callback == null) return;
-        if (pendingGeolocationCallback != null && pendingGeolocationCallback != callback) {
-            pendingGeolocationCallback.invoke(pendingGeolocationOrigin, false, false);
-            pendingGeolocationCallback = null;
-            pendingGeolocationOrigin = null;
-            pendingGeolocationView = null;
+                @Override public boolean isScannerView(WebView view) {
+                    return view != null && isQrScannerUrl(view.getUrl()) && qrScannerViews.contains(view);
+                }
+            });
         }
-        final String host = hostOf(origin);
-        if (source == null || source != webView || !sameSecureOrigin(origin, source.getUrl())) {
-            callback.invoke(origin, false, false);
-            return;
-        }
-        SiteSettingsStore.SiteSettings site = siteSettingsStore == null
-                ? new SiteSettingsStore.SiteSettings() : siteSettingsStore.forHost(host);
-        int location = site.get(SiteSettingsStore.LOCATION);
-        if (location == SiteSettingsStore.BLOCK) { callback.invoke(origin, false, false); return; }
-        if (location == SiteSettingsStore.ALLOW) {
-            grantGeolocation(source, host, origin, callback);
-            return;
-        }
-        DenyDialog deny = new DenyDialog(callback, origin);
-        new AlertDialog.Builder(this).setTitle(getString(R.string.chrome_geo_permission_title))
-                .setMessage(getString(R.string.chrome_geo_permission_message, host.length() == 0 ? getString(R.string.chrome_value_current_site) : host))
-                .setPositiveButton(getString(R.string.chrome_action_allow_once), new DialogInterface.OnClickListener() {
-                    @Override public void onClick(DialogInterface dialog, int which) {
-                        grantGeolocation(source, host, origin, callback);
-                    }
-                }).setNegativeButton(getString(R.string.chrome_action_block), deny).setOnCancelListener(deny).show();
-    }
-
-    private void grantGeolocation(WebView source, String host, String origin, GeolocationPermissions.Callback callback) {
-        if (source != webView || !sameSecureOrigin(origin, source.getUrl())) { callback.invoke(origin, false, false); return; }
-        if (checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED) {
-            callback.invoke(origin, true, false);
-        } else {
-            pendingGeolocationCallback = callback;
-            pendingGeolocationOrigin = origin;
-            pendingGeolocationView = source;
-            requestPermissions(new String[] { Manifest.permission.ACCESS_COARSE_LOCATION, Manifest.permission.ACCESS_FINE_LOCATION },
-                    GEOLOCATION_PERMISSION_REQUEST);
-        }
+        return webPermissions;
     }
 
     @Override public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
-        boolean granted = grantResults.length > 0;
-        for (int result : grantResults) if (result != PackageManager.PERMISSION_GRANTED) granted = false;
-        if (requestCode == WEB_PERMISSION_REQUEST && pendingPermissionRequest != null) {
-            if (granted && pendingWebPermissionResources != null && pendingPermissionView == webView &&
-                    pendingPermissionOrigin != null && sameSecureOrigin(pendingPermissionOrigin, webView.getUrl()))
-                pendingPermissionRequest.grant(pendingWebPermissionResources);
-            else pendingPermissionRequest.deny();
-            clearPendingWebPermission(false);
-        } else if (requestCode == GEOLOCATION_PERMISSION_REQUEST && pendingGeolocationCallback != null) {
-            boolean locationGranted = checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
-                    checkSelfPermission(Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED;
-            pendingGeolocationCallback.invoke(pendingGeolocationOrigin,
-                    locationGranted && pendingGeolocationView == webView &&
-                            sameSecureOrigin(pendingGeolocationOrigin, webView.getUrl()), false);
-            pendingGeolocationCallback = null;
-            pendingGeolocationOrigin = null;
-            pendingGeolocationView = null;
+        if (webPermissions != null) {
+            webPermissions.onRequestPermissionsResult(requestCode, permissions, grantResults);
         }
     }
 
@@ -14436,14 +13996,27 @@ public final class MainActivity extends Activity implements Runnable {
         if (manager != null) manager.showSoftInput(view, InputMethodManager.SHOW_IMPLICIT);
     }
 
-    private void finishFileChooser(Uri[] result) {
-        ValueCallback<Uri[]> callback = fileChooserCallback;
-        fileChooserCallback = null;
-        fileChooserView = null;
-        fileChooserDocumentUrl = "";
-        if (callback != null) try { callback.onReceiveValue(result); } catch (RuntimeException e) {
-            if (BuildConfig.DEBUG) Log.w(TAG, "回传文件选择结果失败", e);
+    private FileChooserController fileChooser() {
+        if (fileChooser == null) {
+            fileChooser = new FileChooserController(new FileChooserController.Host() {
+                @Override public void startFileChooser(Intent intent, int requestCode) {
+                    startActivityForResult(intent, requestCode);
+                }
+
+                @Override public String navigationDocumentUrl(String url) {
+                    return MainActivity.navigationDocumentUrl(url);
+                }
+
+                @Override public void showNoFilePicker() {
+                    toast(getString(R.string.chrome_toast_no_file_picker));
+                }
+
+                @Override public boolean isActivityDestroyed() {
+                    return activityDestroyed;
+                }
+            });
         }
+        return fileChooser;
     }
 
     /** System font scale as a WebView text-zoom percentage (100 = default). */
@@ -15021,17 +14594,8 @@ public final class MainActivity extends Activity implements Runnable {
                 if (webView != null && isQrScannerUrl(webView.getUrl())) showQrScannerPage();
             } else if (value.length() > 0) showQrResult(value);
             else if (webView != null && isQrScannerUrl(webView.getUrl())) showQrScannerPage();
-        } else if (requestCode == FILE_CHOOSER_REQUEST && fileChooserCallback != null) {
-            Uri[] result = null;
-            try { result = WebChromeClient.FileChooserParams.parseResult(resultCode, data); }
-            catch (RuntimeException e) {
-                if (BuildConfig.DEBUG) Log.w(TAG, "解析文件选择结果失败", e);
-            }
-            WebView chooserView = fileChooserView;
-            String current = chooserView == null ? null : chooserView.getUrl();
-            if (chooserView == null || chooserView != webView || activityDestroyed ||
-                    !fileChooserDocumentUrl.equals(navigationDocumentUrl(current))) result = null;
-            finishFileChooser(result);
+        } else if (fileChooser != null && fileChooser.handleResult(requestCode, resultCode, data, webView)) {
+            // Handled by FileChooserController.
         } else if (requestCode == BACKUP_EXPORT_REQUEST && resultCode == RESULT_OK && data != null) {
             writeBackup(data.getData());
         } else if (requestCode == BACKUP_IMPORT_REQUEST && resultCode == RESULT_OK && data != null) {
@@ -15272,12 +14836,8 @@ public final class MainActivity extends Activity implements Runnable {
         vaultLock.run();
         unregisterPredictiveBack();
         if (!(clearDataOnExit && exitDataCleared)) persistSession();
-        clearPendingWebPermission(true);
-        if (pendingGeolocationCallback != null) pendingGeolocationCallback.invoke(pendingGeolocationOrigin, false, false);
-        pendingGeolocationCallback = null;
-        pendingGeolocationOrigin = null;
-        pendingGeolocationView = null;
-        finishFileChooser(null);
+        if (webPermissions != null) webPermissions.close();
+        if (fileChooser != null) fileChooser.finish(null);
         dismissOverlay();
         uiHandler.removeCallbacksAndMessages(null);
         if (startupExecutor != null) startupExecutor.shutdownNow();

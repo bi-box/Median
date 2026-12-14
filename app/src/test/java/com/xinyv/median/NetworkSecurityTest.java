@@ -23,6 +23,17 @@ public class NetworkSecurityTest {
         assertFalse(NetworkSecurity.sameOrigin(new URL("https://example.com"), new URL("https://example.com:8443")));
     }
 
+    @Test public void secureOriginRequiresHttpsAndExactOrigin() {
+        assertTrue(NetworkSecurity.sameSecureOrigin("https://example.com", "https://example.com/page"));
+        assertTrue(NetworkSecurity.sameSecureOrigin("https://example.com:443", "https://example.com/page"));
+        assertFalse(NetworkSecurity.sameSecureOrigin("https://example.com:8443", "https://example.com/page"));
+        assertFalse(NetworkSecurity.sameSecureOrigin("http://example.com", "https://example.com/page"));
+        assertFalse(NetworkSecurity.sameSecureOrigin("https://example.com.evil.test", "https://example.com/page"));
+        assertFalse(NetworkSecurity.sameSecureOrigin("https://example.com", "http://example.com/page"));
+        assertFalse(NetworkSecurity.sameSecureOrigin("not a url", "https://example.com/page"));
+        assertFalse(NetworkSecurity.sameSecureOrigin(null, "https://example.com/page"));
+    }
+
     @Test public void obviousLocalCheckDoesNotNeedDnsForHostnames() {
         assertFalse(NetworkSecurity.isObviouslyLocalHost("example.invalid"));
         assertTrue(NetworkSecurity.isObviouslyLocalHost("localhost"));

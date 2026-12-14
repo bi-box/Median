@@ -145,6 +145,15 @@ final class NetworkSecurity {
                 normalizedHost(left).equals(normalizedHost(right));
     }
 
+    /** True only for an HTTPS origin that exactly matches the current HTTPS document. */
+    static boolean sameSecureOrigin(String origin, String pageUrl) {
+        try {
+            return sameOrigin(parseHttpsUrl(origin), parseHttpsUrl(pageUrl));
+        } catch (Exception ignored) {
+            return false;
+        }
+    }
+
     static boolean sameHost(URL left, URL right) {
         return left != null && right != null && normalizedHost(left).equals(normalizedHost(right));
     }
