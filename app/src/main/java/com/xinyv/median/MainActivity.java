@@ -484,6 +484,10 @@ public final class MainActivity extends Activity implements Runnable {
     private String lastCompatibilityOfferHost = "";
     private long lastCompatibilityOfferAt;
     private boolean rendererRecoveryPending;
+    // #53: renderer death on the scanner page is recovered by replacing the WebView and showing the
+    // static failure page. Remember the cause across the UI-thread handoff to recoverFromRendererLoss().
+    private boolean qrRendererFailurePending;
+    private boolean qrRendererFailureCrashed;
     // WebView request callbacks run off the UI thread. Never call WebView methods there.
     private volatile String currentPageUrl = HOME_URL;
     private volatile String currentPageHost = "";
@@ -3077,22 +3081,12 @@ public final class MainActivity extends Activity implements Runnable {
                 // A renderer callback can arrive after a tab was closed or frozen. Such a
                 // detached view must not tear down the surviving tab set during recovery.
                 if (activityDestroyed || view == null || tabForView(view) == null) return true;
-                // #53: reloading a scanner page after a renderer death just captures again and dies
-                // again. Land on the page's own failure screen instead of rebuilding the WebView.
+                // #53: a renderer that died on the scanner page must not be reused, and reloading the
+                // capture page in the replacement would only start the crash loop over. Remember why it
+                // died so recoverFromRendererLoss() can render the static failure page in a fresh WebView.
                 if (isQrScannerUrl(view.getUrl())) {
-                    final boolean crashed = detail == null || detail.didCrash();
-                    view.post(new Runnable() {
-                        @Override public void run() {
-                            if (activityDestroyed || webView != view) return;
-                            view.loadDataWithBaseURL(QR_URL, QrScannerPage.failureHtml(qrToken(), nightMode,
-                                            getString(R.string.menu_item_scan_qr), crashed
-                                                    ? getString(R.string.menu_qr_blocked_scanner_crashed)
-                                                    : getString(R.string.menu_qr_blocked_scanner_recycled)),
-                                    "text/html", "UTF-8", QR_URL);
-                            requestChromeUpdate();
-                        }
-                    });
-                    return true;
+                    qrRendererFailurePending = true;
+                    qrRendererFailureCrashed = detail == null || detail.didCrash();
                 }
                 if (!rendererRecoveryPending) {
                     rendererRecoveryPending = true;
@@ -8504,6 +8498,11 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void showQrScannerPage() {
+        showQrScannerView(qrScannerBlockedReason());
+    }
+
+    /** Renders the scanner page, or its static failure page when failureDetail is non-null. */
+    private void showQrScannerView(String failureDetail) {
         if (webView == null) return;
         WebView source = webView;
         prepareHomeDestination(source);
@@ -8515,13 +8514,9 @@ public final class MainActivity extends Activity implements Runnable {
         customHomeViews.remove(source);
         homeDocGens.remove(source);
         renderedHomeKeys.remove(source);
-        // #53: never start a capture that cannot finish. A device without a usable camera, or one where
-        // the user already refused CAMERA, otherwise raises the OS dialog and (measured on AVD
-        // median-ui) loses the whole task before the page's own failure branch can run.
-        String scannerBlocked = qrScannerBlockedReason();
-        source.loadDataWithBaseURL(QR_URL, scannerBlocked == null
+        source.loadDataWithBaseURL(QR_URL, failureDetail == null
                         ? QrScannerPage.html(qrToken(), nightMode)
-                        : QrScannerPage.failureHtml(qrToken(), nightMode, getString(R.string.menu_item_scan_qr), scannerBlocked),
+                        : QrScannerPage.failureHtml(qrToken(), nightMode, getString(R.string.menu_item_scan_qr), failureDetail),
                 "text/html", "UTF-8", QR_URL);
         updateCurrentTab(QR_URL, getString(R.string.menu_item_scan_qr));
         requestChromeUpdate();
@@ -12171,6 +12166,10 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void recoverFromRendererLoss() {
+        boolean scannerFailure = qrRendererFailurePending;
+        boolean scannerCrashed = qrRendererFailureCrashed;
+        qrRendererFailurePending = false;
+        qrRendererFailureCrashed = false;
         if (activityDestroyed || isFinishing() || webContainer == null) {
             rendererRecoveryPending = false;
             return;
@@ -12208,6 +12207,12 @@ public final class MainActivity extends Activity implements Runnable {
         pageHosts.put(webView, currentPageHost);
         adBlockActiveByView.put(webView, Boolean.valueOf(isAdBlockActiveForHost(currentPageHost)));
         rendererRecoveryPending = false;
+        if (scannerFailure && isQrScannerUrl(reloadUrl)) {
+            showQrScannerView(scannerCrashed
+                    ? getString(R.string.menu_qr_blocked_scanner_crashed)
+                    : getString(R.string.menu_qr_blocked_scanner_recycled));
+            return;
+        }
         if (isHomeUrl(reloadUrl)) showHome();
         else if (isQrScannerUrl(reloadUrl)) showQrScannerPage();
         else loadNetworkUrl(webView, reloadUrl);
