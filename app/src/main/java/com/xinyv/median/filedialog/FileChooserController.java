@@ -28,12 +28,20 @@ public final class FileChooserController {
     }
 
     private final Host host;
+    private final int requestCode;
+    private final boolean fallbackToGetContent;
     private ValueCallback<Uri[]> callback;
     private WebView view;
     private String documentUrl = "";
 
     public FileChooserController(Host host) {
+        this(host, REQUEST_CODE, true);
+    }
+
+    public FileChooserController(Host host, int requestCode, boolean fallbackToGetContent) {
         this.host = host;
+        this.requestCode = requestCode;
+        this.fallbackToGetContent = fallbackToGetContent;
     }
 
     /** Handles {@code WebChromeClient.onShowFileChooser}; returns whether the request was consumed. */
@@ -55,12 +63,17 @@ public final class FileChooserController {
         try {
             intent = params.createIntent();
         } catch (Exception error) {
+            if (!fallbackToGetContent) {
+                finish(null);
+                host.showNoFilePicker();
+                return true;
+            }
             intent = new Intent(Intent.ACTION_GET_CONTENT);
             intent.addCategory(Intent.CATEGORY_OPENABLE);
             intent.setType("*/*");
         }
         try {
-            host.startFileChooser(intent, REQUEST_CODE);
+            host.startFileChooser(intent, requestCode);
             return true;
         } catch (Exception error) {
             finish(null);
@@ -71,7 +84,7 @@ public final class FileChooserController {
 
     /** Handles the activity result for {@link #REQUEST_CODE}; returns whether it belonged to us. */
     public boolean handleResult(int requestCode, int resultCode, Intent data, WebView activeView) {
-        if (requestCode != REQUEST_CODE) return false;
+        if (requestCode != this.requestCode) return false;
         if (callback == null) return true;
         Uri[] result = null;
         try {

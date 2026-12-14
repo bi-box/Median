@@ -54,6 +54,8 @@ import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
+import com.xinyv.median.filedialog.FileChooserController;
+
 /**
  * Isolated-process private browser for Android 9+. Its WebView profile never shares the normal
  * cookie/database directory and is erased when the task closes.
@@ -61,7 +63,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 public final class PrivateActivity extends Activity {
     private static final String TAG = "PrivateActivity";
 
-    private static final int FILE_CHOOSER_REQUEST = 501;
     private static final String HOME = "https://median-private.invalid/";
     private static final long INITIAL_NAVIGATION_ACK_MS = 450L;
     private static final byte[] EMPTY = new byte[0];
@@ -94,9 +95,7 @@ public final class PrivateActivity extends Activity {
     private String pendingInput;
     private String pendingEngine = "google";
     private Object predictiveBackCallback;
-    private ValueCallback<Uri[]> fileChooserCallback;
-    private WebView fileChooserView;
-    private String fileChooserDocumentUrl = "";
+    private FileChooserController fileChooser;
     private boolean edgeNavigationEnabled;
 
     @Override protected void onCreate(Bundle state) {
@@ -428,7 +427,7 @@ public final class PrivateActivity extends Activity {
             }
             @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
                 if (activityDestroyed || view != webView) return;
-                if (fileChooserCallback != null && fileChooserView == view) finishFileChooser(null);
+                if (fileChooser != null && view == webView) fileChooser.onPageStarted(view);
                 startedPageUrl = navigationDocumentUrl(url);
                 if (InternalNavigationPolicy.shouldClearHomeTrust(isHome(url), url)) trustedHome = false;
                 pageHost = host(url);
@@ -485,16 +484,7 @@ public final class PrivateActivity extends Activity {
             }
             @Override public void onPermissionRequest(android.webkit.PermissionRequest request) { if (request != null) request.deny(); }
             @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
-                finishFileChooser(null);
-                fileChooserCallback = callback;
-                fileChooserView = view;
-                fileChooserDocumentUrl = navigationDocumentUrl(view == null ? null : view.getUrl());
-                try { startActivityForResult(params.createIntent(), FILE_CHOOSER_REQUEST); return true; }
-                catch (Exception e) {
-                    finishFileChooser(null);
-                    Toast.makeText(PrivateActivity.this, getString(R.string.private_toast_file_picker_unavailable), Toast.LENGTH_SHORT).show();
-                    return true;
-                }
+                return fileChooser().onShowFileChooser(webView, view, callback, params);
             }
         });
         target.setDownloadListener(new android.webkit.DownloadListener() {
@@ -680,28 +670,31 @@ public final class PrivateActivity extends Activity {
 
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
-        if (requestCode == FILE_CHOOSER_REQUEST && fileChooserCallback != null) {
-            Uri[] result = null;
-            try { result = WebChromeClient.FileChooserParams.parseResult(resultCode, data); }
-            catch (RuntimeException ignored) {
-                if (BuildConfig.DEBUG) Log.w(TAG, "解析文件选择结果失败", ignored);
-            }
-            WebView chooserView = fileChooserView;
-            String current = chooserView == null ? null : chooserView.getUrl();
-            if (chooserView == null || chooserView != webView || activityDestroyed ||
-                    !fileChooserDocumentUrl.equals(navigationDocumentUrl(current))) result = null;
-            finishFileChooser(result);
-        }
+        if (fileChooser != null) fileChooser.handleResult(requestCode, resultCode, data, webView);
     }
 
-    private void finishFileChooser(Uri[] result) {
-        ValueCallback<Uri[]> callback = fileChooserCallback;
-        fileChooserCallback = null;
-        fileChooserView = null;
-        fileChooserDocumentUrl = "";
-        if (callback != null) try { callback.onReceiveValue(result); } catch (RuntimeException ignored) {
-            if (BuildConfig.DEBUG) Log.w(TAG, "回传文件选择结果失败", ignored);
+    private FileChooserController fileChooser() {
+        if (fileChooser == null) {
+            fileChooser = new FileChooserController(new FileChooserController.Host() {
+                @Override public void startFileChooser(Intent intent, int requestCode) {
+                    startActivityForResult(intent, requestCode);
+                }
+
+                @Override public String navigationDocumentUrl(String url) {
+                    return PrivateActivity.navigationDocumentUrl(url);
+                }
+
+                @Override public void showNoFilePicker() {
+                    Toast.makeText(PrivateActivity.this,
+                            getString(R.string.private_toast_file_picker_unavailable), Toast.LENGTH_SHORT).show();
+                }
+
+                @Override public boolean isActivityDestroyed() {
+                    return activityDestroyed;
+                }
+            }, 501, false);
         }
+        return fileChooser;
     }
 
     private void handlePrivateBack() {
@@ -772,7 +765,7 @@ public final class PrivateActivity extends Activity {
         handler.removeCallbacksAndMessages(null);
         if (startupExecutor != null) startupExecutor.shutdownNow();
         startupExecutor = null;
-        finishFileChooser(null);
+        if (fileChooser != null) fileChooser.finish(null);
         if (webView != null) {
             WebView closing = webView;
             webView = null;

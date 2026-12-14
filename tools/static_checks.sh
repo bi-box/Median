@@ -937,7 +937,13 @@ assert 'initiating.sourceHost' in request and 'initiating.protectionEnabled && a
 assert 'adBlock.shouldBlock(requestUri, ruleHost, accept, mainFrame)' in request, 'Request rules must use the retained initiating host and actual main-frame flag'
 assert 'source.getUrl(' not in request and 'source.evaluateJavascript(' not in request, 'Request-thread fallback must use cached state without calling WebView UI methods'
 assert 'gestureGuard.shouldBlockNavigation(' in request and 'adBlock.isExplicitlyAllowed(requestUri, ruleHost, "text/html", true)' in request, 'Main-frame requests missing override callbacks must apply touch protection and document exceptions'
-assert text.count('target.reload();') == 1 and text.count('target.goBack();') == 1 and text.count('target.goForward();') == 1, 'Native reload/history must clear pending main-frame source context through their wrappers'
+assert text.count('target.reload();') == 1 and text.count('target.goForward();') == 1, 'Native reload/forward must clear pending main-frame source context through their wrappers'
+back_start = text.index('private void goBackHistorySteps(')
+back_end = text.index('private boolean goBackToPreviousDocument(', back_start)
+back_handler = text[back_start:back_end]
+assert 'clearMainFrameNavigation(target);' in back_handler and 'prepareHistoryConnectionHints(target, -steps);' in back_handler and 'target.goBackOrForward(-steps);' in back_handler, 'Back history steps must reset main-frame navigation and preconnect hints'
+assert 'goBackHistorySteps(target, 1);' in text[text.index('private void goBackWebView('):back_start], 'Back tap must use the guarded history wrapper'
+assert 'goBackHistorySteps(target, steps);' in text[text.index('private boolean goBackToPreviousDocument('):text.index('private int errorPageBackSteps(', back_start)], 'Error-page back must use the guarded history wrapper'
 assert 'watchInitialNetworkNavigation(target, url);' in text and '.acknowledge(url)' in text, 'First network navigation must have progress-qualified recovery'
 page_start = text[text.index('public void onPageStarted(WebView view, String url'):text.index('public void onPageCommitVisible(WebView view, String url')]
 assert page_start.index('gestureGuard.hasRecentDrag(') < page_start.index('gestureGuard.onNavigationAccepted(') < page_start.index('gestureGuard.onPageStarted(') < page_start.index('rememberNavigationSourceDocument(view, url)'), 'A verified drag must survive providers starting POST before the request callback'

@@ -46,7 +46,7 @@ app/src/main/java/com/xinyv/median/HomeImageStore.java:123  # 保留：finally �
 app/src/main/java/com/xinyv/median/HomeImageStore.java:139  # 保留：finally 里 input.close()，方向值已取出或已在上一个 catch 记日志，关闭失败无可诊断价值
 
 # FileChooserController.java
-app/src/main/java/com/xinyv/median/filedialog/FileChooserController.java:46  # 保留：非当前 WebView 发来的文件选择回调直接回传 null 释放；该视图已脱离，回调失败无副作用
+app/src/main/java/com/xinyv/median/filedialog/FileChooserController.java:54  # 保留：非当前 WebView 发来的文件选择回调直接回传 null 释放；该视图已脱离，回调失败无副作用
 
 # MainActivity.java
 app/src/main/java/com/xinyv/median/MainActivity.java:2539  # 保留：Activity 销毁时反注册 API33 预测返回回调；重复反注册或回调已失效都无副作用
@@ -84,11 +84,11 @@ app/src/main/java/com/xinyv/median/PasswordVault.java:221  # TODO: 加日志
 app/src/main/java/com/xinyv/median/PasswordVault.java:238  # 保留：worker 线程优先级提示，失败不影响加解密结果
 
 # PrivateActivity.java
-app/src/main/java/com/xinyv/median/PrivateActivity.java:202  # 保留：WebView 初始化已失败（creationError 已上报用户），此处 destroy 半成品引擎属清理，失败无可诊断价值
-app/src/main/java/com/xinyv/median/PrivateActivity.java:739  # 保留：unregisterOnBackInvokedCallback 解绑预测性返回回调，失败说明注册本就没生效，已置 null
-app/src/main/java/com/xinyv/median/PrivateActivity.java:750  # 保留：onPause 里 webView.onPause() 是生命周期转发，引擎已销毁时抛错属预期
-app/src/main/java/com/xinyv/median/PrivateActivity.java:760  # 保留：onResume 里 webView.onResume() 生命周期转发，同上
-app/src/main/java/com/xinyv/median/PrivateActivity.java:779  # 保留：onDestroy 里 stopLoading/onPause/clearHistory/clearCache 是销毁序列，引擎已死时失败属预期，后续 setWebChromeClient(null) 继续
+app/src/main/java/com/xinyv/median/PrivateActivity.java:201  # 保留：WebView 初始化已失败（creationError 已上报用户），此处 destroy 半成品引擎属清理，失败无可诊断价值
+app/src/main/java/com/xinyv/median/PrivateActivity.java:732  # 保留：unregisterOnBackInvokedCallback 解绑预测性返回回调，失败说明注册本就没生效，已置 null
+app/src/main/java/com/xinyv/median/PrivateActivity.java:743  # 保留：onPause 里 webView.onPause() 是生命周期转发，引擎已销毁时抛错属预期
+app/src/main/java/com/xinyv/median/PrivateActivity.java:753  # 保留：onResume 里 webView.onResume() 生命周期转发，同上
+app/src/main/java/com/xinyv/median/PrivateActivity.java:772  # 保留：onDestroy 里 stopLoading/onPause/clearHistory/clearCache 是销毁序列，引擎已死时失败属预期，后续 setWebChromeClient(null) 继续
 
 # RendererWatchdog.java
 app/src/main/java/com/xinyv/median/RendererWatchdog.java:43  # 保留：detach 用 setWebViewRenderProcessClient(null) 解绑，失败说明客户端已被系统回收，无需处理
