@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """apk_size_baseline.json 的唯一合法重算入口（r7 批 1 裁定 §4）。
 
-先干净重建（gradlew clean assembleDebug 或 bash .pi/plans/median-fe-r1/infra/build.sh apk），
+先干净重建（bash ./gradlew clean assembleDebug），
 再跑本工具：
   python3 tools/apk_size_baseline.py                  # 只打印当前分项（不写）
   python3 tools/apk_size_baseline.py --write          # 重算并写回 apk_size_baseline.json

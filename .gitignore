@@ -10,4 +10,3 @@ gradle.local.properties
 *.apk
 *.aab
 *.idsig
-.pi/

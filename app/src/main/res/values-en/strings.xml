@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- Median English strings. Source of truth: res/values/strings.xml (Chinese).
      Keys are copied verbatim and in the same order; positional placeholders
-     (%n$x) keep their count, type and order. Generate/verify with
-     .pi/plans/median-fe-r1/infra/check_en_keys.py + check_en_placeholders.py. -->
+     (%n$x) keep their count, type and order. Keep this file in sync with
+     res/values/strings.xml. -->
 <resources>
     <string name="app_name">Median Browser</string>
     <string name="chrome_a11y_address_bar">Address bar</string>

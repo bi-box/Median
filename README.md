@@ -10,8 +10,8 @@
 广告过滤 · 本地密码库 · 用户脚本 · 离线阅读</p>
 
 <p>
-  <a href="https://github.com/xiaquwan1001/Median/releases/tag/v2.9.1">
-    <img src="https://img.shields.io/badge/Download-APK%202.9.1-2F6FEB?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="下载 Android APK 2.9.1">
+  <a href="https://github.com/bi-box/Median/releases">
+    <img src="https://img.shields.io/badge/Download-APK-2F6FEB?style=for-the-badge&amp;logo=android&amp;logoColor=white" alt="下载 Android APK">
   </a>
 </p>
 
@@ -31,7 +31,7 @@
  
 </p>
 
-<sub><a href="#本-fork-的改动">本 fork 的改动</a> &nbsp;·&nbsp; <a href="#设计哲学">设计哲学</a> &nbsp;·&nbsp; <a href="#核心功能">核心功能</a> &nbsp;·&nbsp; <a href="#界面预览">界面预览</a> &nbsp;·&nbsp; <a href="#立即安装">立即安装</a> &nbsp;·&nbsp; <a href="#隐私与安全">隐私与安全</a> &nbsp;·&nbsp; <a href="#常见问题">常见问题</a> &nbsp;·&nbsp; <a href="#开发者">开发者</a></sub>
+<sub><a href="#近期更新">近期更新</a> &nbsp;·&nbsp; <a href="#设计哲学">设计哲学</a> &nbsp;·&nbsp; <a href="#核心功能">核心功能</a> &nbsp;·&nbsp; <a href="#界面预览">界面预览</a> &nbsp;·&nbsp; <a href="#立即安装">立即安装</a> &nbsp;·&nbsp; <a href="#隐私与安全">隐私与安全</a> &nbsp;·&nbsp; <a href="#常见问题">常见问题</a> &nbsp;·&nbsp; <a href="#开发者">开发者</a></sub>
 
 </div>
 
@@ -41,20 +41,9 @@
 
 Median 用设备自带的 **Android System WebView** 渲染网页，因此应用本身可以保持得很小；广告过滤、密码管理、用户脚本、下载与离线阅读都在应用内完成，不必再装插件。书签、历史、密码等数据默认留在本机，备份文件由你自己保管。
 
-## 本 fork 的改动
+## 近期更新
 
-这个仓库（`xiaquwan1001/Median`）是上游 [bi-box/Median](https://github.com/bi-box/Median) 的 fork。上游提交全部保留在历史里，本 fork 只做**追加**，版本号从 2.5.0 开始逐版推进（目前 2.9.1）。修到什么程度、发布哪个版本，都以这里的 [Releases](https://github.com/xiaquwan1001/Median/releases) 为准（安装包一律由本仓库自行构建、自行签名，2.5.0 起同一把钥匙）。体验中发现的上游缺陷只提 issue/PR 给上游，不直接改上游仓库。
-
-差异的可核口径（一条命令）：
-
-```bash
-git remote add upstream https://github.com/bi-box/Median.git 2>/dev/null
-git fetch upstream main 2>/dev/null
-# 本 fork 相对上游多出来的提交（逐版摘要见 CHANGELOG.md）
-git log --oneline --no-merges upstream/main..main
-```
-
-这些改动集中在六个方向（每一条都能在 `CHANGELOG.md` 里按版本查到原文）：
+2.5.0 – 2.9.1 的改动集中在六个方向（每一条都能在 `CHANGELOG.md` 里按版本查到原文）：
 
 | 方向 | 改了什么 |
 |---|---|
@@ -64,8 +53,6 @@ git log --oneline --no-merges upstream/main..main
 | 主题与无障碍 | 三态主题跟随系统、深色弹窗与下载中心调色板统一；字体放大真正生效（WebView `textZoom` 跟随系统）；`reduceMotion` 下零动画；chrome 触摸目标 48 dp、焦点环与无障碍角色补齐 |
 | 首页与隐私 | 主页脚本注入转义、外观面板值直选与撤销；书签图标持久缓存，冷启不再退回占位字母；favicon 双上限 + LRU 淘汰并纳入「清除数据」 |
 | 工程与判据 | 构建脚本执行位修正（干净 clone 上 `./gradlew` / `./tools/*.sh` 不再 permission denied）；版本号单源、发版产物名固定；CI 去掉已失效的 `android-actions/setup-android` 依赖；静态检查与自测带「改坏必红」的阴性控制（判据自身也要被证明有判别力） |
-
-给上游的缺陷报告：<https://github.com/bi-box/Median/issues/54>（切回前台被重置成启动目的地）。
 
 ## 设计哲学
 
@@ -167,7 +154,7 @@ git log --oneline --no-merges upstream/main..main
 ## 立即安装
 
 <p>
-  <a href="https://github.com/xiaquwan1001/Median/releases/tag/v2.9.1"><strong>⬇ 下载 Median Browser 2.9.1（单 APK）</strong></a>
+  <a href="https://github.com/bi-box/Median/releases"><strong>⬇ 前往 Releases 下载 Median Browser（单 APK）</strong></a>
 </p>
 
 1. 下载 `MedianBrowser-2.9.1.apk`。
@@ -181,7 +168,7 @@ git log --oneline --no-merges upstream/main..main
 | 包名 | `com.xinyv.median.compat` |
 | 最低系统 | Android 8.0（API 26）；隐私窗口需 Android 9.0（API 28） |
 | 网页引擎 | 设备提供的 Android System WebView |
-| 升级 | 与 2.5.0 – 2.9.0 的发布包同签名，可覆盖安装；从官方 2.4.0 升级需先卸载（签名不同，会清应用数据） |
+| 升级 | 与既有官方发布包同签名，可覆盖安装；升级前建议先用浏览器内备份功能导出重要数据 |
 
 > [!IMPORTANT]
 > 网页兼容性与安全补丁取决于设备的 System WebView，建议保持系统和 WebView 更新。从旧版升级前，先用浏览器内的备份功能导出重要数据。
@@ -316,7 +303,7 @@ git log --oneline --no-merges upstream/main..main
 
 **macOS / Linux**
 
-JDK 17（实测基线 `openjdk 17.0.2`）。仓库里的 `gradlew` 是自研 bootstrap 脚本，干净 clone 上不保证有执行位，因此**一律用 `bash` 前缀调用**，不要依赖 `./gradlew`：
+JDK 17（实测基线 `openjdk 17.0.2`）。仓库里的 `gradlew` 是自研 bootstrap 脚本，用 `bash` 前缀调用可避免不同文件系统上的执行位差异：
 
 ```bash
 bash ./gradlew lintRelease testReleaseUnitTest assembleRelease
@@ -324,13 +311,7 @@ bash ./gradlew lintRelease testReleaseUnitTest assembleRelease
 
 需要跑完整门禁时用 `bash tools/verify.sh`（内含静态检查 + debug/release 全量任务）。
 
-Release 附件只上传 `MedianBrowser-2.9.1.apk`，SHA-256：
-
-```text
-662d4f68c6267680bb890116abedc8582509418988a252f23a1d336e1c899d75  MedianBrowser-2.9.1.apk
-```
-
-（AAB 与 R8 mapping 的 SHA-256 见 Release 附件里的 `SHA256SUMS.txt`。）
+Release 附件上传 `MedianBrowser-2.9.1.apk`；APK、AAB 与 R8 mapping 的 SHA-256 以 Release 附件里的 `SHA256SUMS.txt` 为准。
 
 ### 项目文档
 

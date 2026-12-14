@@ -55,13 +55,13 @@ python3 tools/check_apk_size.py --baseline tools/apk_size_baseline.json
 **strings.xml 增减后必须重算基线**，唯一合法入口：
 
 ```bash
-bash ./gradlew --no-daemon clean assembleDebug      # 或 bash .pi/plans/median-fe-r1/infra/build.sh apk
+bash ./gradlew --no-daemon clean assembleDebug
 python3 tools/apk_size_baseline.py --write          # 重算三个分项 + strings_count + chars 并写回
 ```
 
 收口 commit 惯例：`chore(gate): 重算 APK 体积分项基线`。基线来源与判定式全文见 `tools/apk_size_baseline.json` 的 `_comment`。
 
-**成因**：AGP 增量打包（zipflinger 复用旧 APK 做 in-place 更新）在令 dex 重写/重排的序列下（中段注释增删、class 增删、asset 增删、强制 dex 重合并），把被替换的大 dex 旧字节留成 free zone 且未回收，于是文件里多出 ~544 KB 空洞。**粘性**：把源码还原再增量构建不会自愈。取证见 `.pi/plans/median-fe-r1/findings/r5-G19-forensics.md`（含勘误：早期「未复现」是旧检测器漏了 `inner_gap` 口径）。
+**成因**：AGP 增量打包（zipflinger 复用旧 APK 做 in-place 更新）在令 dex 重写/重排的序列下（中段注释增删、class 增删、asset 增删、强制 dex 重合并），把被替换的大 dex 旧字节留成 free zone 且未回收，于是文件里多出 ~544 KB 空洞。**粘性**：把源码还原再增量构建不会自愈。
 
 **自愈配方**（清三处中间件后不 clean 重建一次）：
 
@@ -80,6 +80,6 @@ python3 tools/check_apk_trailing.py app/build/outputs/apk/debug/app-debug.apk
 
 ## 台账与报告的行号口径（P2-4）
 
-**一律用「提交后行号」**：报告/提交信息里引的 `File.java:NNN` 必须能在该改动**提交后的 HEAD** 上直接对上（不是改前、不是工作树中间态、也不是 `git diff` 的新侧行号）。行号会随后续提交偏移，重引时以当时的 HEAD 为准，并在同一改动里把**行号台账**（如 `tools/emptycatch_allowlist.txt`）用 `python3 .pi/plans/median-fe-r1/infra/resync_emptycatch.py --write` 就地重算，别手改数字。
+**一律用「提交后行号」**：报告/提交信息里引的 `File.java:NNN` 必须能在该改动**提交后的 HEAD** 上直接对上（不是改前、不是工作树中间态、也不是 `git diff` 的新侧行号）。行号会随后续提交偏移，重引时以当时的 HEAD 为准，并在同一改动里把**行号台账**（如 `tools/emptycatch_allowlist.txt`）就地重算，别手改数字。
 
 引漂移量时同样只写实测值：提交信息里若写「台账行号 +N 行」，N 必须是提交后 `git show --stat` 的净增行数，不能是中间估算。
