@@ -319,17 +319,20 @@ public final class MainActivity extends Activity implements Runnable {
         }
     };
     private View customView;
-    private View activeOverlay;
-    private View activeOverlayPanel;
-    private boolean activeOverlaySheet;
-    private boolean overlayDismissInProgress;
-    // The close animation of the overlay being removed. Back during that window finishes the
-    // close immediately instead of being dropped (C-06).
-    private View overlayDismissingView;
-    private View overlayDismissingPanel;
-    private Runnable overlayDismissCompletion;
-    private Runnable activeOverlayBackAction;
-    private Runnable activeOverlayDismissAction;
+    // Overlay state and lifecycle live in OverlayController. This host bridge keeps only the
+    // MainActivity-owned views and the page-specific hooks that the controller must call.
+    private final OverlayController overlays = new OverlayController(new OverlayController.Host() {
+        @Override public FrameLayout overlayRoot() { return rootFrame; }
+        @Override public FrameLayout browserChrome() { return browserChrome; }
+        @Override public WebView activeWebView() { return webView; }
+        @Override public boolean reduceMotion() { return MainActivity.this.reduceMotion(); }
+        @Override public boolean activityDestroyed() { return activityDestroyed; }
+        @Override public void themeSheetTree(View panel) { MainActivity.this.themeSheetTree(panel); }
+        @Override public void beforeOverlayDismiss(View overlay) { bookmarkPageRememberScroll(overlay); }
+        @Override public void cancelViewAnimationIfRunning(View view) {
+            MainActivity.cancelViewAnimationIfRunning(view);
+        }
+    });
     private Object predictiveBackCallback;
     private HomeCustomizationController homeCustomizationController;
     private WebPermissionController webPermissions;
@@ -1662,7 +1665,7 @@ public final class MainActivity extends Activity implements Runnable {
     public boolean dispatchKeyEvent(KeyEvent event) {
         if (event.getKeyCode() == KeyEvent.KEYCODE_TAB && event.getAction() == KeyEvent.ACTION_DOWN
                 && chromeFocusRing != null && chromeFocusRing.length > 0
-                && activeOverlay == null) {
+                && !overlays.isShowing()) {
             View focused = getCurrentFocus();
             // Two cases the platform cannot solve here: (1) inside the ring the default
             // traversal stalls on the last chrome stop instead of wrapping, and (2) the WebView
@@ -1734,15 +1737,15 @@ public final class MainActivity extends Activity implements Runnable {
             float offset = immersiveGestureOffset;
             immersiveGestureActive = false;
             if (wasActive) {
-                boolean eligible = immersivePageLayout && activeOverlay == null && customView == null &&
+                boolean eligible = immersivePageLayout && !overlays.isShowing() && customView == null &&
                         !isInPictureInPictureMode();
                 if (action == MotionEvent.ACTION_UP && eligible) settleImmersiveChrome(offset >= .5f, true);
                 else resetImmersiveChromeVisual(startHidden);
             }
-            if (!immersivePageLayout || activeOverlay != null || customView != null ||
+            if (!immersivePageLayout || overlays.isShowing() || customView != null ||
                     isInPictureInPictureMode()) return;
         }
-        if (!immersivePageLayout || activeOverlay != null || customView != null ||
+        if (!immersivePageLayout || overlays.isShowing() || customView != null ||
                 isInPictureInPictureMode()) return;
         if (action == MotionEvent.ACTION_DOWN) {
             immersiveGestureActive = true;
@@ -2059,7 +2062,7 @@ public final class MainActivity extends Activity implements Runnable {
                         float maximum = panel.getHeight() > 0 ? panel.getHeight() : dp(480);
                         float translation = Math.max(0f, Math.min(maximum, downPanelTranslation + dy));
                         panel.setTranslationY(translation);
-                        if (overlay != null && overlay == activeOverlay) {
+                        if (overlays.isActive(overlay)) {
                             float progress = maximum <= 0f ? 0f : Math.min(1f, translation / maximum);
                             overlay.setAlpha(Math.max(.35f, 1f - .65f * progress));
                         }
@@ -2074,9 +2077,9 @@ public final class MainActivity extends Activity implements Runnable {
                     boolean quickDismiss = dy >= dp(24) && dy * 1000f / elapsed >= dp(820);
                     boolean close = dragging && (dy >= dismissDistance || quickDismiss) &&
                             dy > Math.abs(dx) * 1.05f;
-                    if (close && panel == activeOverlayPanel) dismissOverlay();
+                    if (close && overlays.isActivePanel(panel)) overlays.dismiss();
                     else if (dragging) {
-                        if (overlay != null && overlay == activeOverlay) {
+                        if (overlays.isActive(overlay)) {
                             overlay.animate().alpha(1f).setDuration(reduceMotion() ? 70L : 130L).start();
                         }
                         panel.animate().translationY(0f).setDuration(reduceMotion() ? 80L : 150L).start();
@@ -2086,7 +2089,7 @@ public final class MainActivity extends Activity implements Runnable {
                     return true;
                 }
                 if (action == MotionEvent.ACTION_CANCEL) {
-                    if (dragging && overlay != null && overlay == activeOverlay) {
+                    if (dragging && overlays.isActive(overlay)) {
                         overlay.animate().alpha(1f).setDuration(reduceMotion() ? 60L : 110L).start();
                     }
                     if (dragging)
@@ -2113,7 +2116,7 @@ public final class MainActivity extends Activity implements Runnable {
     private void showActionSheet(String title, String subtitle, String[] items, int[] icons,
                                  int[] rowKinds, String[] sectionHeaders, final Runnable backAction,
                                  final Runnable dismissAction, final SheetHandler handler) {
-        dismissOverlayForNavigation();
+        overlays.dismissForNavigation();
         // A second-level surface covers the suggestion strip, so the rows must not stay tappable
         // behind it (A-12).
         hideAddressSuggestions();
@@ -2127,7 +2130,7 @@ public final class MainActivity extends Activity implements Runnable {
         // nameless button that dismisses on activation, i.e. an accidental close (E-13).
         overlay.setContentDescription(getString(R.string.chrome_a11y_close_panel));
         overlay.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dismissOverlay(); }
+            @Override public void onClick(View v) { overlays.dismiss(); }
         });
 
         LinearLayout panel = new LinearLayout(this);
@@ -2163,7 +2166,7 @@ public final class MainActivity extends Activity implements Runnable {
             back.setTintColor(sheetText);
             header.addView(back, new LinearLayout.LayoutParams(dp(Theme.SHEET_HEADER_BUTTON_DP), dp(Theme.SHEET_HEADER_BUTTON_DP)));
             back.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { navigateOverlayBack(); }
+                @Override public void onClick(View v) { overlays.navigateBack(); }
             });
         }
         LinearLayout titles = new LinearLayout(this);
@@ -2195,15 +2198,15 @@ public final class MainActivity extends Activity implements Runnable {
 
         ScrollView scroll = new SheetScrollView(this, panel, new SheetScrollView.Host() {
             @Override public void onSheetDragMove(float fraction) {
-                if (overlay == activeOverlay) overlay.setAlpha(Math.max(.35f, 1f - .65f * fraction));
+                if (overlays.isActive(overlay)) overlay.setAlpha(Math.max(.35f, 1f - .65f * fraction));
             }
 
             @Override public void onSheetDragSettle(boolean dismiss) {
-                if (overlay == activeOverlay) {
+                if (overlays.isActive(overlay)) {
                     overlay.animate().alpha(1f).setDuration(reduceMotion() ? 70L : 130L).start();
                 }
-                if (dismiss) dismissOverlay();
-                else if (panel == activeOverlayPanel) {
+                if (dismiss) overlays.dismiss();
+                else if (overlays.isActivePanel(panel)) {
                     panel.animate().translationY(0f).setDuration(reduceMotion() ? 80L : 150L).start();
                 }
             }
@@ -2360,7 +2363,7 @@ public final class MainActivity extends Activity implements Runnable {
                 if (!noteRow && !disabledRow) {
                     row.setOnClickListener(new View.OnClickListener() {
                         @Override public void onClick(View v) {
-                            dismissOverlayForNavigation();
+                            overlays.dismissForNavigation();
                             handler.onItem(index);
                         }
                     });
@@ -2391,46 +2394,23 @@ public final class MainActivity extends Activity implements Runnable {
         FrameLayout.LayoutParams panelParams = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, panelHeight, Gravity.BOTTOM);
         panelParams.setMargins(dp(6), safeTop, dp(6), dp(6) + safeBottom);
         overlay.addView(panel, panelParams);
-        rootFrame.addView(overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setBackgroundAccessibilityHidden(true);
-        activeOverlay = overlay;
-        activeOverlayPanel = panel;
-        activeOverlaySheet = true;
-        activeOverlayBackAction = backAction;
-        activeOverlayDismissAction = dismissAction;
-        overlayDismissInProgress = false;
         // Repaint the fully-built hierarchy so no platform drawable from a previous theme
-        // survives a live night-mode switch.
-        themeSheetTree(panel);
-        Motion.showSheet(overlay, panel, reduceMotion());
+        // survives a live night-mode switch (OverlayController.showSheet).
+        overlays.showSheet(overlay, panel, backAction, dismissAction);
         close.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dismissOverlay(); }
+            @Override public void onClick(View v) { overlays.dismiss(); }
         });
-    }
-
-    /**
-     * A modal overlay owns the screen: the chrome and page behind it must leave the accessibility
-     * focus order, otherwise TalkBack walks into content the user cannot see (E-13).
-     */
-    private void setBackgroundAccessibilityHidden(boolean hidden) {
-        if (browserChrome == null) return;
-        int mode = hidden ? View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                : View.IMPORTANT_FOR_ACCESSIBILITY_AUTO;
-        browserChrome.setImportantForAccessibility(mode);
-        // WebView hosts its own virtual accessibility tree (Chromium), which keeps exposing
-        // page nodes even when an ancestor is hidden; the WebView itself has to be told.
-        if (webView != null) webView.setImportantForAccessibility(mode);
     }
 
     /**
      * Drops the bookmark list page's live refresh hook and records where the list sat, so the next
      * build of the same folder resumes at the same row instead of jumping to the top.
      */
-    private void bookmarkPageRememberScroll() {
+    private void bookmarkPageRememberScroll(View closingOverlay) {
         BookmarkPageState state = bookmarkPageState;
         if (state == null || state.refresh == null) return;
         // Another overlay on top means the page itself is still mounted and keeps its state.
-        if (state.overlay != null && state.overlay != activeOverlay) return;
+        if (state.overlay != null && state.overlay != closingOverlay) return;
         if (state.list != null) {
             state.scrollPosition = state.list.getFirstVisiblePosition();
             View first = state.list.getChildAt(0);
@@ -2440,80 +2420,6 @@ public final class MainActivity extends Activity implements Runnable {
         state.overlay = null;
         state.list = null;
         state.refresh = null;
-    }
-
-    private void dismissOverlay() {
-        if (activeOverlay == null) return;
-        bookmarkPageRememberScroll();
-        final View removing = activeOverlay;
-        final View panel = activeOverlayPanel;
-        final boolean sheet = activeOverlaySheet;
-        final Runnable dismissAction = activeOverlayDismissAction;
-        setBackgroundAccessibilityHidden(false);
-        activeOverlay = null;
-        activeOverlayPanel = null;
-        activeOverlayBackAction = null;
-        activeOverlayDismissAction = null;
-        activeOverlaySheet = false;
-        overlayDismissInProgress = true;
-        final Runnable completion = new Runnable() {
-            @Override public void run() {
-                // Both the animation end action and a back press during the animation land here.
-                if (overlayDismissingView != removing) return;
-                overlayDismissingView = null;
-                overlayDismissingPanel = null;
-                overlayDismissCompletion = null;
-                if (removing.getParent() instanceof ViewGroup) ((ViewGroup) removing.getParent()).removeView(removing);
-                overlayDismissInProgress = false;
-                if (!activityDestroyed && dismissAction != null) dismissAction.run();
-            }
-        };
-        overlayDismissingView = removing;
-        overlayDismissingPanel = panel;
-        overlayDismissCompletion = completion;
-        Motion.hideOverlay(removing, panel, sheet, reduceMotion(), completion);
-    }
-
-    /**
-     * C-06: the close animation takes ~120 ms; a second back press inside it used to be swallowed.
-     * Finish the close now (the animation never completes on its own after being cancelled), so
-     * the next press is answered. The key itself must not fall through to the navigation chain.
-     */
-    private void finishOverlayDismissNow() {
-        View removing = overlayDismissingView;
-        if (removing != null) cancelViewAnimationIfRunning(removing);
-        if (overlayDismissingPanel != null) cancelViewAnimationIfRunning(overlayDismissingPanel);
-        Runnable completion = overlayDismissCompletion;
-        if (completion != null) completion.run();
-        overlayDismissInProgress = false;
-    }
-
-    private void dismissOverlayForNavigation() {
-        if (activeOverlay == null) return;
-        bookmarkPageRememberScroll();
-        View removing = activeOverlay;
-        View panel = activeOverlayPanel;
-        setBackgroundAccessibilityHidden(false);
-        activeOverlay = null;
-        activeOverlayPanel = null;
-        activeOverlayBackAction = null;
-        activeOverlayDismissAction = null;
-        activeOverlaySheet = false;
-        overlayDismissInProgress = false;
-        cancelViewAnimationIfRunning(removing);
-        cancelViewAnimationIfRunning(panel);
-        if (removing.getParent() instanceof ViewGroup) ((ViewGroup) removing.getParent()).removeView(removing);
-    }
-
-    private void navigateOverlayBack() {
-        if (activeOverlay == null) return;
-        Runnable action = activeOverlayBackAction;
-        if (action == null) {
-            dismissOverlay();
-            return;
-        }
-        dismissOverlayForNavigation();
-        action.run();
     }
 
     private void registerPredictiveBack() {
@@ -5157,7 +5063,7 @@ public final class MainActivity extends Activity implements Runnable {
             toast(getString(R.string.chrome_toast_ad_block_site_off));
             return;
         }
-        dismissOverlayForNavigation();
+        overlays.dismissForNavigation();
         final WebView source = webView;
         final AdPickerSession session = new AdPickerSession(source.getUrl());
         adPickerSessions.put(source, session);
@@ -5440,7 +5346,7 @@ public final class MainActivity extends Activity implements Runnable {
                     adBlockEnabled = !adBlockEnabled;
                     prefs.edit().putBoolean("adblock", adBlockEnabled).apply();
                     adBlockActiveByView.clear();
-                    dismissOverlayForNavigation();
+                    overlays.dismissForNavigation();
                     if (webView != null && isNetworkPage(currentPageUrl)) reloadWebView(webView);
                     showProtectionPanel(backAction);
                 } else if (which == 1 && host.length() > 0 && blockingActive) {
@@ -5449,7 +5355,7 @@ public final class MainActivity extends Activity implements Runnable {
                     siteExceptions = updated;
                     prefs.edit().putStringSet("site_exceptions", new HashSet<String>(updated)).apply();
                     adBlockActiveByView.clear();
-                    dismissOverlayForNavigation();
+                    overlays.dismissForNavigation();
                     if (webView != null && isNetworkPage(currentPageUrl)) reloadWebView(webView);
                     showProtectionPanel(backAction);
                 } else if (which == 1) {
@@ -5597,7 +5503,7 @@ public final class MainActivity extends Activity implements Runnable {
                 new Runnable() { @Override public void run() { showFilterCenter(); } }, new SheetHandler() {
             @Override public void onItem(int which) {
                 if (which == 0) {
-                    dismissOverlayForNavigation();
+                    overlays.dismissForNavigation();
                     services.filters().setEnabled(item.id, !item.enabled);
                     rebuildAdBlockRulesAsync(true);
                     showFilterCenter();
@@ -5732,7 +5638,7 @@ public final class MainActivity extends Activity implements Runnable {
                                    String[] sectionTitles, final Runnable backAction,
                                    final Runnable footerAction, String footerText, int footerIcon,
                                    final SheetHandler handler, String searchHint) {
-        dismissOverlayForNavigation();
+        overlays.dismissForNavigation();
         // Landscape turns the sheet's spare width into columns instead of a taller scroll area (C-08).
         if (isLandscape()) columns = 4;
         final int sheetSurface = nightMode ? DARK_SHEET : WHITE;
@@ -5744,7 +5650,7 @@ public final class MainActivity extends Activity implements Runnable {
         overlay.setClickable(true);
         overlay.setContentDescription(getString(R.string.chrome_a11y_close_panel));
         overlay.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { dismissOverlay(); }
+            @Override public void onClick(View view) { overlays.dismiss(); }
         });
 
         LinearLayout panel = new LinearLayout(this);
@@ -5778,7 +5684,7 @@ public final class MainActivity extends Activity implements Runnable {
             back.setTintColor(sheetText);
             header.addView(back, new LinearLayout.LayoutParams(dp(44), dp(48)));
             back.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View view) { navigateOverlayBack(); }
+                @Override public void onClick(View view) { overlays.navigateBack(); }
             });
         }
         LinearLayout titles = new LinearLayout(this);
@@ -5811,15 +5717,15 @@ public final class MainActivity extends Activity implements Runnable {
 
         ScrollView scroll = new SheetScrollView(this, panel, new SheetScrollView.Host() {
             @Override public void onSheetDragMove(float fraction) {
-                if (overlay == activeOverlay) overlay.setAlpha(Math.max(.35f, 1f - .65f * fraction));
+                if (overlays.isActive(overlay)) overlay.setAlpha(Math.max(.35f, 1f - .65f * fraction));
             }
 
             @Override public void onSheetDragSettle(boolean dismiss) {
-                if (overlay == activeOverlay) {
+                if (overlays.isActive(overlay)) {
                     overlay.animate().alpha(1f).setDuration(reduceMotion() ? 70L : 130L).start();
                 }
-                if (dismiss) dismissOverlay();
-                else if (panel == activeOverlayPanel) {
+                if (dismiss) overlays.dismiss();
+                else if (overlays.isActivePanel(panel)) {
                     panel.animate().translationY(0f).setDuration(reduceMotion() ? 80L : 150L).start();
                 }
             }
@@ -6020,7 +5926,7 @@ public final class MainActivity extends Activity implements Runnable {
             } else {
                 tile.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View view) {
-                        dismissOverlayForNavigation();
+                        overlays.dismissForNavigation();
                         handler.onItem(index);
                     }
                 });
@@ -6091,7 +5997,7 @@ public final class MainActivity extends Activity implements Runnable {
             panel.addView(footer, footerParams);
             footer.setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View view) {
-                    dismissOverlayForNavigation();
+                    overlays.dismissForNavigation();
                     footerAction.run();
                 }
             });
@@ -6135,19 +6041,9 @@ public final class MainActivity extends Activity implements Runnable {
                 }
             });
         }
-        rootFrame.addView(overlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setBackgroundAccessibilityHidden(true);
-        activeOverlay = overlay;
-        activeOverlayPanel = panel;
-        activeOverlaySheet = true;
-        activeOverlayBackAction = backAction;
-        activeOverlayDismissAction = null;
-        overlayDismissInProgress = false;
-        themeSheetTree(panel);
-        Motion.showSheet(overlay, panel, reduceMotion());
+        overlays.showSheet(overlay, panel, backAction, null);
         close.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { dismissOverlay(); }
+            @Override public void onClick(View view) { overlays.dismiss(); }
         });
     }
 
@@ -6316,14 +6212,14 @@ public final class MainActivity extends Activity implements Runnable {
         if (bookmarkFolders.folder(target) == null) target = BookmarkFolderStore.ROOT;
         final BookmarkPageState mounted = bookmarkPageState;
         if (mounted != null && mounted.refresh != null && mounted.overlay != null
-                && mounted.overlay == activeOverlay) {
+                && overlays.isActive(mounted.overlay)) {
             mounted.folderId = target;
             mounted.refresh.run();
             return;
         }
         // The sheet/dialog that called us is still on screen as the active overlay; drop it before
         // the page takes the screen (same order the history page uses).
-        dismissOverlayForNavigation();
+        overlays.dismissForNavigation();
         final BookmarkPageState previous = mounted;
         final boolean restore = previous != null && previous.folderId.equals(target);
         final BookmarkPageState state = new BookmarkPageState();
@@ -6490,7 +6386,7 @@ public final class MainActivity extends Activity implements Runnable {
                 });
                 more.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View view) {
-                        dismissOverlayForNavigation();
+                        overlays.dismissForNavigation();
                         showBookmarkFolderActions(folder);
                     }
                 });
@@ -6544,13 +6440,13 @@ public final class MainActivity extends Activity implements Runnable {
                 root.setContentDescription(item.title + "，" + hostOf(item.url));
                 root.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View view) {
-                        dismissOverlayForNavigation();
+                        overlays.dismissForNavigation();
                         loadInput(item.url);
                     }
                 });
                 more.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View view) {
-                        dismissOverlayForNavigation();
+                        overlays.dismissForNavigation();
                         showBookmarkActions(item, state.folderId);
                     }
                 });
@@ -6696,17 +6592,17 @@ public final class MainActivity extends Activity implements Runnable {
         });
         back.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
-                // The icon shares the hardware back chain (activeOverlayBackAction): search, then
-                // parent folder, then whatever opened the page. A separate dismissOverlay() branch
+                // The icon shares the hardware back chain (the overlay back action): search, then
+                // parent folder, then whatever opened the page. A separate open-dismiss branch
                 // made the arrow drop the whole page while its label promised "返回书签与历史".
-                navigateOverlayBack();
+                overlays.navigateBack();
             }
         });
         manage.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) { openBookmarkFolderMenu(state.folderId); }
         });
         close.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { dismissOverlay(); }
+            @Override public void onClick(View view) { overlays.dismiss(); }
         });
 
         state.overlay = overlay;
@@ -6721,15 +6617,9 @@ public final class MainActivity extends Activity implements Runnable {
             });
         }
 
-        rootFrame.addView(overlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setBackgroundAccessibilityHidden(true);
-        activeOverlay = overlay;
-        activeOverlayPanel = page;
-        activeOverlaySheet = false;
-        activeOverlayBackAction = new Runnable() {
+        overlays.showPage(overlay, page, new Runnable() {
             @Override public void run() {
-                // navigateOverlayBack already removed the overlay, so re-open the page in the target
+                // The controller already removed the overlay, so re-open the page in the target
                 // state: search first, then the parent folder, then whatever opened the page.
                 if (state.query.length() > 0) {
                     state.query = "";
@@ -6741,9 +6631,7 @@ public final class MainActivity extends Activity implements Runnable {
                     bookmarkFolderRootBackAction.run();
                 }
             }
-        };
-        activeOverlayDismissAction = null;
-        Motion.showPage(overlay, page, reduceMotion());
+        }, null);
     }
 
     /** Folder creation/settings/deletion for the bookmark page's current folder (one entry point). */
@@ -6767,7 +6655,7 @@ public final class MainActivity extends Activity implements Runnable {
             kinds[i] = kindList.get(i).intValue();
         }
         // The page keeps its scroll position across this round trip (bookmarkPageRememberScroll).
-        dismissOverlayForNavigation();
+        overlays.dismissForNavigation();
         showActionSheet(getString(R.string.menu_bookmarks_manage), bookmarkFolders.path(folderId), items, icons, kinds, null,
                 new Runnable() { @Override public void run() { showBookmarkFolder(folderId); } },
                 new SheetHandler() {
@@ -7066,7 +6954,7 @@ public final class MainActivity extends Activity implements Runnable {
                     bookmarkFolders.updateUrl(state.existing.url, normalized);
                     bookmarkFolders.setParentForUrl(normalized, state.folderId);
                 }
-                dismissOverlayForNavigation();
+                overlays.dismissForNavigation();
                 // D-03: the home shortcut bar caches its render, so the list must not be shown with
                 // a stale count behind it.
                 refreshHomeAfterLibraryChange();
@@ -7074,7 +6962,7 @@ public final class MainActivity extends Activity implements Runnable {
             }
         });
         cancel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { dismissOverlay(); }
+            @Override public void onClick(View view) { overlays.dismiss(); }
         });
         showFormSheet(state.existing == null ? getString(R.string.menu_bookmarks_new)
                         : getString(R.string.menu_bookmarks_edit),
@@ -7165,7 +7053,7 @@ public final class MainActivity extends Activity implements Runnable {
      */
     private void showFormSheet(String title, String subtitle, View content,
                                final Runnable backAction, final Runnable dismissAction) {
-        dismissOverlayForNavigation();
+        overlays.dismissForNavigation();
         // A form sheet covers the suggestion strip, so its rows must not stay tappable behind it.
         hideAddressSuggestions();
         final int sheetSurface = nightMode ? DARK_SHEET : WHITE;
@@ -7176,7 +7064,7 @@ public final class MainActivity extends Activity implements Runnable {
         overlay.setClickable(true);
         overlay.setContentDescription(getString(R.string.chrome_a11y_close_panel));
         overlay.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dismissOverlay(); }
+            @Override public void onClick(View v) { overlays.dismiss(); }
         });
 
         LinearLayout panel = new LinearLayout(this);
@@ -7209,7 +7097,7 @@ public final class MainActivity extends Activity implements Runnable {
             header.addView(back, new LinearLayout.LayoutParams(
                     dp(Theme.SHEET_HEADER_BUTTON_DP), dp(Theme.SHEET_HEADER_BUTTON_DP)));
             back.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { navigateOverlayBack(); }
+                @Override public void onClick(View v) { overlays.navigateBack(); }
             });
         }
         LinearLayout titles = new LinearLayout(this);
@@ -7250,19 +7138,9 @@ public final class MainActivity extends Activity implements Runnable {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.BOTTOM);
         panelParams.setMargins(dp(6), safeTop, dp(6), dp(6) + safeBottom);
         overlay.addView(panel, panelParams);
-        rootFrame.addView(overlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setBackgroundAccessibilityHidden(true);
-        activeOverlay = overlay;
-        activeOverlayPanel = panel;
-        activeOverlaySheet = true;
-        activeOverlayBackAction = backAction;
-        activeOverlayDismissAction = dismissAction;
-        overlayDismissInProgress = false;
-        themeSheetTree(panel);
-        Motion.showSheet(overlay, panel, reduceMotion());
+        overlays.showSheet(overlay, panel, backAction, dismissAction);
         close.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dismissOverlay(); }
+            @Override public void onClick(View v) { overlays.dismiss(); }
         });
     }
 
@@ -7323,13 +7201,13 @@ public final class MainActivity extends Activity implements Runnable {
                         ? bookmarkFolders.create(title, parentId, home.isChecked()) != null
                         : bookmarkFolders.update(existing.id, title, existing.parentId, home.isChecked());
                 if (!saved) { showFormError(error, getString(R.string.menu_bookmarks_folder_error_save_failed)); return; }
-                dismissOverlayForNavigation();
+                overlays.dismissForNavigation();
                 refreshHomeAfterLibraryChange();
                 showBookmarkFolder(parentId);
             }
         });
         cancel.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { dismissOverlay(); }
+            @Override public void onClick(View view) { overlays.dismiss(); }
         });
         showFormSheet(existing == null ? getString(R.string.menu_bookmarks_folder_new)
                         : getString(R.string.menu_bookmarks_folder_edit),
@@ -7434,7 +7312,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void showHistoryList(final String query) {
         if (dataStore == null) return;
-        dismissOverlayForNavigation();
+        overlays.dismissForNavigation();
         final int pageBackground = nightMode ? DARK_BACKGROUND : WHITE;
         final int cardBackground = nightMode ? DARK_CARD : WHITE;
         final int pageText = nightMode ? DARK_TEXT : TEXT;
@@ -7579,7 +7457,7 @@ public final class MainActivity extends Activity implements Runnable {
                 root.setContentDescription(item.title + "，" + hostOf(item.url));
                 root.setOnClickListener(new View.OnClickListener() {
                     @Override public void onClick(View view) {
-                        dismissOverlayForNavigation();
+                        overlays.dismissForNavigation();
                         loadInput(item.url);
                     }
                 });
@@ -7683,25 +7561,16 @@ public final class MainActivity extends Activity implements Runnable {
         final Runnable resumePage = new Runnable() {
             @Override public void run() {
                 if (activityDestroyed) return;
-                if (overlay.getParent() instanceof ViewGroup) ((ViewGroup) overlay.getParent()).removeView(overlay);
-                rootFrame.addView(overlay, new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-                setBackgroundAccessibilityHidden(true);
-                activeOverlay = overlay;
-                activeOverlayPanel = page;
-                activeOverlaySheet = false;
-                activeOverlayBackAction = new Runnable() {
+                overlays.resumePage(overlay, page, new Runnable() {
                     @Override public void run() { showBrowserLibrary(); }
-                };
-                activeOverlayDismissAction = null;
-                overlay.setAlpha(1f);
+                });
                 if (savedSearchFocus[0]) search.requestFocus();
                 if (savedScroll[0] >= 0) {
                     final int restorePosition = Math.min(savedScroll[0], Math.max(0, rows.size() - 1));
                     final int restoreTop = savedScroll[1];
                     list.post(new Runnable() {
                         @Override public void run() {
-                            if (activeOverlay == overlay) list.setSelectionFromTop(restorePosition, restoreTop);
+                            if (overlays.isActive(overlay)) list.setSelectionFromTop(restorePosition, restoreTop);
                         }
                     });
                 }
@@ -7785,10 +7654,10 @@ public final class MainActivity extends Activity implements Runnable {
             }
         });
         back.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { navigateOverlayBack(); }
+            @Override public void onClick(View view) { overlays.navigateBack(); }
         });
         close.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { dismissOverlay(); }
+            @Override public void onClick(View view) { overlays.dismiss(); }
         });
         clear.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
@@ -7797,17 +7666,9 @@ public final class MainActivity extends Activity implements Runnable {
             }
         });
 
-        rootFrame.addView(overlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setBackgroundAccessibilityHidden(true);
-        activeOverlay = overlay;
-        activeOverlayPanel = page;
-        activeOverlaySheet = false;
-        activeOverlayBackAction = new Runnable() {
+        overlays.showPage(overlay, page, new Runnable() {
             @Override public void run() { showBrowserLibrary(); }
-        };
-        activeOverlayDismissAction = null;
-        Motion.showPage(overlay, page, reduceMotion());
+        }, null);
     }
 
     /**
@@ -7992,7 +7853,7 @@ public final class MainActivity extends Activity implements Runnable {
                 }, new SheetHandler() {
             @Override public void onItem(int which) {
                 if (!host.equalsIgnoreCase(currentHost())) {
-                    dismissOverlayForNavigation();
+                    overlays.dismissForNavigation();
                     toast(getString(R.string.menu_site_page_changed));
                     return;
                 }
@@ -8063,7 +7924,7 @@ public final class MainActivity extends Activity implements Runnable {
                 }, new SheetHandler() {
                     @Override public void onItem(int which) {
                         if (!host.equalsIgnoreCase(currentHost())) {
-                            dismissOverlayForNavigation();
+                            overlays.dismissForNavigation();
                             toast(getString(R.string.menu_site_page_changed));
                             return;
                         }
@@ -8094,7 +7955,7 @@ public final class MainActivity extends Activity implements Runnable {
                 }, new SheetHandler() {
                     @Override public void onItem(int which) {
                         if (!host.equalsIgnoreCase(currentHost())) {
-                            dismissOverlayForNavigation();
+                            overlays.dismissForNavigation();
                             toast(getString(R.string.menu_site_page_changed));
                             return;
                         }
@@ -8122,7 +7983,7 @@ public final class MainActivity extends Activity implements Runnable {
                 }, new SheetHandler() {
                     @Override public void onItem(int which) {
                         if (!host.equalsIgnoreCase(currentHost())) {
-                            dismissOverlayForNavigation();
+                            overlays.dismissForNavigation();
                             toast(getString(R.string.menu_site_page_changed));
                             return;
                         }
@@ -8315,7 +8176,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void startQrScan() {
         if (!requireStartupReady()) return;
-        dismissOverlayForNavigation();
+        overlays.dismissForNavigation();
         showQrScannerPage();
     }
 
@@ -8861,7 +8722,7 @@ public final class MainActivity extends Activity implements Runnable {
      */
     private void showOfflinePages() {
         final List<OfflinePageStore.Entry> entries = services.offlinePages().getAll();
-        dismissOverlayForNavigation();
+        overlays.dismissForNavigation();
         final int pageBackground = nightMode ? DARK_BACKGROUND : WHITE;
         final int cardBackground = nightMode ? DARK_CARD : WHITE;
         final int pageText = nightMode ? DARK_TEXT : TEXT;
@@ -9032,31 +8893,23 @@ public final class MainActivity extends Activity implements Runnable {
         page.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         back.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { navigateOverlayBack(); }
+            @Override public void onClick(View view) { overlays.navigateBack(); }
         });
         close.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View view) { dismissOverlay(); }
+            @Override public void onClick(View view) { overlays.dismiss(); }
         });
         // "去保存网页" saves the page in front of the user when there is one to save; otherwise
         // it drops back to the home page, which is where saving starts from anyway.
         emptyAction.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View view) {
-                if (isNetworkPage(currentPageUrl)) { dismissOverlay(); saveOfflinePage(); }
-                else { dismissOverlay(); showHome(); }
+                if (isNetworkPage(currentPageUrl)) { overlays.dismiss(); saveOfflinePage(); }
+                else { overlays.dismiss(); showHome(); }
             }
         });
 
-        rootFrame.addView(overlay, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setBackgroundAccessibilityHidden(true);
-        activeOverlay = overlay;
-        activeOverlayPanel = page;
-        activeOverlaySheet = false;
-        activeOverlayBackAction = new Runnable() {
+        overlays.showPage(overlay, page, new Runnable() {
             @Override public void run() { showBrowserLibrary(); }
-        };
-        activeOverlayDismissAction = null;
-        Motion.showPage(overlay, page, reduceMotion());
+        }, null);
     }
 
     private void openOfflineEntry(final OfflinePageStore.Entry entry) {
@@ -10987,7 +10840,7 @@ public final class MainActivity extends Activity implements Runnable {
     private void showTabs() {
         if (!requireStartupReady()) return;
         saveCurrentTab();
-        dismissOverlayForNavigation();
+        overlays.dismissForNavigation();
         final int pageBackground = nightMode ? DARK_BACKGROUND : WHITE;
         final int cardBackground = nightMode ? DARK_CARD : WHITE;
         final int activeCard = nightMode ? 0xff203652 : 0xffe8f0fe;
@@ -11153,7 +11006,7 @@ public final class MainActivity extends Activity implements Runnable {
                     @Override public void onClick(View view) {
                         int currentPosition = tabs.indexOf(boundTab);
                         if (currentPosition < 0) return;
-                        dismissOverlay();
+                        overlays.dismiss();
                         switchTab(currentPosition);
                     }
                 });
@@ -11209,31 +11062,24 @@ public final class MainActivity extends Activity implements Runnable {
         list.setItemsCanFocus(false);
         page.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        rootFrame.addView(overlay, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        setBackgroundAccessibilityHidden(true);
-        activeOverlay = overlay;
-        activeOverlayPanel = page;
-        activeOverlaySheet = false;
-        activeOverlayBackAction = null;
-        activeOverlayDismissAction = null;
-        Motion.showPage(overlay, page, reduceMotion());
+        overlays.showPage(overlay, page, null, null);
         add.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dismissOverlay(); newTab(); }
+            @Override public void onClick(View v) { overlays.dismiss(); newTab(); }
         });
         closePage.setOnClickListener(new View.OnClickListener() {
-            @Override public void onClick(View v) { dismissOverlay(); }
+            @Override public void onClick(View v) { overlays.dismiss(); }
         });
     }
 
     private void closeTabAt(int index) {
         if (index < 0 || index >= tabs.size()) return;
         if (tabs.size() <= 1) {
-            dismissOverlay();
+            overlays.dismiss();
             resetOnlyTabToHome(true);
             return;
         }
         if (index == currentTabIndex) {
-            dismissOverlay();
+            overlays.dismiss();
             closeCurrentTab();
             return;
         }
@@ -13150,7 +12996,7 @@ public final class MainActivity extends Activity implements Runnable {
         applyThemeSignal();
         for (BrowserTab tab : tabs) if (tab.liveView != null) applyDarkMode(tab.liveView);
         applyChromeTheme();
-        refreshActiveSheetTheme();
+        overlays.refreshTheme();
     }
 
     private void applyThemeSignal() {
@@ -13274,10 +13120,6 @@ public final class MainActivity extends Activity implements Runnable {
                 new SheetHandler() {
             @Override public void onItem(int which) { handler.onChoice(which); }
         });
-    }
-
-    private void refreshActiveSheetTheme() {
-        if (activeOverlayPanel != null && activeOverlaySheet) themeSheetTree(activeOverlayPanel);
     }
 
     private void themeSheetTree(View view) {
@@ -14633,11 +14475,11 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void handleBrowserBack() {
-        if (overlayDismissInProgress) {
-            finishOverlayDismissNow();
+        if (overlays.isDismissing()) {
+            overlays.finishDismissNow();
             return;
-        } else if (activeOverlay != null) {
-            navigateOverlayBack();
+        } else if (overlays.isShowing()) {
+            overlays.navigateBack();
         } else if (findBar != null) {
             dismissFindBar();
         } else if (addressBar != null && addressBar.hasFocus()) {
@@ -14772,7 +14614,7 @@ public final class MainActivity extends Activity implements Runnable {
         applyThemeMode(ThemeMode.SYSTEM, false);
         // An open sheet was painted for the old palette; close it instead of leaving a
         // half-themed panel on screen. The user reopens it on the new palette.
-        if (activeOverlay != null) dismissOverlay();
+        if (overlays.isShowing()) overlays.dismiss();
     }
 
     @Override
@@ -14838,7 +14680,7 @@ public final class MainActivity extends Activity implements Runnable {
         if (!(clearDataOnExit && exitDataCleared)) persistSession();
         if (webPermissions != null) webPermissions.close();
         if (fileChooser != null) fileChooser.finish(null);
-        dismissOverlay();
+        overlays.dismiss();
         uiHandler.removeCallbacksAndMessages(null);
         if (startupExecutor != null) startupExecutor.shutdownNow();
         // Provider startup is process-wide. Do not interrupt its queued work on Activity teardown;

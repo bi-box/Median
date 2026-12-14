@@ -16,8 +16,7 @@ public final class MotionBehaviorSelfTest {
     private float immersiveGestureOffset;
     private boolean pictureInPicture;
     private boolean reduced;
-    private View activeOverlayPanel;
-    private int dismissed;
+    private final OverlayController overlays = new OverlayController();
     private int step = 8;
     private static int checks;
     private static final List<String> failures = new ArrayList<String>();
@@ -26,7 +25,16 @@ public final class MotionBehaviorSelfTest {
     private boolean reduceMotion() { return reduced; }
     private boolean isInPictureInPictureMode() { return pictureInPicture; }
     private int progressStep() { return step; }
-    private void dismissOverlay() { dismissed++; }
+
+    /** Minimal stand-in for the production controller's drag-time state queries. */
+    private static final class OverlayController {
+        View activeOverlay;
+        View activeOverlayPanel;
+        int dismissed;
+        boolean isActive(View view) { return view != null && view == activeOverlay; }
+        boolean isActivePanel(View view) { return view != null && view == activeOverlayPanel; }
+        void dismiss() { dismissed++; }
+    }
 
     /* @SHEET@ */
 
@@ -168,7 +176,7 @@ public final class MotionBehaviorSelfTest {
     private static void sheetFollowsScreenCoordinates() {
         MotionBehaviorSelfTest host = new MotionBehaviorSelfTest();
         View panel = new View(), target = child(panel);
-        host.activeOverlayPanel = panel;
+        host.overlays.activeOverlayPanel = panel;
         host.installSheetDrag(target, panel);
         check(target.event(MotionEvent.ACTION_DOWN, 100, 110, 0), "sheet owns its handle stream");
         for (int dy : new int[] { 24, 32, 40, 48, 56, 64 }) {
@@ -185,13 +193,13 @@ public final class MotionBehaviorSelfTest {
         check(panel.animator.running != null, "cancel settles an owned drag");
         panel.animator.running.finish();
         near(panel.translationY, 0, "cancel returns the sheet to its shown position");
-        check(host.dismissed == 0, "cancel cannot dismiss a sheet");
+        check(host.overlays.dismissed == 0, "cancel cannot dismiss a sheet");
     }
 
     private static void sheetInterruptsAnimation() {
         MotionBehaviorSelfTest host = new MotionBehaviorSelfTest();
         View panel = new View(), target = child(panel);
-        host.activeOverlayPanel = panel;
+        host.overlays.activeOverlayPanel = panel;
         host.installSheetDrag(target, panel);
         panel.animate().translationY(0).setDuration(150).start();
         Animation old = panel.animator.running;
@@ -203,7 +211,7 @@ public final class MotionBehaviorSelfTest {
         old.finish();
         near(panel.translationY, 36, "stale animation cannot overwrite the new drag");
         target.event(MotionEvent.ACTION_UP, 100, 146, 1000);
-        check(host.dismissed == 0, "short slow drag settles instead of dismissing");
+        check(host.overlays.dismissed == 0, "short slow drag settles instead of dismissing");
         check(panel.animator.running != null && panel.animator.running.duration == 150,
                 "slow release uses the configured settle animation");
         panel.animator.running.finish();
@@ -213,13 +221,13 @@ public final class MotionBehaviorSelfTest {
     private static void sheetPreservesIntentAndDismissal() {
         MotionBehaviorSelfTest host = new MotionBehaviorSelfTest();
         View panel = new View(), target = child(panel);
-        host.activeOverlayPanel = panel; host.installSheetDrag(target, panel);
+        host.overlays.activeOverlayPanel = panel; host.installSheetDrag(target, panel);
         target.event(MotionEvent.ACTION_DOWN, 100, 110, 0);
         target.event(MotionEvent.ACTION_MOVE, 130, 114, 10);
         target.event(MotionEvent.ACTION_MOVE, 130, 210, 20);
         near(panel.translationY, 0, "horizontal intent does not become sheet ownership mid-stream");
         target.event(MotionEvent.ACTION_UP, 130, 210, 30);
-        check(host.dismissed == 0, "horizontal gesture does not dismiss");
+        check(host.overlays.dismissed == 0, "horizontal gesture does not dismiss");
         target.event(MotionEvent.ACTION_DOWN, 100, 110, 100);
         target.event(MotionEvent.ACTION_MOVE, 100, 86, 120);
         near(panel.translationY, 0, "upward initial gesture is left alone");
@@ -227,12 +235,12 @@ public final class MotionBehaviorSelfTest {
         target.event(MotionEvent.ACTION_DOWN, 100, 110, 200);
         target.event(MotionEvent.ACTION_MOVE, 100, 230, 400);
         target.event(MotionEvent.ACTION_UP, 100, 230, 1000);
-        check(host.dismissed == 1, "deliberate drag beyond one-quarter height dismisses");
+        check(host.overlays.dismissed == 1, "deliberate drag beyond one-quarter height dismisses");
         panel.translationY = 0;
         target.event(MotionEvent.ACTION_DOWN, 100, 110, 1100);
         target.event(MotionEvent.ACTION_MOVE, 100, 140, 1110);
         target.event(MotionEvent.ACTION_UP, 100, 140, 1120);
-        check(host.dismissed == 2, "short quick downward fling retains dismissal behavior");
+        check(host.overlays.dismissed == 2, "short quick downward fling retains dismissal behavior");
     }
 
     private static void progressOldFadeCannotHideNewLoad() {

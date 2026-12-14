@@ -11,7 +11,8 @@ public final class ImmersiveBehaviorSelfTest {
     private final ProgressBar progressBar = new ProgressBar();
     private final View statusBarBackground = new View();
     private final View navigationBarBackground = new View();
-    private View activeOverlay, customView;
+    private View customView;
+    private final OverlayController overlays = new OverlayController();
     private boolean activityDestroyed, chromeHiddenByScroll;
     private boolean immersivePageLayout = true, immersiveScrollChrome = true;
     private boolean immersiveGestureActive, immersiveGestureDirectionLocked, immersiveGestureVertical;
@@ -34,6 +35,12 @@ public final class ImmersiveBehaviorSelfTest {
     private void setImmersiveSystemBars(boolean hidden) { systemBarsHidden = hidden; }
     private void updateChromeInsets() { updateSystemBarBackgrounds(); updatePageMargins(); }
     private void applyPageInsets() { updateChromeInsets(); }
+
+    /** Minimal stand-in for the production overlay query used by gesture cancellation. */
+    private static final class OverlayController {
+        boolean showing;
+        boolean isShowing() { return showing; }
+    }
 
     /* @IMMERSIVETOUCH@ */
     /* @HIDECHROME@ */
@@ -317,7 +324,7 @@ public final class ImmersiveBehaviorSelfTest {
 
         host.event(MotionEvent.ACTION_DOWN, 100, 400);
         host.event(MotionEvent.ACTION_MOVE, 100, 376);
-        host.activeOverlay = new View();
+        host.overlays.showing = true;
         host.event(MotionEvent.ACTION_CANCEL, 100, 376);
         host.idleFrames();
         check(!host.immersiveGestureActive, "overlay appearing before CANCEL does not retain gesture state");
