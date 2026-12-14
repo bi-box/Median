@@ -488,6 +488,8 @@ public final class MainActivity extends Activity implements Runnable {
     // static failure page. Remember the cause across the UI-thread handoff to recoverFromRendererLoss().
     private boolean qrRendererFailurePending;
     private boolean qrRendererFailureCrashed;
+    // A crash failure page must not auto-retry capture on every resume; a fresh menu entry clears it.
+    private boolean qrScannerCrashFailureShown;
     // WebView request callbacks run off the UI thread. Never call WebView methods there.
     private volatile String currentPageUrl = HOME_URL;
     private volatile String currentPageHost = "";
@@ -8498,6 +8500,7 @@ public final class MainActivity extends Activity implements Runnable {
     }
 
     private void showQrScannerPage() {
+        qrScannerCrashFailureShown = false;
         showQrScannerView(qrScannerBlockedReason());
     }
 
@@ -8709,6 +8712,7 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void resumeQrScannerIfNeeded() {
         if (webView == null || !isQrScannerUrl(webView.getUrl()) || !qrScannerViews.contains(webView)) return;
+        if (qrScannerCrashFailureShown) return;
         // The failure page (#53) deliberately has no capture code, so it also has no restart hook. Once the
         // blocking reason is gone (user granted CAMERA in system settings and came back), re-open the scanner
         // instead of silently staying on "camera permission is off".
@@ -12211,6 +12215,7 @@ public final class MainActivity extends Activity implements Runnable {
             showQrScannerView(scannerCrashed
                     ? getString(R.string.menu_qr_blocked_scanner_crashed)
                     : getString(R.string.menu_qr_blocked_scanner_recycled));
+            qrScannerCrashFailureShown = true;
             return;
         }
         if (isHomeUrl(reloadUrl)) showHome();
