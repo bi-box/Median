@@ -831,7 +831,7 @@ require_text 'WEBSETTINGSBOUNDARYINTERFACE-01' 'void setAlgorithmicDarkeningAllo
 pin_impl 'STYLES-01' '<style name="AppThemeDark"' app/src/main/res/values/styles.xml  # impl: res 样式命名，样式可重命名/迁移
 pin_impl 'STYLES-02' '<item name="android:isLightTheme">true</item>' app/src/main/res/values-v29/styles.xml  # impl: 纯样式：浅色主题标记
 pin_impl 'STYLES-03' '<item name="android:isLightTheme">false</item>' app/src/main/res/values-v29/styles.xml  # impl: 纯样式：深色主题标记
-pin_impl 'MAINACTIVITY-05' 'refreshActiveSheetTheme();' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部方法名与调用点
+pin_impl 'MAINACTIVITY-05' 'overlays.refreshTheme();' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 内部方法名与调用点
 require_text 'MAINACTIVITY-06' 'WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, false)' app/src/main/java/com/xinyv/median/MainActivity.java
 require_text 'MAINACTIVITY-07' 'source.evaluateJavascript(AdPickerScript.hide(selector, requirePickedIdentity), new ValueCallback<String>()' app/src/main/java/com/xinyv/median/MainActivity.java
 require_text 'MAINACTIVITY-08' 'uiHandler.postDelayed(vaultLock, VAULT_UNLOCK_WINDOW_MS)' app/src/main/java/com/xinyv/median/MainActivity.java
@@ -1043,8 +1043,12 @@ pin_impl 'MAINACTIVITY-27' 'private void startQrScan()' app/src/main/java/com/xi
 if rg -n 'int riskScore|String riskSummary|analyzeRisk|boolean quarantined|String disabledReason' app/src/main/java/com/xinyv/median; then
   fail "GUARD-13" 'Obsolete userscript risk scoring or quarantine code found.'
 fi
-pin_impl 'MAINACTIVITY-28' 'private void navigateOverlayBack()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
-pin_impl 'MAINACTIVITY-29' 'private void dismissOverlayForNavigation()' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 私有方法名
+pin_impl 'OVERLAYCONTROLLER-01' 'void navigateBack()' app/src/main/java/com/xinyv/median/OverlayController.java  # impl: 方法名
+pin_impl 'OVERLAYCONTROLLER-02' 'void dismissForNavigation()' app/src/main/java/com/xinyv/median/OverlayController.java  # impl: 方法名
+pin_impl 'OVERLAYCONTROLLER-03' 'if (dismissingView != removing) return;' app/src/main/java/com/xinyv/median/OverlayController.java  # impl: C-06 迟到的关闭动画不得移除新 overlay
+if rg -n 'activeOverlay|overlayDismissInProgress|overlayDismissingView|overlayDismissingPanel|overlayDismissCompletion|activeOverlayPanel|activeOverlaySheet|overlayDismissForNavigation|navigateOverlayBack' app/src/main/java/com/xinyv/median/MainActivity.java; then
+  fail "GUARD-38" 'Overlay state and lifecycle must stay in OverlayController.'
+fi
 pin_impl 'MAINACTIVITY-30' 'SHEET_ROW_TOGGLE_ON' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 纯样式：开关色常量名
 require_text 'BACKGROUNDEXECUTOR-01' 'new ArrayBlockingQueue<Runnable>' app/src/main/java/com/xinyv/median/BackgroundExecutor.java
 if rg -n 'CallerRunsPolicy|new LinkedBlockingQueue<Runnable>()' app/src/main/java/com/xinyv/median/MainActivity.java; then

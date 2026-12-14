@@ -55,7 +55,7 @@ function extractMethod(source, signature) {
 const mainSource = fs.readFileSync(mainPath, 'utf8');
 const motionSource = fs.readFileSync(motionPath, 'utf8');
 const methods = {
-  sheet: extractMethod(mainSource, 'private void installSheetDrag('),
+  sheet: extractMethod(mainSource, 'private void installSheetDrag(final View target, final View panel, final ScrollView scroll, final View overlay)'),
   progress: extractMethod(mainSource, 'private void scheduleProgressUpdate('),
   syncProgress: extractMethod(mainSource, 'private void syncChromeProgress('),
   cancelAnimation: extractMethod(mainSource, 'private static void cancelViewAnimationIfRunning('),
