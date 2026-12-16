@@ -11,6 +11,10 @@ public final class OmniboxInputSelfTest {
         search("999.1.1.1");
         search("user@example.com");
         search("ftp://example.com");
+        search("xxx的xx.x.x版本出现xxx错误怎么解决");
+        search("什么是vue.js");
+        search("版本v2.0.x问题");
+        search("某站的xx.x教程");
 
         address("https://example.com/a");
         address("HTTP://example.com");

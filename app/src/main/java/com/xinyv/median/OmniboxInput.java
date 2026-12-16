@@ -57,6 +57,12 @@ final class OmniboxInput {
     }
 
     private static boolean validDomain(String host) {
+        // A Chinese sentence with dots ("什么是vue.js", "xxx的xx.x.x版本出现xxx错误怎么解决")
+        // is a search query, not a hostname. A label mixing Han characters with ASCII
+        // letters/digits cannot be a real domain; pure-Han labels ("例子.中国") remain valid IDN.
+        for (String label : host.split("\\.", -1)) {
+            if (mixesHanAndAscii(label)) return false;
+        }
         final String ascii;
         try { ascii = IDN.toASCII(host, IDN.USE_STD3_ASCII_RULES).toLowerCase(Locale.US); }
         catch (IllegalArgumentException invalid) { return false; }
@@ -75,6 +81,21 @@ final class OmniboxInput {
         if (top.length() < 2) return false;
         for (int i = 0; i < top.length(); i++) if (!Character.isDigit(top.charAt(i))) return true;
         return false;
+    }
+
+    private static boolean mixesHanAndAscii(String label) {
+        boolean han = false, ascii = false;
+        for (int i = 0; i < label.length(); ) {
+            int codePoint = label.codePointAt(i);
+            i += Character.charCount(codePoint);
+            if (codePoint < 0x80) {
+                if ((codePoint >= 'a' && codePoint <= 'z') || (codePoint >= 'A' && codePoint <= 'Z') ||
+                        (codePoint >= '0' && codePoint <= '9')) ascii = true;
+            } else if (Character.UnicodeScript.of(codePoint) == Character.UnicodeScript.HAN) {
+                han = true;
+            }
+        }
+        return han && ascii;
     }
 
     private static boolean validIpv4(String host) {
