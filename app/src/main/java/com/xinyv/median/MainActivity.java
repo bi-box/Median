@@ -560,6 +560,18 @@ public final class MainActivity extends Activity implements Runnable {
     private boolean chromeUpdatePending;
     private boolean progressUpdatePending;
     private boolean hotTrimPending;
+    // A freshly created popup WebView has not started its transport navigation yet. Freezing
+    // the opener in that window destroys the WebContents still creating the popup and leaves
+    // the new tab stuck on about:blank (upstream #57).
+    private WebView pendingPopupView;
+    private final Runnable pendingPopupTimeout = new Runnable() {
+        @Override public void run() {
+            if (pendingPopupView == null) return;
+            pendingPopupView = null;
+            scheduleHotWebViewTrim();
+        }
+    };
+    private static final long POPUP_NAVIGATION_GRACE_MS = 2000L;
     private int pendingProgress = 100;
     private int renderedProgress = -1;
     private String renderedAddress;
@@ -2710,6 +2722,7 @@ public final class MainActivity extends Activity implements Runnable {
             @Override
             public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
                 super.onPageStarted(view, url, favicon);
+                markPopupNavigationStarted(view);
                 // A-05b: a restored error document arrives as a data: URL (see restoredErrorPageUrl),
                 // so recognise it before the "leaving the error page" bookkeeping below.
                 String restoredErrorUrl = restoredErrorPageUrl(view, url);
@@ -2844,6 +2857,7 @@ public final class MainActivity extends Activity implements Runnable {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
+                markPopupNavigationStarted(view);
                 retireMainFrameNavigation(view, url);
                 // History can restore the cached home document without onPageStarted. Its
                 // last started URL then still belongs to the page we just left; authenticate
@@ -3180,10 +3194,13 @@ public final class MainActivity extends Activity implements Runnable {
                 bindWebViewToTab(tab, popup);
                 tab.lastActiveAt = SystemClock.uptimeMillis();
                 tabs.add(tab);
+                pendingPopupView = popup;
                 WebView.WebViewTransport transport = (WebView.WebViewTransport) resultMsg.obj;
                 transport.setWebView(popup);
                 resultMsg.sendToTarget();
                 activateTab(tabs.size() - 1);
+                uiHandler.removeCallbacks(pendingPopupTimeout);
+                uiHandler.postDelayed(pendingPopupTimeout, POPUP_NAVIGATION_GRACE_MS);
                 return true;
             }
 
@@ -11481,6 +11498,14 @@ public final class MainActivity extends Activity implements Runnable {
         if (title != null && title.length() > 0) tab.title = title;
     }
 
+    /** Releases the deferred trim once the popup's first navigation is underway. */
+    private void markPopupNavigationStarted(WebView view) {
+        if (view == null || view != pendingPopupView) return;
+        pendingPopupView = null;
+        uiHandler.removeCallbacks(pendingPopupTimeout);
+        scheduleHotWebViewTrim();
+    }
+
     private void scheduleHotWebViewTrim() {
         if (hotTrimPending || webContainer == null) return;
         hotTrimPending = true;
@@ -11510,6 +11535,9 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void enforceHotWebViewLimit() {
         if (deviceProfile == null) return;
+        // Wait until a just-created popup has started loading; trimming its opener now would
+        // cancel the popup creation itself and leave the new tab blank.
+        if (pendingPopupView != null) return;
         int limit = deviceProfile.hotWebViewLimit(performanceMode);
         while (liveWebViewCount() > limit) {
             BrowserTab oldest = null;
@@ -11792,6 +11820,10 @@ public final class MainActivity extends Activity implements Runnable {
         adPickerSessions.remove(view);
         qrScannerViews.remove(view);
         renderedHomeKeys.remove(view);
+        if (view == pendingPopupView) {
+            pendingPopupView = null;
+            uiHandler.removeCallbacks(pendingPopupTimeout);
+        }
         try { view.stopLoading(); } catch (RuntimeException ignored) {}
         try { view.onPause(); } catch (RuntimeException ignored) {}
         view.setOnTouchListener(null);

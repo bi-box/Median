@@ -123,6 +123,7 @@ public final class HomeHistoryRegression extends CallbackBase {
     void updateTabForView(WebView view,String url,String title){}
     void requestChromeUpdate(){}
     void retireMainFrameNavigation(WebView view,String url){}
+    void markPopupNavigationStarted(WebView view){}
     String hostOf(String url){try{String host=URI.create(url).getHost();return host==null?"":host;}catch(Exception e){return "";}}
     boolean isNetworkPage(String url){return url!=null&&(url.startsWith("https://")||url.startsWith("http://"))&&!isHomeUrl(url);}
     boolean isInternalBrowserUrl(String url){return url!=null&&url.startsWith(HOME_URL);}
