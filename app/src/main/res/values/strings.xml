@@ -10,6 +10,7 @@
     <string name="chrome_a11y_shield_secure">连接安全，保护与脚本</string>
     <string name="chrome_a11y_tab_count">%1$d 个标签页</string>
     <string name="chrome_a11y_tabs_badge">%1$s，%2$s 个</string>
+    <string name="chrome_action_allow_always">始终允许</string>
     <string name="chrome_action_allow_once">仅此次允许</string>
     <string name="chrome_action_back">后退</string>
     <string name="chrome_action_back_one_level">返回上一级</string>
@@ -47,9 +48,9 @@
     <string name="chrome_find_next">下一个匹配</string>
     <string name="chrome_find_no_match">无匹配</string>
     <string name="chrome_find_previous">上一个匹配</string>
-    <string name="chrome_geo_permission_message">%1$s\n\nMedian 不会保留此授权；网站仍可能保存你提交的位置。</string>
+    <string name="chrome_geo_permission_message">%1$s\n\n「始终允许」会在站点设置里记住你的选择；「仅此次允许」授权会在页面关闭后失效。</string>
     <string name="chrome_geo_permission_title">允许网站获取位置？</string>
-    <string name="chrome_permission_message">%1$s\n\n只允许你正在使用并信任的网站。此次授权会在页面关闭后失效。</string>
+    <string name="chrome_permission_message">%1$s\n\n只允许你正在使用并信任的网站。「始终允许」会在站点设置里记住你的选择；「仅此次允许」授权会在页面关闭后失效。</string>
     <string name="chrome_permission_title">允许网站使用%1$s？</string>
     <string name="chrome_row_custom_rules">自定义拦截规则</string>
     <string name="chrome_row_filters">过滤器中心 · 已加载 %1$d 个订阅</string>
