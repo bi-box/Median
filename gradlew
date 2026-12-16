@@ -9,8 +9,8 @@ if command -v gradle >/dev/null 2>&1; then
   exec gradle "$@"
 fi
 
-VERSION=8.13
-EXPECTED_SHA256=20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78
+VERSION=9.9.4
+EXPECTED_SHA256=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b
 URL="https://services.gradle.org/distributions/gradle-${VERSION}-bin.zip"
 GRADLE_HOME_BASE=${GRADLE_USER_HOME:-"$HOME/.gradle"}
 BOOTSTRAP_DIR="$GRADLE_HOME_BASE/wrapper/median-bootstrap"

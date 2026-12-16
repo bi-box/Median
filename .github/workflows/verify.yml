@@ -23,7 +23,7 @@ jobs:
           python-version: '3.12'
       - uses: gradle/actions/setup-gradle@v5
         with:
-          gradle-version: '8.13'
+          gradle-version: '9.9.4'
       - name: Install static check dependency
         run: sudo apt-get update && sudo apt-get install -y ripgrep
       - name: Locate Android SDK
@@ -50,9 +50,9 @@ jobs:
       - name: Install Android SDK
         run: |
           # 与 android.yml/android-instrumentation.yml 保持同一段：不依赖 runner 预装；build-tools 版本必须等于 AGP 的默认值
-          # （AGP 8.10.1 → 35.0.0。app/build.gradle 不再声明 buildToolsVersion，升 AGP 时改这一行）
+          # （AGP 9.5.3 → 36.0.0。app/build.gradle 不再声明 buildToolsVersion，升 AGP 时改这一行）
           yes | sdkmanager --licenses >/dev/null || true
-          sdkmanager 'platforms;android-36' 'build-tools;35.0.0' 'platform-tools'
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'platform-tools'
       - name: Enable shell entry points
         run: chmod +x gradlew tools/*.sh tools/tests/*.sh
       - name: Static, lint, unit and packaging checks

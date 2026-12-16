@@ -9,7 +9,11 @@ final String medianVersionName = '2.9.1'
 android {
     namespace 'com.xinyv.median'
     compileSdk 36
-    // 不声明 build-tools 版本：交给 AGP 默认值（8.10.1 → 35.0.0）。
+    // AGP 9 内建 Kotlin 默认开启：纯 Java 工程也会被塞进 kotlin-stdlib 2.2.10，
+    // debug APK 从 ~805 KB 涨到 ~1.67 MB（dex_total +830 KB），过不了 G-19 体积门禁。
+    // 本仓无 .kt 源码、无 Kotlin 依赖，显式关掉；未来若要写 Kotlin 再删掉本行。
+    enableKotlin = false
+    // 不声明 build-tools 版本：交给 AGP 默认值（9.5.3 → 36.0.0）。
     // 硬编码会让「声明版本」与「AGP 实际校验版本」脱钩，升级 AGP 时容易漏改。
 
     defaultConfig {
