@@ -19,7 +19,7 @@ jobs:
           java-version: '17'
       - uses: gradle/actions/setup-gradle@v5
         with:
-          gradle-version: '8.13'
+          gradle-version: '9.9.4'
       - name: Verify tag and app version
         run: ./tools/verify_release_tag.sh "$GITHUB_REF_NAME"
       - name: Restore signing key

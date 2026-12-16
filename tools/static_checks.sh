@@ -989,7 +989,22 @@ require_regex 'MANIFEST-01' 'android:allowBackup="false"' app/src/main/AndroidMa
 require_regex 'MANIFEST-02' 'android:exported="false"' app/src/main/AndroidManifest.xml
 require_regex 'MANIFEST-03' 'android.permission.REQUEST_INSTALL_PACKAGES' app/src/main/AndroidManifest.xml
 require_text 'MANIFEST-04' 'android:authorities="${applicationId}.downloads"' app/src/main/AndroidManifest.xml
-require_regex 'GRADLEW-01' 'EXPECTED_SHA256=20f1b1176237254a6fc204d8434196fa11a4cfb387567519c61556e8710aed78' gradlew
+require_regex 'GRADLEW-01' 'EXPECTED_SHA256=b2e9488498a2495d12f499d55c9a16fc48b1961ef051d384e13276e333de9f9b' gradlew
+python3 - <<'PY'
+from pathlib import Path
+import re
+# PR #49 指出 Gradle 版本/SHA 写在 gradlew、gradlew.bat、wrapper properties 三处，升版本必然漏改一处。
+# 这里锁住单一事实：gradlew 的 VERSION/SHA256 必须与 wrapper properties、gradlew.bat 逐字一致。
+props = Path('gradle/wrapper/gradle-wrapper.properties').read_text(encoding='utf-8')
+sh = Path('gradlew').read_text(encoding='utf-8')
+bat = Path('gradlew.bat').read_text(encoding='utf-8')
+version = re.search(r'^VERSION=(\S+)$', sh, re.M).group(1)
+sha = re.search(r'^EXPECTED_SHA256=([0-9a-f]{64})$', sh, re.M).group(1)
+assert f'distributionUrl=https\\://services.gradle.org/distributions/gradle-{version}-bin.zip' in props, 'gradlew VERSION != wrapper distributionUrl'
+assert f'distributionSha256Sum={sha}' in props, 'gradlew EXPECTED_SHA256 != wrapper distributionSha256Sum'
+assert re.search(r'set "VERSION=(\S+)"', bat).group(1) == version, 'gradlew.bat VERSION != gradlew VERSION'
+assert re.search(r'set "EXPECTED_SHA256=([0-9a-f]{64})"', bat).group(1) == sha, 'gradlew.bat EXPECTED_SHA256 != gradlew EXPECTED_SHA256'
+PY
 require_text 'OFFLINECONTENTPROVIDER-01' 'BuildConfig.APPLICATION_ID + ".offline"' app/src/main/java/com/xinyv/median/OfflineContentProvider.java
 require_text 'MANIFEST-05' 'android:taskAffinity="${applicationId}.private"' app/src/main/AndroidManifest.xml
 require_text 'USERSCRIPTNETWORK-01' 'NetworkSecurity.isCredentialHeader(name)' app/src/main/java/com/xinyv/median/UserScriptNetwork.java

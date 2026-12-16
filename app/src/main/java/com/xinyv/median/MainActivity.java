@@ -14469,6 +14469,9 @@ public final class MainActivity extends Activity implements Runnable {
         }
     }
 
+    // API 33+ 的返回走 registerPredictiveBackApi33() 的 OnBackInvokedCallback；此处是旧系统回退。
+    // AGP 9 的 lint 不识别平台回调注册，按 lint 说明对该检查做局部抑制（非迁移到 AndroidX）。
+    @android.annotation.SuppressLint("GestureBackNavigation")
     @Override
     public void onBackPressed() {
         handleBrowserBack();

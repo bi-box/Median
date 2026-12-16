@@ -108,6 +108,7 @@ public final class DownloadCenterActivity extends Activity {
     // 多选态：长按任意一行进入，行点击切换选中，顶部操作条替换普通头部。选中集合只装屏幕上
     // 可见且被勾中的行 id（refreshData 会剪掉消失的行），确认后逐条走单条删除的同一条路径。
     private boolean selecting;
+    private Object predictiveBackCallback;
     private final Set<Long> selectedIds = new HashSet<Long>();
     private View normalHeader;
     private View selectionHeader;
@@ -135,6 +136,7 @@ public final class DownloadCenterActivity extends Activity {
         window.getDecorView().setSystemUiVisibility(flags);
         store = new DownloadStore(this);
         setContentView(buildUi());
+        registerPredictiveBack();
     }
 
     private void applyPalette() {
@@ -195,9 +197,48 @@ public final class DownloadCenterActivity extends Activity {
         super.onPause();
     }
 
+    @Override protected void onDestroy() {
+        unregisterPredictiveBack();
+        super.onDestroy();
+    }
+
+    private void registerPredictiveBack() {
+        if (Build.VERSION.SDK_INT < 33 || predictiveBackCallback != null) return;
+        registerPredictiveBackApi33();
+    }
+
+    @android.annotation.TargetApi(33)
+    private void registerPredictiveBackApi33() {
+        final android.window.OnBackInvokedCallback callback = new android.window.OnBackInvokedCallback() {
+            @Override public void onBackInvoked() { handleDownloadBack(); }
+        };
+        getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback);
+        predictiveBackCallback = callback;
+    }
+
+    private void unregisterPredictiveBack() {
+        if (Build.VERSION.SDK_INT < 33 || predictiveBackCallback == null) return;
+        try {
+            getOnBackInvokedDispatcher().unregisterOnBackInvokedCallback(
+                    (android.window.OnBackInvokedCallback) predictiveBackCallback);
+        } catch (RuntimeException ignored) {}
+        predictiveBackCallback = null;
+    }
+
     /** 多选态下返回键先退出多选（与顶部「取消」同一出口），再退一次才关页面。 */
+    // API 33+ 走 registerPredictiveBackApi33()；此处是旧系统回退（AGP 9 lint 不识别平台回调）。
+    @android.annotation.SuppressLint("GestureBackNavigation")
     @Override public void onBackPressed() {
+        handleDownloadBack();
+    }
+
+    private void handleDownloadBack() {
         if (selecting) { exitSelection(); return; }
+        if (Build.VERSION.SDK_INT >= 33) {
+            finishAfterTransition();
+            return;
+        }
         super.onBackPressed();
     }
 

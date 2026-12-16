@@ -733,6 +733,8 @@ public final class PrivateActivity extends Activity {
         predictiveBackCallback = null;
     }
 
+    // API 33+ 的返回走 registerPredictiveBackApi33() 的 OnBackInvokedCallback；此处是旧系统回退。
+    @android.annotation.SuppressLint("GestureBackNavigation")
     @Override public void onBackPressed() {
         handlePrivateBack();
     }
