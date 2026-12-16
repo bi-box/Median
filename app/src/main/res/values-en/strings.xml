@@ -12,6 +12,7 @@
     <string name="chrome_a11y_shield_secure">Secure connection, protection and scripts</string>
     <string name="chrome_a11y_tab_count">%1$d tabs</string>
     <string name="chrome_a11y_tabs_badge">%1$s, %2$s tabs</string>
+    <string name="chrome_action_allow_always">Always allow</string>
     <string name="chrome_action_allow_once">Allow once</string>
     <string name="chrome_action_back">Back</string>
     <string name="chrome_action_back_one_level">Go up one level</string>
@@ -49,9 +50,9 @@
     <string name="chrome_find_next">Next match</string>
     <string name="chrome_find_no_match">No matches</string>
     <string name="chrome_find_previous">Previous match</string>
-    <string name="chrome_geo_permission_message">%1$s\n\nMedian does not keep this permission; the site may still store the location you submit.</string>
+    <string name="chrome_geo_permission_message">%1$s\n\n“Always allow” remembers your choice in site settings; “Allow once” expires when the page closes.</string>
     <string name="chrome_geo_permission_title">Allow this site to use your location?</string>
-    <string name="chrome_permission_message">%1$s\n\nAllow only sites that you are using and trust. This permission expires when the page closes.</string>
+    <string name="chrome_permission_message">%1$s\n\nAllow only sites that you are using and trust. “Always allow” remembers your choice in site settings; “Allow once” expires when the page closes.</string>
     <string name="chrome_permission_title">Allow this site to use %1$s?</string>
     <string name="chrome_row_custom_rules">Custom blocking rules</string>
     <string name="chrome_row_filters">Filter center · %1$d subscriptions loaded</string>

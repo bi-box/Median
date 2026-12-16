@@ -74,6 +74,7 @@ final class WebPermissionController {
         }
         final ArrayList<String> webResources = new ArrayList<String>();
         final ArrayList<String> androidPermissions = new ArrayList<String>();
+        final ArrayList<Integer> siteShifts = new ArrayList<Integer>();
         StringBuilder names = new StringBuilder();
         boolean autoGrant = true;
         String originHost = request.getOrigin().getHost();
@@ -90,6 +91,9 @@ final class WebPermissionController {
                 if (camera == SiteSettingsStore.BLOCK) continue;
                 if (camera != SiteSettingsStore.ALLOW) autoGrant = false;
                 webResources.add(resource);
+                if (!siteShifts.contains(SiteSettingsStore.CAMERA)) {
+                    siteShifts.add(SiteSettingsStore.CAMERA);
+                }
                 if (!androidPermissions.contains(Manifest.permission.CAMERA)) {
                     androidPermissions.add(Manifest.permission.CAMERA);
                 }
@@ -100,6 +104,9 @@ final class WebPermissionController {
                 if (microphone == SiteSettingsStore.BLOCK) continue;
                 if (microphone != SiteSettingsStore.ALLOW) autoGrant = false;
                 webResources.add(resource);
+                if (!siteShifts.contains(SiteSettingsStore.MICROPHONE)) {
+                    siteShifts.add(SiteSettingsStore.MICROPHONE);
+                }
                 if (!androidPermissions.contains(Manifest.permission.RECORD_AUDIO)) {
                     androidPermissions.add(Manifest.permission.RECORD_AUDIO);
                 }
@@ -117,17 +124,33 @@ final class WebPermissionController {
             return;
         }
         RequestDenyDialog deny = new RequestDenyDialog(request, null);
+        final String siteHost = originHost;
+        final int[] shifts = new int[siteShifts.size()];
+        for (int i = 0; i < shifts.length; i++) shifts[i] = siteShifts.get(i);
         new AlertDialog.Builder(activity)
                 .setTitle(activity.getString(R.string.chrome_permission_title, names))
                 .setMessage(activity.getString(R.string.chrome_permission_message,
                         originHost == null ? activity.getString(R.string.chrome_value_current_site) : originHost))
-                .setPositiveButton(activity.getString(R.string.chrome_action_allow_once),
+                .setPositiveButton(activity.getString(R.string.chrome_action_allow_always),
+                        new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface dialog, int which) {
+                                for (int shift : shifts) persistSiteChoice(siteHost, shift, SiteSettingsStore.ALLOW);
+                                grantWebPermission(source, expectedOrigin, request, webResources, androidPermissions);
+                            }
+                        })
+                .setNeutralButton(activity.getString(R.string.chrome_action_allow_once),
                         new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface dialog, int which) {
                                 grantWebPermission(source, expectedOrigin, request, webResources, androidPermissions);
                             }
                         })
-                .setNegativeButton(activity.getString(R.string.chrome_action_block), deny)
+                .setNegativeButton(activity.getString(R.string.chrome_action_block),
+                        new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface dialog, int which) {
+                                for (int shift : shifts) persistSiteChoice(siteHost, shift, SiteSettingsStore.BLOCK);
+                                request.deny();
+                            }
+                        })
                 .setOnCancelListener(deny)
                 .show();
     }
@@ -168,6 +191,15 @@ final class WebPermissionController {
         }
     }
 
+    /** Remembers the user's choice so the same site is not prompted on every page load. */
+    private void persistSiteChoice(String hostName, int shift, int value) {
+        SiteSettingsStore store = host.siteSettingsStore();
+        if (store == null || hostName == null || hostName.length() == 0) return;
+        SiteSettingsStore.SiteSettings settings = store.forHost(hostName);
+        settings.set(shift, value);
+        store.save(hostName, settings);
+    }
+
     private void clearPendingWebPermission(boolean deny) {
         PermissionRequest pending = pendingPermissionRequest;
         pendingPermissionRequest = null;
@@ -205,17 +237,31 @@ final class WebPermissionController {
             return;
         }
         RequestDenyDialog deny = new RequestDenyDialog(callback, origin);
+        final String siteHost = hostName;
         new AlertDialog.Builder(activity)
                 .setTitle(activity.getString(R.string.chrome_geo_permission_title))
                 .setMessage(activity.getString(R.string.chrome_geo_permission_message,
                         hostName.length() == 0 ? activity.getString(R.string.chrome_value_current_site) : hostName))
-                .setPositiveButton(activity.getString(R.string.chrome_action_allow_once),
+                .setPositiveButton(activity.getString(R.string.chrome_action_allow_always),
                         new DialogInterface.OnClickListener() {
                             @Override public void onClick(DialogInterface dialog, int which) {
-                                grantGeolocation(source, hostName, origin, callback);
+                                persistSiteChoice(siteHost, SiteSettingsStore.LOCATION, SiteSettingsStore.ALLOW);
+                                grantGeolocation(source, siteHost, origin, callback);
                             }
                         })
-                .setNegativeButton(activity.getString(R.string.chrome_action_block), deny)
+                .setNeutralButton(activity.getString(R.string.chrome_action_allow_once),
+                        new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface dialog, int which) {
+                                grantGeolocation(source, siteHost, origin, callback);
+                            }
+                        })
+                .setNegativeButton(activity.getString(R.string.chrome_action_block),
+                        new DialogInterface.OnClickListener() {
+                            @Override public void onClick(DialogInterface dialog, int which) {
+                                persistSiteChoice(siteHost, SiteSettingsStore.LOCATION, SiteSettingsStore.BLOCK);
+                                callback.invoke(origin, false, false);
+                            }
+                        })
                 .setOnCancelListener(deny)
                 .show();
     }
