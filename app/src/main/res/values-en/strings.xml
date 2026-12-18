@@ -216,6 +216,7 @@
     <string name="downloads_notify_failed">Failed · %1$s</string>
     <string name="downloads_notify_progress">Downloading · %1$s · %2$s</string>
     <string name="downloads_policy_charging_only">Only while charging</string>
+    <string name="downloads_policy_engine_external">External downloader: %1$s</string>
     <string name="downloads_policy_engine_median">Median single-connection downloads</string>
     <string name="downloads_policy_mobile_allowed">Mobile data allowed</string>
     <string name="downloads_policy_roaming_allowed">Roaming allowed</string>
@@ -246,7 +247,12 @@
     <string name="downloads_reason_waiting_unmetered">Waiting for an unmetered network</string>
     <string name="downloads_reason_waiting_wifi">Waiting for Wi-Fi</string>
     <string name="downloads_reason_write_failed">Cannot write the file</string>
+    <string name="downloads_engine_builtin">Median built-in downloader</string>
+    <string name="downloads_engine_picker_subtitle">Choose where new downloads go; external downloaders receive only the link, never cookies or private-window data</string>
+    <string name="downloads_engine_picker_title">Download engine</string>
+    <string name="downloads_engine_selected">New downloads will go to: %1$s</string>
     <string name="downloads_settings_row_directory">Change download folder\nCurrent: %1$s</string>
+    <string name="downloads_settings_row_engine">Download engine\n%1$s</string>
     <string name="downloads_settings_row_open_center">Open the download center\nSame entry as the main menu</string>
     <string name="downloads_settings_row_policy">Download policy\n%1$s</string>
     <string name="downloads_settings_subtitle">Built-in downloader and file saving</string>
@@ -291,6 +297,7 @@
     <string name="downloads_toast_duplicate_paused">The same task is paused; resume it in the download center</string>
     <string name="downloads_toast_external_failed">Could not send the download link: %1$s</string>
     <string name="downloads_toast_external_gone">That external app is no longer available; choose a downloader again</string>
+    <string name="downloads_toast_external_sent">Sent to: %1$s</string>
     <string name="downloads_toast_file_deleted">File deleted</string>
     <string name="downloads_toast_file_missing">The file was moved, deleted or is not finished</string>
     <string name="downloads_toast_file_missing_removed">The file was already gone; the record was removed</string>

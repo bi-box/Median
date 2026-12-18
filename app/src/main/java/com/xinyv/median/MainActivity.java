@@ -138,6 +138,7 @@ public final class MainActivity extends Activity implements Runnable {
     private static final int HOME_LOGO_REQUEST = HomeCustomizationController.REQUEST_LOGO;
     private static final int QR_SCAN_REQUEST = 411;
     private static final int DOWNLOAD_DIRECTORY_REQUEST = 412;
+    private static final String PREF_DOWNLOAD_ENGINE = "download_engine_package";
     private static final String PREFS = "median_browser_v2";
     private static final String HOME_URL = "https://median.invalid/";
     private static final String QR_URL = "https://median.invalid/scan";
@@ -3323,6 +3324,7 @@ public final class MainActivity extends Activity implements Runnable {
             toast(getString(R.string.downloads_toast_http_only));
             return false;
         }
+        if (dispatchToExternalDownloader(url)) return true;
         Uri directory = DownloadDirectory.selectedTree(this);
         if (directory != null && !DownloadDirectory.hasWriteGrant(this, directory)) {
             toast(getString(R.string.downloads_directory_error_grant_expired));
@@ -9684,7 +9686,7 @@ public final class MainActivity extends Activity implements Runnable {
         else parts.add(getString(R.string.downloads_policy_mobile_allowed));
         if (prefs.getBoolean("download_allow_roaming", false)) parts.add(getString(R.string.downloads_policy_roaming_allowed));
         if (prefs.getBoolean("download_charging_only", false)) parts.add(getString(R.string.downloads_policy_charging_only));
-        parts.add(getString(R.string.downloads_policy_engine_median));
+        parts.add(downloadEngineLabel());
         StringBuilder out = new StringBuilder();
         for (int i = 0; i < parts.size(); i++) { if (i > 0) out.append(" · "); out.append(parts.get(i)); }
         return out.toString();
@@ -9694,18 +9696,77 @@ public final class MainActivity extends Activity implements Runnable {
         String[] items = new String[] {
                 getString(R.string.downloads_settings_row_directory, DownloadDirectory.label(this)),
                 getString(R.string.downloads_settings_row_policy, downloadPolicySummary()),
-                getString(R.string.downloads_settings_row_open_center) };
+                getString(R.string.downloads_settings_row_open_center),
+                getString(R.string.downloads_settings_row_engine, downloadEngineLabel()) };
         final Runnable returnHere = new Runnable() { @Override public void run() { showDownloadSettings(); } };
         showActionSheet(getString(R.string.settings_title_downloads),
                 getString(R.string.downloads_settings_subtitle), items,
-                new int[] { BrowserIconView.STORAGE, BrowserIconView.SETTINGS, BrowserIconView.STORAGE },
+                new int[] { BrowserIconView.STORAGE, BrowserIconView.SETTINGS, BrowserIconView.STORAGE, BrowserIconView.STORAGE },
                 null, null, this, new SheetHandler() {
                     @Override public void onItem(int which) {
                         if (which == 0) DownloadDirectory.showPickerDialog(MainActivity.this, DOWNLOAD_DIRECTORY_REQUEST, nightMode, returnHere);
                         else if (which == 1) showDownloadPolicy(returnHere);
-                        else showDownloadCenter();
+                        else if (which == 2) showDownloadCenter();
+                        else showDownloadEngineSettings(returnHere);
                     }
                 });
+    }
+
+    private String downloadEngineLabel() {
+        String packageName = prefs.getString(PREF_DOWNLOAD_ENGINE, "");
+        if (packageName == null || packageName.length() == 0) {
+            return getString(R.string.downloads_policy_engine_median);
+        }
+        return getString(R.string.downloads_policy_engine_external,
+                ExternalDownloadIntents.labelForPackage(this, packageName));
+    }
+
+    private void showDownloadEngineSettings(final Runnable returnAction) {
+        final ArrayList<ExternalDownloadIntents.Downloader> downloaders =
+                ExternalDownloadIntents.downloaders(this);
+        final ArrayList<String> labels = new ArrayList<String>();
+        final ArrayList<String> packages = new ArrayList<String>();
+        labels.add(getString(R.string.downloads_engine_builtin));
+        packages.add("");
+        for (ExternalDownloadIntents.Downloader downloader : downloaders) {
+            labels.add(downloader.label);
+            packages.add(downloader.packageName);
+        }
+        String[] rows = labels.toArray(new String[0]);
+        int[] icons = new int[rows.length];
+        for (int i = 0; i < icons.length; i++) icons[i] = BrowserIconView.STORAGE;
+        showActionSheet(getString(R.string.downloads_engine_picker_title),
+                getString(R.string.downloads_engine_picker_subtitle), rows, icons,
+                null, null, this, new SheetHandler() {
+                    @Override public void onItem(int which) {
+                        if (which < 0 || which >= packages.size()) return;
+                        prefs.edit().putString(PREF_DOWNLOAD_ENGINE, packages.get(which)).apply();
+                        toast(getString(R.string.downloads_engine_selected, labels.get(which)));
+                        if (returnAction != null) returnAction.run();
+                    }
+                });
+    }
+
+    /** Hands new downloads to the configured external app; false means keep using Median's engine. */
+    private boolean dispatchToExternalDownloader(String url) {
+        String packageName = prefs.getString(PREF_DOWNLOAD_ENGINE, "");
+        if (packageName == null || packageName.length() == 0) return false;
+        String label = ExternalDownloadIntents.labelForPackage(this, packageName);
+        Intent intent = ExternalDownloadIntents.intentForPackage(this, url, packageName);
+        if (intent == null) {
+            toast(getString(R.string.downloads_toast_external_gone));
+            return false;
+        }
+        try {
+            startActivity(intent);
+            toast(getString(R.string.downloads_toast_external_sent, label));
+            return true;
+        } catch (ActivityNotFoundException error) {
+            toast(getString(R.string.downloads_toast_external_gone));
+        } catch (RuntimeException error) {
+            toast(getString(R.string.downloads_toast_external_failed, safeMessage(error)));
+        }
+        return false;
     }
 
     private void showDownloadPolicy(final Runnable returnAction) {

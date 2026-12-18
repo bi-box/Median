@@ -77,4 +77,75 @@ final class ExternalDownloadIntents {
         }
         return labels;
     }
+
+    static final class Downloader {
+        final String packageName;
+        final String label;
+
+        Downloader(String packageName, String label) {
+            this.packageName = packageName;
+            this.label = label;
+        }
+    }
+
+    /**
+     * Apps offered as the persistent download engine. Prefer handlers for a typed HTTP VIEW
+     * (real download managers); only when none exist fall back to the broader share-target list.
+     */
+    static ArrayList<Downloader> downloaders(Context context) {
+        ArrayList<Downloader> result = new ArrayList<Downloader>();
+        Uri probe;
+        try {
+            probe = Uri.parse(NetworkSecurity.parseHttpUrl("https://example.invalid/").toString());
+        } catch (Exception ignored) {
+            return result;
+        }
+        ArrayList<Intent> handlers = new ArrayList<Intent>();
+        Set<String> components = new HashSet<String>();
+        Intent typedView = new Intent(Intent.ACTION_VIEW);
+        typedView.setDataAndType(probe, "application/octet-stream");
+        addHandlers(context, typedView, components, handlers);
+        if (handlers.isEmpty()) {
+            try {
+                handlers = candidates(context, probe.toString());
+            } catch (Exception ignored) {
+                return result;
+            }
+        }
+        Set<String> packages = new HashSet<String>();
+        for (Intent intent : handlers) {
+            ComponentName component = intent.getComponent();
+            if (component == null) continue;
+            String packageName = component.getPackageName();
+            if (!packages.add(packageName)) continue;
+            result.add(new Downloader(packageName, labelForPackage(context, packageName)));
+        }
+        return result;
+    }
+
+    static Intent intentForPackage(Context context, String url, String packageName) {
+        if (packageName == null || packageName.length() == 0) return null;
+        try {
+            for (Intent intent : candidates(context, url)) {
+                ComponentName component = intent.getComponent();
+                if (component != null && packageName.equals(component.getPackageName())) return intent;
+            }
+        } catch (Exception ignored) {
+            return null;
+        }
+        return null;
+    }
+
+    static String labelForPackage(Context context, String packageName) {
+        String fallback = packageName == null ? "" : packageName;
+        if (packageName == null || packageName.length() == 0) return fallback;
+        try {
+            CharSequence name = context.getPackageManager()
+                    .getApplicationInfo(packageName, 0).loadLabel(context.getPackageManager());
+            if (name != null && name.length() > 0) return name.toString();
+        } catch (Exception ignored) {
+            return fallback;
+        }
+        return fallback;
+    }
 }
