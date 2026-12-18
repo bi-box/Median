@@ -215,6 +215,7 @@
     <string name="downloads_notify_failed">失败 · %1$s</string>
     <string name="downloads_notify_progress">下载中 · %1$s · %2$s</string>
     <string name="downloads_policy_charging_only">仅充电时</string>
+    <string name="downloads_policy_engine_external">外部下载器：%1$s</string>
     <string name="downloads_policy_engine_median">Median 单连接下载</string>
     <string name="downloads_policy_mobile_allowed">允许移动网络</string>
     <string name="downloads_policy_roaming_allowed">允许漫游</string>
@@ -245,7 +246,12 @@
     <string name="downloads_reason_waiting_unmetered">等待非计费网络</string>
     <string name="downloads_reason_waiting_wifi">等待 Wi-Fi</string>
     <string name="downloads_reason_write_failed">无法写入文件</string>
+    <string name="downloads_engine_builtin">Median 内置下载器</string>
+    <string name="downloads_engine_picker_subtitle">选择新下载交给谁；外部下载器只接收链接，不接收 Cookie 与隐私数据</string>
+    <string name="downloads_engine_picker_title">下载引擎</string>
+    <string name="downloads_engine_selected">新下载将交给：%1$s</string>
     <string name="downloads_settings_row_directory">修改下载文件夹\n当前：%1$s</string>
+    <string name="downloads_settings_row_engine">下载引擎\n%1$s</string>
     <string name="downloads_settings_row_open_center">打开下载中心\n与主菜单入口相同</string>
     <string name="downloads_settings_row_policy">下载策略\n%1$s</string>
     <string name="downloads_settings_subtitle">内置下载器与文件保存</string>
@@ -290,6 +296,7 @@
     <string name="downloads_toast_duplicate_paused">相同任务已暂停，请在下载中心继续</string>
     <string name="downloads_toast_external_failed">无法发送下载链接：%1$s</string>
     <string name="downloads_toast_external_gone">此外部应用已不可用，请重新选择下载器</string>
+    <string name="downloads_toast_external_sent">已发送到：%1$s</string>
     <string name="downloads_toast_file_deleted">文件已删除</string>
     <string name="downloads_toast_file_missing">文件已移动、删除或尚未完成</string>
     <string name="downloads_toast_file_missing_removed">文件已不存在，记录已移除</string>
