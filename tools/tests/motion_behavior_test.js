@@ -66,6 +66,8 @@ const immersiveMethods = {
   hideChrome: extractMethod(mainSource, 'private void hideBrowserChrome('),
   showChrome: extractMethod(mainSource, 'private void showBrowserChrome('),
   settleChrome: extractMethod(mainSource, 'private void settleImmersiveChrome('),
+  finishSettle: extractMethod(mainSource, 'private void finishImmersiveChromeSettle('),
+  chromeSettledAt: extractMethod(mainSource, 'private boolean chromeSettledAt('),
   chromeOffset: extractMethod(mainSource, 'private float chromeOffsetFromViews('),
   cancelChrome: extractMethod(mainSource, 'private void cancelChromeAnimationsForGesture('),
   applyChrome: extractMethod(mainSource, 'private void applyChromeGestureOffset('),
@@ -73,6 +75,11 @@ const immersiveMethods = {
   cancelAnimation: methods.cancelAnimation,
   resetChrome: extractMethod(mainSource, 'private void resetImmersiveChromeVisual('),
   clamp: extractMethod(mainSource, 'private float clamp01('),
+  canUseOverlay: extractMethod(mainSource, 'private boolean canUseChromeOverlay('),
+  dockedTop: extractMethod(mainSource, 'private float dockedPageTop('),
+  topTravel: extractMethod(mainSource, 'private int chromeBarTopTravel('),
+  bottomTravel: extractMethod(mainSource, 'private int chromeBarBottomTravel('),
+  immersiveTravel: extractMethod(mainSource, 'private float immersiveChromeTravel('),
   updateLayout: extractMethod(mainSource, 'private void updateImmersivePageLayout('),
   pageMargins: extractMethod(mainSource, 'private void updatePageMargins('),
   systemBackgrounds: extractMethod(mainSource, 'private void updateSystemBarBackgrounds('),
@@ -169,8 +176,8 @@ if (immersivePassed && args.includes('--verify-mutations')) {
   });
   immersiveMutation('mutation-immersive-total-displacement', {
     immersiveTouch: replaceRequired(immersiveMethods.immersiveTouch,
-      'immersiveGestureOffset = clamp01(immersiveGestureOffset - deltaY / travel);',
-      'immersiveGestureOffset = clamp01(-dy / travel);')
+      'float next = clamp01(immersiveGestureOffset - deltaY / travel);',
+      'float next = clamp01(-dy / travel);')
   });
   immersiveMutation('mutation-immersive-target-offset-on-down', {
     chromeOffset: replaceRequired(immersiveMethods.chromeOffset,
@@ -179,11 +186,11 @@ if (immersivePassed && args.includes('--verify-mutations')) {
   });
   immersiveMutation('mutation-immersive-cancel-loses-progress', {
     resetChrome: replaceRequired(immersiveMethods.resetChrome,
-      'applyChromeGestureOffset(hidden ? 1f : 0f);',
-      'applyChromeGestureOffset(hidden ? 1f : 0f);\n        progressBar.setVisibility(View.GONE);')
+      'applyChromeGestureOffset(0f);',
+      'applyChromeGestureOffset(0f);\n            progressBar.setVisibility(View.GONE);')
   });
   immersiveMutation('mutation-immersive-show-early-return', {
-    showChrome: 'private void showBrowserChrome(boolean animate) { settleImmersiveChrome(false, false); }'
+    showChrome: 'private void showBrowserChrome(boolean animate) { settleImmersiveChrome(false); }'
   });
 }
 if (!passed || !immersivePassed) process.exitCode = 1;
