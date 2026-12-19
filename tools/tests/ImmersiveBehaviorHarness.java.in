@@ -16,7 +16,8 @@ public final class ImmersiveBehaviorSelfTest {
     private boolean activityDestroyed, chromeHiddenByScroll;
     private boolean immersivePageLayout = true, immersiveScrollChrome = true;
     private boolean immersiveGestureActive, immersiveGestureDirectionLocked, immersiveGestureVertical;
-    private boolean immersiveGestureStartHidden;
+    private boolean immersiveGestureStartHidden, immersiveGestureVisualChanged;
+    private boolean immersiveChromeOverlay, immersiveChromeSettling;
     private float immersiveGestureDownX, immersiveGestureDownY, immersiveGestureX, immersiveGestureY;
     private float immersiveGestureStartOffset, immersiveGestureOffset;
     private boolean keyboardVisible, pictureInPicture, reduced, systemBarsHidden;
@@ -48,12 +49,19 @@ public final class ImmersiveBehaviorSelfTest {
     /* @HIDECHROME@ */
     /* @SHOWCHROME@ */
     /* @SETTLECHROME@ */
+    /* @FINISHSETTLE@ */
+    /* @CHROMESETTLEDAT@ */
     /* @CHROMEOFFSET@ */
     /* @CANCELCHROME@ */
     /* @APPLYCHROME@ */
     /* @SYNCPROGRESS@ */
     /* @RESETCHROME@ */
     /* @CLAMP@ */
+    /* @CANUSEOVERLAY@ */
+    /* @DOCKEDTOP@ */
+    /* @TOPTRAVEL@ */
+    /* @BOTTOMTRAVEL@ */
+    /* @IMMERSIVETRAVEL@ */
     /* @UPDATELAYOUT@ */
     /* @PAGEMARGINS@ */
     /* @SYSTEMBACKGROUNDS@ */
@@ -79,8 +87,11 @@ public final class ImmersiveBehaviorSelfTest {
         static ViewConfiguration get(Object ignored) { return new ViewConfiguration(); }
         int getScaledTouchSlop() { return 8; }
     }
+    private static final class ViewGroup {
+        static class LayoutParams { }
+    }
     private static final class FrameLayout {
-        static final class LayoutParams { int topMargin, bottomMargin, height; }
+        static final class LayoutParams extends ViewGroup.LayoutParams { int topMargin, bottomMargin, height; }
     }
     private static class View {
         static final int VISIBLE = 0, INVISIBLE = 4, GONE = 8;
@@ -97,7 +108,7 @@ public final class ImmersiveBehaviorSelfTest {
         int getVisibility() { return visibility; }
         void setVisibility(int value) { visibility = value; }
         Object getContext() { return this; }
-        Object getLayoutParams() { return params; }
+        ViewGroup.LayoutParams getLayoutParams() { return params; }
         void setLayoutParams(Object value) { layoutWrites++; }
         void requestApplyInsets() { insetRequests++; }
         Animator animate() { return animator; }
@@ -162,19 +173,23 @@ public final class ImmersiveBehaviorSelfTest {
         observeImmersiveTouch(webView, new MotionEvent(action, x, y, 1));
     }
     private void finishAnimations() {
-        for (View view : new View[] { topBar, bottomBar, progressBar }) {
+        for (View view : new View[] { topBar, bottomBar, progressBar, webContainer,
+                statusBarBackground, navigationBarBackground }) {
             if (view.animator.running != null) view.animator.running.finish();
         }
     }
     private void idleFrames() {
         for (int i = 0; i < 12; i++) {
             rootFrame.frame(); webView.frame(); topBar.frame(); bottomBar.frame(); progressBar.frame();
+            webContainer.frame(); statusBarBackground.frame(); navigationBarBackground.frame();
             finishAnimations();
         }
     }
     private static ImmersiveBehaviorSelfTest shown() {
         ImmersiveBehaviorSelfTest host = new ImmersiveBehaviorSelfTest();
         host.progressBar.progress = 35;
+        host.topBar.params.topMargin = host.systemInsetTop;
+        host.bottomBar.params.bottomMargin = host.systemInsetBottom;
         host.updatePageMargins();
         return host;
     }
@@ -229,25 +244,35 @@ public final class ImmersiveBehaviorSelfTest {
         host.event(MotionEvent.ACTION_MOVE, 100, 376);
         float top = host.topBar.translationY, bottom = host.bottomBar.translationY;
         check(top < 0 && bottom > 0, "vertical movement begins hiding both bars");
+        check(host.webContainer.params.topMargin == 0 && host.webContainer.params.bottomMargin == 0,
+                "vertical drag turns the page into a full-screen overlay backdrop");
+        float offset = -top / host.chromeBarTopTravel();
+        near(host.webContainer.translationY, host.dockedPageTop() * (1 - offset),
+                "content translation tracks the moving chrome edge without a jump");
+        int writes = host.webContainer.layoutWrites;
         host.event(MotionEvent.ACTION_MOVE, 104, 375);
-        near(host.topBar.translationY, top - 1, "micro horizontal jitter preserves vertical lock");
-        near(host.bottomBar.translationY, bottom + 1, "bottom bar follows the same one-pixel move");
+        near(host.topBar.translationY, top, "sub-jitter move preserves the drag offset");
+        near(host.bottomBar.translationY, bottom, "bottom bar stays steady under sub-jitter");
+        host.event(MotionEvent.ACTION_MOVE, 104, 374);
+        near(host.topBar.translationY, top - 2, "two-pixel movement advances the vertical lock past jitter");
+        check(host.bottomBar.translationY > bottom, "bottom bar follows the same downward move");
         host.event(MotionEvent.ACTION_MOVE, 180, 374);
         near(host.topBar.translationY, top - 2, "direction remains locked after later horizontal travel");
-        check(host.webContainer.params.topMargin == 86 && host.webContainer.params.bottomMargin == 78,
-                "dragging bars keeps the WebView viewport stable");
+        check(host.webContainer.layoutWrites == writes, "later gesture frames never relayout the WebView");
     }
 
     private static void clampReversalIsImmediate() {
         ImmersiveBehaviorSelfTest host = shown();
         host.event(MotionEvent.ACTION_DOWN, 100, 400);
         host.event(MotionEvent.ACTION_MOVE, 100, 200);
-        near(host.topBar.translationY, -62, "large upward movement reaches the top bound");
-        near(host.bottomBar.translationY, 62, "large upward movement reaches the bottom bound");
-        host.event(MotionEvent.ACTION_MOVE, 100, 199);
+        near(host.topBar.translationY, -86, "large upward movement reaches the top bound with inset travel");
+        near(host.bottomBar.translationY, 78, "large upward movement reaches the bottom bound with inset travel");
+        host.event(MotionEvent.ACTION_MOVE, 100, 198);
+        near(host.topBar.translationY, -86, "clamped bound ignores further upward travel");
         host.event(MotionEvent.ACTION_MOVE, 100, 200);
-        near(host.topBar.translationY, -61, "one pixel reversal responds immediately after clamping");
-        near(host.bottomBar.translationY, 61, "both bars reverse without a boundary dead zone");
+        near(host.topBar.translationY, -84, "two-pixel reversal responds immediately after clamping");
+        check(host.bottomBar.translationY < 78 && host.bottomBar.translationY > 76,
+                "both bars reverse without a boundary dead zone");
         check(host.topBar.alpha > 0 && host.bottomBar.alpha > 0, "the reverse move starts revealing the bars");
     }
 
@@ -277,11 +302,14 @@ public final class ImmersiveBehaviorSelfTest {
         float top = host.topBar.translationY, bottom = host.bottomBar.translationY;
         float alpha = host.topBar.alpha;
         host.event(MotionEvent.ACTION_DOWN, 100, 400);
-        check(oldTop.cancelled && oldBottom.cancelled, "DOWN cancels the running toolbar animations");
+        check(!oldTop.cancelled && !oldBottom.cancelled,
+                "DOWN leaves the running settle untouched until a drag locks direction");
         near(host.topBar.translationY, top, "DOWN captures the visible hide offset instead of the target state");
         near(host.bottomBar.translationY, bottom, "DOWN preserves the bottom bar's current offset");
         near(host.topBar.alpha, alpha, "DOWN preserves intermediate alpha");
         host.event(MotionEvent.ACTION_MOVE, 100, 391);
+        check(oldTop.cancelled && oldBottom.cancelled,
+                "vertical lock cancels the running toolbar animations");
         near(host.topBar.translationY, top - 1, "first locked movement consumes only travel beyond slop");
         oldTop.finish(); oldBottom.finish(); host.idleFrames();
         near(host.topBar.translationY, top - 1, "cancelled animation cannot overwrite active finger tracking");
