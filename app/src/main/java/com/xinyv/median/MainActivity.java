@@ -456,6 +456,7 @@ public final class MainActivity extends Activity implements Runnable {
     private float immersiveGestureY;
     private float immersiveGestureOffset;
     private boolean immersiveGestureStartHidden;
+    private boolean immersiveGestureVisualChanged;
     private boolean keyboardVisible;
     private int legacyKeyboardOverlap;
     private int systemKeyboardBottom;
@@ -1735,12 +1736,17 @@ public final class MainActivity extends Activity implements Runnable {
             boolean wasActive = immersiveGestureActive;
             boolean startHidden = immersiveGestureStartHidden;
             float offset = immersiveGestureOffset;
+            boolean changed = immersiveGestureVisualChanged;
             immersiveGestureActive = false;
-            if (wasActive) {
+            immersiveGestureVisualChanged = false;
+            if (wasActive && changed) {
                 boolean eligible = immersivePageLayout && !overlays.isShowing() && customView == null &&
                         !isInPictureInPictureMode();
-                if (action == MotionEvent.ACTION_UP && eligible) settleImmersiveChrome(offset >= .5f, true);
-                else resetImmersiveChromeVisual(startHidden);
+                boolean targetHidden = offset >= .5f;
+                if (action == MotionEvent.ACTION_UP && eligible && targetHidden != startHidden)
+                    settleImmersiveChrome(targetHidden);
+                else
+                    resetImmersiveChromeVisual(startHidden);
             }
             if (!immersivePageLayout || overlays.isShowing() || customView != null ||
                     isInPictureInPictureMode()) return;
@@ -1751,24 +1757,24 @@ public final class MainActivity extends Activity implements Runnable {
             immersiveGestureActive = true;
             immersiveGestureDirectionLocked = false;
             immersiveGestureVertical = false;
+            immersiveGestureVisualChanged = false;
             immersiveGestureDownX = event.getRawX();
             immersiveGestureDownY = event.getRawY();
             immersiveGestureY = event.getRawY();
             immersiveGestureStartHidden = chromeHiddenByScroll;
             immersiveGestureOffset = chromeOffsetFromViews(chromeHiddenByScroll);
-            cancelChromeAnimationsForGesture();
-            applyChromeGestureOffset(immersiveGestureOffset);
+            // Do not touch the chrome on DOWN: a tap or a finger held still must leave it alone.
         } else if (event.getPointerCount() > 1 && immersiveGestureActive) {
+            boolean changed = immersiveGestureVisualChanged;
             immersiveGestureActive = false;
-            resetImmersiveChromeVisual(immersiveGestureStartHidden);
-            updatePageMargins();
+            immersiveGestureVisualChanged = false;
+            if (changed) resetImmersiveChromeVisual(immersiveGestureStartHidden);
         } else if (action == MotionEvent.ACTION_MOVE && immersiveGestureActive) {
             float rawX = event.getRawX();
             float rawY = event.getRawY();
             float dx = rawX - immersiveGestureDownX;
             float dy = rawY - immersiveGestureDownY;
-            float deltaY = rawY - immersiveGestureY;
-            immersiveGestureY = rawY;
+            float deltaY;
             if (!immersiveGestureDirectionLocked) {
                 float slop = Math.max(dp(8), ViewConfiguration.get(source.getContext()).getScaledTouchSlop());
                 if (Math.hypot(dx, dy) <= slop) return;
@@ -1776,29 +1782,41 @@ public final class MainActivity extends Activity implements Runnable {
                 immersiveGestureVertical = Math.abs(dy) > Math.abs(dx) * 1.2f;
                 if (!immersiveGestureVertical) {
                     immersiveGestureActive = false;
-                    resetImmersiveChromeVisual(immersiveGestureStartHidden);
                     return;
                 }
+                // Freeze the live offset before cancelling a running animation so the bars do
+                // not jump when the drag takes over.
+                immersiveGestureOffset = chromeOffsetFromViews(chromeHiddenByScroll);
+                cancelChromeAnimationsForGesture();
+                applyChromeGestureOffset(immersiveGestureOffset);
+                immersiveGestureVisualChanged = true;
+                immersiveGestureY = rawY;
                 // Consume only movement beyond slop when the direction first locks.
                 deltaY = Math.signum(dy) * (Math.abs(dy) - slop);
+            } else {
+                deltaY = rawY - immersiveGestureY;
+                // Small jitter while the finger rests in place must not make the bars twitch.
+                float jitter = Math.max(2f, dp(1));
+                if (Math.abs(deltaY) < jitter) return;
+                immersiveGestureY = rawY;
             }
-            if (immersiveGestureVertical) {
-                float travel = Math.max(chromeBarHeight(), Math.max(topBar.getHeight(), bottomBar.getHeight()));
-                // Clamp each increment: overscroll must not create a dead zone on reversal.
-                immersiveGestureOffset = clamp01(immersiveGestureOffset - deltaY / travel);
-                applyChromeGestureOffset(immersiveGestureOffset);
-            }
+            float travel = Math.max(chromeBarHeight(), Math.max(topBar.getHeight(), bottomBar.getHeight()));
+            // Clamp each increment: overscroll must not create a dead zone on reversal.
+            float next = clamp01(immersiveGestureOffset - deltaY / travel);
+            if (next == immersiveGestureOffset) return;
+            immersiveGestureOffset = next;
+            applyChromeGestureOffset(next);
         }
     }
 
     private void hideBrowserChrome() {
-        settleImmersiveChrome(true, false);
+        settleImmersiveChrome(true);
     }
 
     private void showBrowserChrome(boolean animate) {
         if (topBar == null || bottomBar == null || isInPictureInPictureMode()) return;
         if (animate && immersivePageLayout) {
-            settleImmersiveChrome(false, true);
+            settleImmersiveChrome(false);
             return;
         }
         immersiveGestureActive = false;
@@ -1806,13 +1824,27 @@ public final class MainActivity extends Activity implements Runnable {
         setImmersiveSystemBars(false);
     }
 
-    private void settleImmersiveChrome(boolean hidden, boolean force) {
+    /** True when the chrome is already at rest at the requested endpoint (idempotent settle). */
+    private boolean chromeSettledAt(boolean hidden) {
+        if (topBar == null || bottomBar == null || chromeHiddenByScroll != hidden) return false;
+        if (hidden) {
+            return topBar.getVisibility() != View.VISIBLE &&
+                    bottomBar.getVisibility() != View.VISIBLE;
+        }
+        return topBar.getVisibility() == View.VISIBLE &&
+                bottomBar.getVisibility() == View.VISIBLE &&
+                topBar.getTranslationY() == 0f && bottomBar.getTranslationY() == 0f &&
+                topBar.getAlpha() == 1f && bottomBar.getAlpha() == 1f;
+    }
+
+    private void settleImmersiveChrome(boolean hidden) {
         if (!immersivePageLayout || topBar == null || bottomBar == null ||
-                isInPictureInPictureMode() || (!force && hidden == chromeHiddenByScroll)) return;
-        float offset = chromeOffsetFromViews(chromeHiddenByScroll);
+                isInPictureInPictureMode() || chromeSettledAt(hidden)) return;
+        boolean wasHidden = chromeHiddenByScroll;
+        float offset = chromeOffsetFromViews(wasHidden);
         chromeHiddenByScroll = hidden;
         updateSystemBarBackgrounds();
-        setImmersiveSystemBars(hidden);
+        if (wasHidden != hidden) setImmersiveSystemBars(hidden);
         long duration = Math.max(60L, Math.round((reduceMotion() ? 80L : 180L) *
                 Math.abs((hidden ? 1f : 0f) - offset)));
         cancelViewAnimationIfRunning(topBar);
@@ -1871,8 +1903,6 @@ public final class MainActivity extends Activity implements Runnable {
         cancelViewAnimationIfRunning(topBar);
         cancelViewAnimationIfRunning(bottomBar);
         cancelViewAnimationIfRunning(progressBar);
-        topBar.setVisibility(View.VISIBLE);
-        bottomBar.setVisibility(View.VISIBLE);
     }
 
     /** Cancel only an active property animation and detach stale callbacks first. */
@@ -1909,7 +1939,6 @@ public final class MainActivity extends Activity implements Runnable {
         hidden = hidden && immersivePageLayout;
         chromeHiddenByScroll = hidden;
         cancelChromeAnimationsForGesture();
-        applyChromeGestureOffset(hidden ? 1f : 0f);
         if (hidden || isInPictureInPictureMode() || customView != null) {
             topBar.setVisibility(View.INVISIBLE);
             bottomBar.setVisibility(View.INVISIBLE);
@@ -1917,6 +1946,9 @@ public final class MainActivity extends Activity implements Runnable {
             bottomBar.setTranslationY(0f);
             topBar.setAlpha(1f);
             bottomBar.setAlpha(1f);
+            syncChromeProgress(1f);
+        } else {
+            applyChromeGestureOffset(0f);
         }
         updatePageMargins();
         updateSystemBarBackgrounds();
