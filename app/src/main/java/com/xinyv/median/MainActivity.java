@@ -2653,6 +2653,7 @@ public final class MainActivity extends Activity implements Runnable {
                 // Check using the source document before destination settings replace its host.
                 // Native touch state also protects providers using the legacy callback.
                 if (shouldBlockPageNavigation(view, url, false, false)) return true;
+                if (tryStartDownloadNavigation(view, url, true, false)) return true;
                 rememberAcceptedTouchNavigation(view, url, false, false);
                 rememberMainFrameNavigation(view, url);
                 if (view != webView) return false;
@@ -2676,6 +2677,7 @@ public final class MainActivity extends Activity implements Runnable {
                 clearMainFrameRequest(view);
                 String url = request.getUrl().toString();
                 if (shouldBlockPageNavigation(view, url, request.hasGesture(), request.isRedirect())) return true;
+                if (tryStartDownloadNavigation(view, url, request.hasGesture(), request.isRedirect())) return true;
                 rememberAcceptedTouchNavigation(view, url, request.hasGesture(), request.isRedirect());
                 rememberMainFrameNavigation(view, url);
                 if (view != webView) return false;
@@ -4079,6 +4081,20 @@ public final class MainActivity extends Activity implements Runnable {
         clearMainFrameRequest(source);
         NavigationGestureGuard guard = navigationGestureGuards.get(source);
         if (guard != null) guard.reset();
+    }
+
+    /**
+     * Starts a recognised download link directly instead of waiting for WebView's DownloadListener.
+     * Waiting for headers left the page silent and let a second tap cancel the in-flight request;
+     * routing through the downloader shows its normal started/duplicate toast immediately and keeps
+     * repeated taps harmless (duplicate suppression lives in enqueueDownloadAdvanced).
+     */
+    private boolean tryStartDownloadNavigation(WebView source, String url,
+                                               boolean hasGesture, boolean serverRedirect) {
+        if (source == null || !hasGesture || serverRedirect || !isNetworkPage(url) ||
+                !DownloadNavigationPolicy.looksLikeDownloadLink(url)) return false;
+        enqueueDownload(source, url, source.getSettings().getUserAgentString(), null, "", 0L);
+        return true;
     }
 
     private void retireMainFrameNavigation(WebView source, String url) {

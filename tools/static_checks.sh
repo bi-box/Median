@@ -1298,6 +1298,11 @@ pin_impl 'MAINACTIVITY-71' 'confirmDeleteBookmarkFolder(current, false)' app/src
 pin_impl 'MAINACTIVITY-72' 'R.string.menu_script_row_paste' app/src/main/java/com/xinyv/median/MainActivity.java  # impl: 文案已外置
 pin_impl 'STRINGS-72' 'name="menu_script_row_paste"' app/src/main/res/values/strings.xml  # impl: 资源 key 存在
 require_text 'MAINACTIVITY-73' 'UserScriptInstallPolicy.MAX_FETCH_ATTEMPTS' app/src/main/java/com/xinyv/median/MainActivity.java
+# GitHub release asset 等下载链接在响应头回来前无反馈，重复点击会取消在途请求：
+# 点击时直接交给下载器（立即 toast/建记录，重复点击走 enqueue 的去重），pin 住入口与判定。
+require_text 'DOWNLOADNAVIGATION-01' 'private boolean tryStartDownloadNavigation' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'DOWNLOADNAVIGATION-02' 'DownloadNavigationPolicy.looksLikeDownloadLink(url)' app/src/main/java/com/xinyv/median/MainActivity.java
+require_text 'DOWNLOADNAVIGATION-03' 'if (tryStartDownloadNavigation(view, url, request.hasGesture(), request.isRedirect())) return true;' app/src/main/java/com/xinyv/median/MainActivity.java
 if rg -n 'STOREPASS.*android|KEYPASS.*android|median-debug\.p12|keytool.*-storepass android' --glob '!CHANGELOG.md' --glob '!UPGRADE_NOTES.md' --glob '!tools/static_checks.sh' --glob '!out/**' --glob '!_oldsource/**' "${SCRATCH_GLOBS[@]}" .; then
   fail "GUARD-37" 'Weak or auto-generated release signing material found.'
 fi
