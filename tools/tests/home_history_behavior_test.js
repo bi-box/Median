@@ -34,6 +34,7 @@ const focusEnd = source.indexOf('        refreshButton.setOnClickListener(', foc
 assert.ok(focusStart >= 0 && focusEnd > focusStart, 'Missing address focus listener');
 const methods = [
   '    private void showHome(boolean resetHistory)',
+  '    private void prepareNetworkDestination(WebView target, String url, String host)',
   '    private void verifyTrustedHome(final WebView view)',
   '    private void logStaleHomeProbe(long probeGen, long currentGen)',
   '    private void scheduleRestoredHomeRepair(final WebView target)',
@@ -87,9 +88,8 @@ public final class HomeHistoryRegression extends CallbackBase {
     WebView webView=new WebView();
     final Set<WebView> owned=new HashSet<>(),trustedHomeViews=new HashSet<>(),customHomeViews=new HashSet<>();
     final Map<WebView,String> startedPageUrls=new HashMap<>(),renderedHomeKeys=new HashMap<>(),pageHosts=new HashMap<>();
-    // 主页文档代次（与 MainActivity 同形）：showHome 每次推进，探针只对它发起时那一代有发言权。
-    // 这里预置 1，表示「视图当前文档是有代次的」（生产里 showHome 渲染的文档正是这种）；
-    // 真正的「恢复文档还没代次」（0）由 HOME_TRUST_NULL_GENERATION_* 场景显式构造。
+    // Generation 1 represents the original render. restored() retires it via the same
+    // network navigation path as opening a home shortcut.
     long homeDocGeneration;
     final Map<WebView,Long> homeDocGens=new HashMap<>();
     final Map<WebView,Boolean> adBlockActiveByView=new HashMap<>();
@@ -118,6 +118,9 @@ public final class HomeHistoryRegression extends CallbackBase {
     Map<String,Long> faviconVersions(List<HomePage.Shortcut> shortcuts){return Collections.emptyMap();}
     boolean isHomeRenderCurrent(WebView view){return "render-current".equals(renderedHomeKeys.get(view));}
     void prepareHomeDestination(WebView view){}
+    void applyPageAccessPolicy(WebView view,String url){}
+    void applySiteSettings(WebView view,String host){}
+    void installConnectionHintScript(WebView view,String url){}
     void scheduleHomeFaviconPrefetch(WebView view,List<HomePage.Shortcut> shortcuts,String key){}
     void updateCurrentTab(String url,String title){}
     void updateTabForView(WebView view,String url,String title){}
@@ -152,10 +155,11 @@ ${methods}
     static void scenario(String label,Runnable action){cases++;try{action.run();}catch(Throwable error){failures.add(label+": "+error.getMessage());}}
     static HomeHistoryRegression restored(){
         HomeHistoryRegression host=new HomeHistoryRegression();
-        host.webView.url=HOME_URL;
+        host.trustedHomeViews.add(host.webView);
+        host.prepareNetworkDestination(host.webView,NETWORK,host.hostOf(NETWORK));
         host.currentPageUrl=NETWORK;
         host.startedPageUrls.put(host.webView,NETWORK);
-        host.trustedHomeViews.clear();
+        host.webView.url=HOME_URL;
         return host;
     }
     static void expectProbeTrust(HomeHistoryRegression host,WebView view,String label){
@@ -164,7 +168,8 @@ ${methods}
         view.answerAll("true");
         check(host.trustedHomeViews.contains(view),label+" failed to restore homepage trust");
         check(InternalNavigationPolicy.canHandleCommand(host.trustedHomeViews.contains(view),host.customHomeViews.contains(view)),label+" left homepage search disabled");
-        check(view.loads==0,label+" needlessly replaced the current homepage or cleared forward history");
+        check(host.homeDocGens.getOrDefault(view,0L)>1L,label+" reused the departed document generation");
+        check(view.loads==0&&view.clears==0,label+" needlessly replaced the current homepage or cleared forward history");
     }
     public static void main(String[] args){
         if(args.length>0&&args[0].equals("probe")){
@@ -201,6 +206,20 @@ ${methods}
             host.scheduleRestoredHomeRepair(host.webView);host.webView.runPosted();
             expectProbeTrust(host,host.webView,"delayed current-render repair");
         });
+        scenario("first return cannot grant trust after another round trip",()->{
+            HomeHistoryRegression host=restored();WebView view=host.webView;
+            host.doUpdateVisitedHistory(view,HOME_URL,false);
+            host.prepareNetworkDestination(view,NETWORK,host.hostOf(NETWORK));
+            host.onPageFinished(view,HOME_URL);
+            view.probes.remove().onReceiveValue("true");
+            check(!host.trustedHomeViews.contains(view),"previous return authenticated the new document");
+            expectProbeTrust(host,view,"second return");
+        });
+        scenario("a stale cached render cannot start a generation",()->{
+            HomeHistoryRegression host=restored();host.renderedHomeKeys.put(host.webView,"stale");
+            host.verifyTrustedHome(host.webView);host.webView.answerAll("true");
+            check(host.homeDocGens.isEmpty()&&host.trustedHomeViews.isEmpty(),"stale home trusted by URL alone");
+        });
         scenario("delayed repair stops after navigation",()->{
             HomeHistoryRegression host=restored();host.scheduleRestoredHomeRepair(host.webView);
             host.webView.url=NETWORK;host.webView.runPosted();
@@ -212,7 +231,7 @@ ${methods}
             previous.runPosted();check(previous.probes.isEmpty()&&previous.loads==0,"late repair touched inactive tab");
         });
         for(String response:new String[]{"false","null","TRUE"})scenario("invalid token result "+response,()->{
-            HomeHistoryRegression host=restored();host.trustedHomeViews.add(host.webView);host.customHomeViews.add(host.webView);
+            HomeHistoryRegression host=new HomeHistoryRegression();host.trustedHomeViews.add(host.webView);host.customHomeViews.add(host.webView);
             host.verifyTrustedHome(host.webView);host.webView.answerAll(response);
             check(!host.trustedHomeViews.contains(host.webView)&&!host.customHomeViews.contains(host.webView),"invalid probe retained homepage capability");
         });
@@ -223,7 +242,7 @@ ${methods}
             check(!InternalNavigationPolicy.canHandleCommand(true,host.customHomeViews.contains(host.webView)),"custom HTML received built-in search commands");
         });
         for(String lifecycle:new String[]{"closed","frozen","destroyed","navigated"})scenario("late probe after "+lifecycle,()->{
-            HomeHistoryRegression host=restored();WebView view=host.webView;
+            HomeHistoryRegression host=new HomeHistoryRegression();WebView view=host.webView;
             host.verifyTrustedHome(view);host.trustedHomeViews.add(view);host.customHomeViews.add(view);
             if(lifecycle.equals("destroyed"))host.activityDestroyed=true;
             else if(lifecycle.equals("navigated"))view.url=NETWORK;
@@ -235,7 +254,7 @@ ${methods}
         // 复刻 r9 现场但不靠等待：restoreState 的旧文档探针先发出（probeGen=1），showHome 随即渲染
         // 新文档（代次推进到 2），旧探针的 false 后到 —— 直接把 map 代次推进一代再回答案即可 100% 命中。
         scenario("HOME_TRUST_STALE_PROBE_NO_REVOKE stale probe cannot revoke the newer home document",()->{
-            HomeHistoryRegression host=restored();
+            HomeHistoryRegression host=new HomeHistoryRegression();
             host.trustedHomeViews.add(host.webView);
             host.verifyTrustedHome(host.webView);
             host.homeDocGeneration++;
@@ -257,7 +276,7 @@ ${methods}
         });
         // T3 HOME_TRUST_SAME_GEN_REVOKE：同代探针仍能撤销（安全性不降）。
         scenario("HOME_TRUST_SAME_GEN_REVOKE same-generation token mismatch still revokes",()->{
-            HomeHistoryRegression host=restored();
+            HomeHistoryRegression host=new HomeHistoryRegression();
             host.trustedHomeViews.add(host.webView);
             host.verifyTrustedHome(host.webView);
             host.webView.answerAll("false");
@@ -266,10 +285,10 @@ ${methods}
         // null 代次（restoreState 恢复文档）没有发言权：不能撤销新文档刚建立的信任。
         scenario("HOME_TRUST_NULL_GENERATION_NO_REVOKE restored document has no authority to revoke",()->{
             HomeHistoryRegression host=restored();
-            host.homeDocGens.clear();
-            host.trustedHomeViews.add(host.webView);
+            host.renderedHomeKeys.clear();
             host.verifyTrustedHome(host.webView);
-            host.homeDocGeneration=1;host.homeDocGens.put(host.webView,1L);
+            check(host.webView.probes.isEmpty(),"unrendered home started a probe without a generation");
+            host.showHome(false);
             host.webView.answerAll("false");
             check(host.trustedHomeViews.contains(host.webView),"无代次的恢复文档探针撤销了新文档的信任");
         });

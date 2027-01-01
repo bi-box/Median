@@ -15,6 +15,7 @@ import android.os.Bundle;
 import android.os.Looper;
 import android.os.Parcel;
 import android.os.SystemClock;
+import android.view.MotionEvent;
 import android.view.WindowManager;
 import android.webkit.WebBackForwardList;
 import android.webkit.WebSettings;
@@ -60,7 +61,7 @@ public final class MainActivitySecuritySmokeTest {
     private static final long PAGE_TIMEOUT_MS = 15_000L;
     private static final String[] TEST_PREFERENCE_KEYS = {
             "community_notice_shown_v1", "home_open_mode", "restore_tabs",
-            "home_custom_html_enabled", "home_show_search"
+            "home_custom_html_enabled", "home_show_search", "home_show_shortcuts", "edge_navigation"
     };
     private final Map<String, Object> savedPreferences = new HashMap<String, Object>();
     private SharedPreferences preferences;
@@ -311,6 +312,50 @@ public final class MainActivitySecuritySmokeTest {
             });
             assertEquals("true", evaluate(scenario,
                     "document.querySelector('#form') !== null && document.querySelector('#q') !== null"));
+        }
+    }
+
+    @Test public void homeShortcutOpensAgainAfterEdgeBack() throws Exception {
+        assertTrue(preferences.edit().putBoolean("home_show_shortcuts", true)
+                .putBoolean("edge_navigation", true).commit());
+        try (LocalPages pages = new LocalPages();
+             ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            awaitBrowserReady(scenario);
+            awaitTrustedHome(scenario);
+            String url = pages.url("/one");
+            String shortcut = "document.querySelector('a.shortcut[href=\"median://open?url=" +
+                    Uri.encode(url) + "\"]')";
+            onUi(scenario, activity -> {
+                BrowserDataStore store = (BrowserDataStore) field(activity, "dataStore");
+                assertNotNull(store.addBookmark("Local fixture", url));
+            });
+            try {
+                // Start with the saved bookmark in the tab's first history entry.
+                onUi(scenario, activity -> invoke(activity, "newTab", new Class<?>[0]));
+                awaitTrustedHome(scenario);
+                for (int i = 0; i < 2; i++) {
+                    assertEquals("true", evaluate(scenario, "!!" + shortcut));
+                    evaluate(scenario, shortcut + ".click()");
+                    awaitPage(scenario, url, "Median fixture one");
+                    onUi(scenario, activity -> {
+                        WebView view = webView(activity);
+                        assertTrue(view.canGoBack());
+                        long down = SystemClock.uptimeMillis();
+                        int[] swipe = { MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE, MotionEvent.ACTION_UP };
+                        for (int action : swipe) {
+                            float x = action == MotionEvent.ACTION_DOWN ? 1f : view.getWidth() / 2f;
+                            MotionEvent event = MotionEvent.obtain(down, SystemClock.uptimeMillis(), action,
+                                    x, view.getHeight() / 2f, 0);
+                            try { view.dispatchTouchEvent(event); } finally { event.recycle(); }
+                        }
+                    });
+                    awaitTrustedHome(scenario);
+                    onUi(scenario, activity -> assertTrue(webView(activity).canGoForward()));
+                }
+                pages.assertHealthy();
+            } finally {
+                onUi(scenario, activity -> ((BrowserDataStore) field(activity, "dataStore")).removeBookmark(url));
+            }
         }
     }
 

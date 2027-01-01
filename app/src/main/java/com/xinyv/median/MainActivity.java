@@ -510,10 +510,10 @@ public final class MainActivity extends Activity implements Runnable {
     private final Set<WebView> unresponsiveWebViews = ConcurrentHashMap.newKeySet();
     private final Set<WebView> trustedHomeViews = ConcurrentHashMap.newKeySet();
     private final Set<WebView> customHomeViews = ConcurrentHashMap.newKeySet();
-    // Every showHome() render takes a new monotonic document generation; the per-view map says which
-    // generation the view's current document has. A probe issued for an older generation must not
-    // revoke the trust that the newer document established (r9: a restored document's probe killed the
-    // freshly rendered home page's trust). Written on the UI thread, read from renderer callbacks.
+    // Each render or return to a cached home gets a fresh generation. Leaving home retires it
+    // even though the WebView may keep the document in its back/forward list. A probe issued
+    // for an older generation must not change the newer document's trust (r9).
+    // Written on the UI thread, read from renderer callbacks.
     private long homeDocGeneration;
     private final ConcurrentHashMap<WebView, Long> homeDocGens = new ConcurrentHashMap<WebView, Long>();
     private final Set<WebView> adPickerViews = ConcurrentHashMap.newKeySet();
@@ -3102,10 +3102,8 @@ public final class MainActivity extends Activity implements Runnable {
                     return true;
                 }
                 if (homeToken != null && homeToken.equals(message)) {
-                    // Commands belong to the document that emitted them. Besides the existing token /
-                    // trust / built-in-home checks, the emitting view must currently own the live
-                    // home document generation — a restored, not yet re-rendered home page has none
-                    // (0) and is refused until showHome() issues a generation.
+                    // Only the active, trusted built-in home may issue commands. Recheck its
+                    // generation at dispatch so a queued command cannot cross a navigation.
                     final long commandGen = homeDocGens.getOrDefault(view, 0L);
                     final long activeGen = homeDocGens.getOrDefault(webView, 0L);
                     boolean homeDocument = isHomeUrl(view.getUrl());
@@ -4902,10 +4900,12 @@ public final class MainActivity extends Activity implements Runnable {
 
     private void verifyTrustedHome(final WebView view) {
         if (view == null || activityDestroyed || tabForView(view) == null) return;
-        // The probe answers for the document that is current now. A later showHome() renders a new
-        // document and bumps the generation; the callback must then keep its hands off that newer
-        // document's trust (r9: the restored document's failing probe revoked the trust of the home
-        // page that had just replaced it, so /home-* assets and median:// commands fell through).
+        // Back/forward may skip both showHome() and onPageStarted(). Give a known cached
+        // home a new generation, not trust: only a matching token below re-enables commands.
+        if (!homeDocGens.containsKey(view)) {
+            if (!isHomeUrl(view.getUrl()) || !isHomeRenderCurrent(view)) return;
+            homeDocGens.put(view, ++homeDocGeneration);
+        }
         final long probeGen = homeDocGens.getOrDefault(view, 0L);
         String probe = "(function(){var m=document.querySelector('meta[name=median-home-token]');return !!m&&m.content===" +
                 JSONObject.quote(homeToken()) + ";})();";
