@@ -6,12 +6,9 @@ package com.xinyv.median;
 /**
  * Trust rules for Median's local homepage documents, keyed by document generation.
  *
- * <p>Each {@code showHome()} render takes a new monotonic generation. A token probe callback is
- * only allowed to speak for the generation it was issued for: a document that has already been
- * replaced must never revoke (or resurrect) the trust of the document that replaced it. Generation
- * {@code 0} means "this document has no generation" (a restored renderer document before
- * {@code showHome()} re-rendered it), and an ungenerationed document has no authority at all —
- * treating it as "current" would put the r9 race back.
+ * <p>Each render or return to a current cached home gets a new monotonic generation. A probe
+ * can only change trust for the generation it was issued for. A generation alone grants no
+ * trust, and generation {@code 0} (no known local render) never authorizes a probe result.
  */
 final class HomeTrustPolicy {
     private HomeTrustPolicy() {}

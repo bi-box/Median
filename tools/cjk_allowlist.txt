@@ -8,6 +8,7 @@
 # 收敛口径（返修 r1）：W1 原 78 条逐行号 → 6 条整文件；这 6 个静态类的全部字面量都是
 # HTML/JS/SVG/报告常量（无 Context），新增字面量默认同理由保留，且行号漂移不再假红。
 # 提交前必跑：bash tools/check_cjk_literals.py --check --allowlist tools/cjk_allowlist.txt --files <改动文件>
+app/src/androidTest/java/com/xinyv/median/MainActivitySecuritySmokeTest.java:/^标签\s$/  # 64 标签元数据体积测试的多字节标题样本，不是界面文案
 app/src/main/java/com/xinyv/median/HomePage.java  # 主页 HTML/JS 由静态方法生成（无 Context）；文案进 JS 会变 #，按 PLAN-r6 §三.2 ③ 保留常量
 app/src/main/java/com/xinyv/median/ErrorPage.java  # 本地错误页 HTML（静态生成、无 Context），文案与页面一起渲染给用户
 app/src/main/java/com/xinyv/median/LogoMarkup.java  # Logo 标记解析/渲染文案（静态解析器，无 Context）；LogoMarkupSelfTest 用裸 javac 编译该类，R.string 会编译失败
